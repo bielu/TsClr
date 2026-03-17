@@ -237,6 +237,22 @@ export class AssemblyWriter {
 
         this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
 
+        // Initialize static properties on the constructor
+        if (stmt.staticProperties && stmt.staticProperties.length > 0) {
+          for (const sp of stmt.staticProperties) {
+            this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+            this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
+            this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+            if (sp.init) {
+              this.s.expressions.emit(sp.init);
+            } else {
+              this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+            }
+            this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+            this.s.w.emit(`pop`);
+          }
+        }
+
         // Apply decorators (TC39 stage 3)
         if (stmt.decorators && stmt.decorators.length > 0) {
           for (const dec of stmt.decorators) {

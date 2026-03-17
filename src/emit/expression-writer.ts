@@ -151,7 +151,10 @@ export class ExpressionWriter implements ExpressionHandler {
 
   private emitIdentifier(id: { name: string; binding: string; strategy?: any }): void {
     if (id.name === "this") {
-      if (this.s.locals.has("this")) {
+      // Check if 'this' is captured from an outer scope (arrow functions)
+      if (this.s.readsClosure.includes("this")) {
+        this.emitClosureRead("this");
+      } else if (this.s.locals.has("this")) {
         this.s.loadLocal("this");
       } else {
         this.s.w.emit(`ldarg.0`); // thisArg
@@ -379,6 +382,10 @@ export class ExpressionWriter implements ExpressionHandler {
   }
 
   private emitUpdateOp(expr: { op: "++" | "--"; prefix: boolean; operand: IRExpression }): void {
+    if (expr.operand.kind === "PropertyAccess") {
+      this.emitUpdateOpPropertyAccess(expr as any);
+      return;
+    }
     if (expr.operand.kind !== "Identifier") return;
 
     const isStatic = this.s.staticNumberLocals.has(expr.operand.name);
@@ -415,6 +422,45 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
         this.emitStoreTarget(expr.operand);
       }
+    }
+  }
+
+  private emitUpdateOpPropertyAccess(expr: { op: "++" | "--"; prefix: boolean; operand: { kind: "PropertyAccess"; object: IRExpression; property: string } }): void {
+    // For prefix (e.g. ++this.#count): load value, ToNumber, add 1, dup, store back
+    // For postfix (e.g. this.#count++): load value, ToNumber, dup (old), add 1, store back, (old on stack)
+    const delta = expr.op === "++" ? "1" : "-1";
+
+    if (expr.prefix) {
+      // Load current value
+      this.emit(expr.operand.object);
+      this.s.w.emit(`ldstr "${escapeILString(expr.operand.property)}"`);
+      this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+      this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+      // Compute new value
+      this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
+      this.s.w.emit(`ldc.r8 ${delta}`);
+      this.s.w.emit(`add`);
+      this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+      // Dup for return value, then store back
+      this.s.w.emit(`dup`);
+      this.emitStoreTarget(expr.operand as any);
+    } else {
+      // Load current value and ToNumber
+      this.emit(expr.operand.object);
+      this.s.w.emit(`ldstr "${escapeILString(expr.operand.property)}"`);
+      this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+      this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+      this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
+      // Dup old numeric value
+      this.s.w.emit(`dup`);
+      // Compute new value
+      this.s.w.emit(`ldc.r8 ${delta}`);
+      this.s.w.emit(`add`);
+      this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+      // Store new value back
+      this.emitStoreTarget(expr.operand as any);
+      // Old numeric value is on stack, box it
+      this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
     }
   }
 

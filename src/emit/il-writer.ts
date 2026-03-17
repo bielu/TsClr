@@ -52,6 +52,9 @@ const CIL_RESERVED = new Set([
   "field", "method", "property", "event", "module", "assembly",
   "public", "private", "static", "instance", "virtual", "final",
   "new", "init", "default", "null", "true", "false",
+  "sealed", "override", "hidebysig", "explicit", "auto", "ansi",
+  "sequential", "nested", "serializable", "pinned", "native",
+  "synchronized", "transient", "volatile", "type", "enum",
 ]);
 
 /** Sanitize a name for use as a CIL identifier */

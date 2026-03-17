@@ -73,6 +73,13 @@ export class FunctionWriter implements FunctionHandler {
     // Pre-scan for local variables
     this.s.prescanLocals(fn.body);
 
+    // Store thisArg into a 'this' local so it can be captured by arrow closures
+    if (!this.s.locals.has("this")) {
+      this.s.addLocal("this", JSV);
+    }
+    this.s.w.emit(`ldarg.0`);
+    this.s.storeLocal("this");
+
     // If this function creates closures, allocate a ClosureEnv
     if (this.s.capturedVars.size > 0) {
       const envLocal = this.s.addLocal("$env", CLOSURE_ENV);
@@ -136,6 +143,10 @@ export class FunctionWriter implements FunctionHandler {
 
     // Sync captured parameters to the closure env
     if (this.s.capturedVars.size > 0 && this.s.locals.has("$env")) {
+      // Sync 'this' to env if captured by inner arrows
+      if (this.s.capturedVars.has("this")) {
+        this.s.syncVarToEnv("this");
+      }
       for (const p of fn.params) {
         if (this.s.capturedVars.has(p.name)) {
           this.s.syncVarToEnv(p.name);

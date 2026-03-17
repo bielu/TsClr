@@ -57,6 +57,11 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
   // The function's own name is local to itself (for recursion)
   localScope.add(fn.name);
 
+  // 'this' is implicitly local to every non-arrow function
+  if (!fn.isArrow) {
+    localScope.add("this");
+  }
+
   // Parameters are local
   for (const p of fn.params) {
     localScope.add(p.name);
@@ -335,7 +340,7 @@ const GLOBAL_NAMES = new Set([
   "Object", "Array", "Function", "String", "Number", "Boolean",
   "Error", "TypeError", "RangeError", "ReferenceError",
   "JSON", "Date", "Map", "Set", "Promise", "Symbol",
-  "true", "false", "null", "this",
+  "true", "false", "null",
 ]);
 
 function isGlobalName(name: string): boolean {

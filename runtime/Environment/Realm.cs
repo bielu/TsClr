@@ -68,6 +68,24 @@ public class Realm
         // Number constructor
         GlobalObject.Set(new JSString("Number"), Builtins.NumberPrototype.CreateConstructor(NumberPrototype));
 
+        // String constructor / function — String(value) converts to string
+        var stringCtor = new JSFunction((_, args) =>
+            new JSString(args.Length > 0 ? args[0].ToStringJS() : ""), "String", 1);
+        stringCtor.Set(new JSString("prototype"), StringPrototype);
+        stringCtor.DefineMethod("fromCharCode", (_, args) =>
+        {
+            var chars = new char[args.Length];
+            for (int i = 0; i < args.Length; i++)
+                chars[i] = (char)(int)args[i].ToNumber();
+            return new JSString(new string(chars));
+        }, 1);
+        GlobalObject.Set(new JSString("String"), stringCtor);
+
+        // Boolean constructor / function — Boolean(value) converts to boolean
+        var booleanCtor = new JSFunction((_, args) =>
+            JSValue.FromBool(args.Length > 0 && args[0].ToBoolean()), "Boolean", 1);
+        GlobalObject.Set(new JSString("Boolean"), booleanCtor);
+
         // JSON
         GlobalObject.Set(new JSString("JSON"), JSONObject.Create());
 
