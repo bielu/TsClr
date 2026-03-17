@@ -232,6 +232,32 @@ public static class IteratorHelpers
         realm.GlobalObject.Set(new JSString("Iterator"), iteratorCtor);
     }
 
+    /// <summary>
+    /// Shared iterator factory for use by Map, Set, and other collection types.
+    /// </summary>
+    public static JSObject CreateIterator<T>(Environment.Realm realm, List<T> items, Func<T, JSValue> transform)
+    {
+        var index = 0;
+        var iter = realm.CreateObject();
+        iter.DefineMethod("next", (_, __) =>
+        {
+            var result = realm.CreateObject();
+            if (index < items.Count)
+            {
+                result.Set(new JSString("value"), transform(items[index]));
+                result.Set(new JSString("done"), JSValue.False);
+                index++;
+            }
+            else
+            {
+                result.Set(new JSString("value"), JSValue.Undefined);
+                result.Set(new JSString("done"), JSValue.True);
+            }
+            return result;
+        });
+        return iter;
+    }
+
     private static JSObject CreateLazyIterator(Environment.Realm realm, JSObject proto, Func<JSValue> nextFn)
     {
         var iter = realm.CreateObject();

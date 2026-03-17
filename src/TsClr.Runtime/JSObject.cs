@@ -14,14 +14,38 @@ public class JSObject : JSValue
     /// <summary>
     /// Own properties. Uses ordered dictionary to maintain insertion order (ES2015+).
     /// </summary>
-    protected readonly OrderedDictionary<string, PropertyDescriptor> Properties = new();
+    protected readonly Collections.OrderedDictionary<string, PropertyDescriptor> Properties = new();
 
     /// <summary>
     /// [[Extensible]] internal slot.
     /// </summary>
     public bool Extensible { get; set; } = true;
 
+    /// <summary>
+    /// Internal slots for storing arbitrary .NET objects (e.g., Map storage, TypedArray backing data).
+    /// Replaces the static Dictionary&lt;int, T&gt; side-channel pattern to avoid hash collision and memory leak issues.
+    /// </summary>
+    private Dictionary<string, object>? _internalSlots;
+
     public override JSType Type => JSType.Object;
+
+    // === Internal slots ===
+
+    public void SetInternalSlot(string name, object value)
+    {
+        _internalSlots ??= new();
+        _internalSlots[name] = value;
+    }
+
+    public T? GetInternalSlot<T>(string name) where T : class
+    {
+        if (_internalSlots != null && _internalSlots.TryGetValue(name, out var val))
+            return val as T;
+        return null;
+    }
+
+    public bool HasInternalSlot(string name)
+        => _internalSlots != null && _internalSlots.ContainsKey(name);
 
     // === Type conversions ===
     public override bool ToBoolean() => true; // all objects are truthy
@@ -157,60 +181,28 @@ public class JSObject : JSValue
         var fn = new JSFunction(implementation, name, length);
         Properties[name] = PropertyDescriptor.Data(fn, writable: true, enumerable: false, configurable: true);
     }
-}
 
-/// <summary>
-/// Simple ordered dictionary preserving insertion order (for ES property enumeration).
-/// </summary>
-public class OrderedDictionary<TKey, TValue> where TKey : notnull
-{
-    private readonly List<KeyValuePair<TKey, TValue>> _list = new();
-    private readonly Dictionary<TKey, int> _index = new();
+    // === String-key convenience overloads ===
+    // Reduces verbose `new JSString("...")` pattern throughout the codebase.
 
-    public int Count => _list.Count;
+    public JSValue Get(string propertyKey)
+        => Get(new JSString(propertyKey));
 
-    public TValue this[TKey key]
-    {
-        get => _list[_index[key]].Value;
-        set
-        {
-            if (_index.TryGetValue(key, out var idx))
-            {
-                _list[idx] = new(key, value);
-            }
-            else
-            {
-                _index[key] = _list.Count;
-                _list.Add(new(key, value));
-            }
-        }
-    }
+    public bool Set(string propertyKey, JSValue value)
+        => Set(new JSString(propertyKey), value);
 
-    public bool ContainsKey(TKey key) => _index.ContainsKey(key);
+    public bool Set(string propertyKey, string value)
+        => Set(new JSString(propertyKey), new JSString(value));
 
-    public bool TryGetValue(TKey key, out TValue value)
-    {
-        if (_index.TryGetValue(key, out var idx))
-        {
-            value = _list[idx].Value;
-            return true;
-        }
-        value = default!;
-        return false;
-    }
+    public bool Set(string propertyKey, double value)
+        => Set(new JSString(propertyKey), new JSNumber(value));
 
-    public bool Remove(TKey key)
-    {
-        if (!_index.TryGetValue(key, out var idx)) return false;
-        _list.RemoveAt(idx);
-        _index.Remove(key);
-        // Reindex
-        for (int i = idx; i < _list.Count; i++)
-            _index[_list[i].Key] = i;
-        return true;
-    }
+    public bool Set(string propertyKey, bool value)
+        => Set(new JSString(propertyKey), FromBool(value));
 
-    public IEnumerable<TKey> Keys => _list.Select(kv => kv.Key);
-    public IEnumerable<TValue> Values => _list.Select(kv => kv.Value);
-    public IEnumerable<KeyValuePair<TKey, TValue>> Entries => _list;
+    public bool Has(string propertyKey)
+        => Has(new JSString(propertyKey));
+
+    public bool Delete(string propertyKey)
+        => Delete(new JSString(propertyKey));
 }

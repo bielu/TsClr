@@ -5,7 +5,7 @@ namespace TsClr.Runtime.Builtins;
 /// </summary>
 public static class SharedArrayBufferConstructor
 {
-    private static readonly Dictionary<int, byte[]> _buffers = new();
+    private const string SlotName = "[[SharedArrayBufferData]]";
 
     public static void Install(Environment.Realm realm)
     {
@@ -47,19 +47,22 @@ public static class SharedArrayBufferConstructor
     {
         var obj = realm.CreateObject();
         obj.Prototype = proto;
-        _buffers[obj.GetHashCode()] = buf;
+        obj.SetInternalSlot(SlotName, buf);
         obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(
             new JSNumber(byteLength ?? buf.Length), writable: false, enumerable: false));
         return obj;
     }
 
-    internal static bool HasBuffer(JSObject obj) => _buffers.ContainsKey(obj.GetHashCode());
-    internal static byte[] GetBuffer(JSObject obj) => _buffers[obj.GetHashCode()];
+    internal static bool HasBuffer(JSObject obj) => obj.HasInternalSlot(SlotName);
+    internal static byte[] GetBuffer(JSObject obj) => obj.GetInternalSlot<byte[]>(SlotName)!;
 
     private static byte[] GetBufferOrThrow(JSValue val)
     {
-        if (val is JSObject obj && _buffers.TryGetValue(obj.GetHashCode(), out var buf))
-            return buf;
+        if (val is JSObject obj)
+        {
+            var buf = obj.GetInternalSlot<byte[]>(SlotName);
+            if (buf != null) return buf;
+        }
         throw new JSTypeError("Not a SharedArrayBuffer");
     }
 }

@@ -16,7 +16,7 @@ public static class FsPromisesModule
 
         fsp.DefineMethod("readFile", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var filePath = Args.RequireString(args, 0, "path");
             var encoding = GetEncoding(args, 1);
 
             var promise = new JSPromise();
@@ -46,7 +46,7 @@ public static class FsPromisesModule
 
         fsp.DefineMethod("writeFile", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var filePath = Args.RequireString(args, 0, "path");
             var data = args.Length > 1 ? args[1].ToStringJS() : "";
             var encoding = GetEncoding(args, 2) ?? System.Text.Encoding.UTF8;
 
@@ -72,7 +72,7 @@ public static class FsPromisesModule
 
         fsp.DefineMethod("readdir", (_, args) =>
         {
-            var dirPath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var dirPath = Args.RequireString(args, 0, "path");
 
             var promise = new JSPromise();
             promise.Prototype = realm.ObjectPrototype;
@@ -99,7 +99,7 @@ public static class FsPromisesModule
 
         fsp.DefineMethod("mkdir", (_, args) =>
         {
-            var dirPath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var dirPath = Args.RequireString(args, 0, "path");
             var recursive = false;
             if (args.Length > 1 && args[1].Type == JSType.Object)
                 recursive = args[1].Get(new JSString("recursive")).ToBoolean();
@@ -126,7 +126,7 @@ public static class FsPromisesModule
 
         fsp.DefineMethod("rm", (_, args) =>
         {
-            var targetPath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var targetPath = Args.RequireString(args, 0, "path");
             var recursive = false;
             var force = false;
             if (args.Length > 1 && args[1].Type == JSType.Object)
@@ -164,8 +164,7 @@ public static class FsPromisesModule
 
         fsp.DefineMethod("stat", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
-            // stat is fast enough to do synchronously wrapped in a promise
+            var filePath = Args.RequireString(args, 0, "path");
             var promise = JSPromise.Resolved(CreateStatObject(filePath));
             promise.Prototype = realm.ObjectPrototype;
             return promise;

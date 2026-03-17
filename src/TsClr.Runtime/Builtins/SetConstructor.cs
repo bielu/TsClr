@@ -2,7 +2,7 @@ namespace TsClr.Runtime.Builtins;
 
 public static class SetConstructor
 {
-    private static readonly Dictionary<int, HashSet<string>> _storages = new();
+    private const string SlotName = "[[SetData]]";
 
     public static void Install(Environment.Realm realm)
     {
@@ -54,7 +54,7 @@ public static class SetConstructor
         {
             var set = GetStorage(thisArg);
             var items = set.ToList();
-            return CreateIterator(realm, items, v =>
+            return IteratorHelpers.CreateIterator(realm, items, v =>
             {
                 var pair = realm.CreateArray();
                 pair.Push(new JSString(v));
@@ -67,14 +67,14 @@ public static class SetConstructor
         {
             var set = GetStorage(thisArg);
             var items = set.ToList();
-            return CreateIterator(realm, items, v => new JSString(v));
+            return IteratorHelpers.CreateIterator(realm, items, v => new JSString(v));
         });
 
         proto.DefineMethod("values", (thisArg, _) =>
         {
             var set = GetStorage(thisArg);
             var items = set.ToList();
-            return CreateIterator(realm, items, v => new JSString(v));
+            return IteratorHelpers.CreateIterator(realm, items, v => new JSString(v));
         });
 
         // ES2025 Set methods
@@ -162,7 +162,7 @@ public static class SetConstructor
             {
                 var set = GetStorage(thisArg);
                 var items = set.ToList();
-                return CreateIterator(realm, items, v => new JSString(v));
+                return IteratorHelpers.CreateIterator(realm, items, v => new JSString(v));
             }), writable: true, enumerable: false, configurable: true));
 
         var ctor = new JSFunction(
@@ -178,39 +178,20 @@ public static class SetConstructor
     {
         var obj = realm.CreateObject();
         obj.Prototype = proto;
-        _storages[obj.GetHashCode()] = new HashSet<string>();
+        obj.SetInternalSlot(SlotName, new HashSet<string>());
         obj.Set(new JSString("size"), new JSNumber(0));
         return obj;
     }
 
     private static HashSet<string> GetStorage(JSValue obj)
     {
-        if (_storages.TryGetValue(obj.GetHashCode(), out var storage)) return storage;
-        storage = new HashSet<string>();
-        _storages[obj.GetHashCode()] = storage;
-        return storage;
-    }
-
-    private static JSObject CreateIterator(Environment.Realm realm, List<string> items, Func<string, JSValue> transform)
-    {
-        var index = 0;
-        var iter = realm.CreateObject();
-        iter.DefineMethod("next", (_, __) =>
+        if (obj is JSObject jsObj)
         {
-            var result = realm.CreateObject();
-            if (index < items.Count)
-            {
-                result.Set(new JSString("value"), transform(items[index]));
-                result.Set(new JSString("done"), JSValue.False);
-                index++;
-            }
-            else
-            {
-                result.Set(new JSString("value"), JSValue.Undefined);
-                result.Set(new JSString("done"), JSValue.True);
-            }
-            return result;
-        });
-        return iter;
+            var storage = jsObj.GetInternalSlot<HashSet<string>>(SlotName);
+            if (storage != null) return storage;
+        }
+        var newStorage = new HashSet<string>();
+        if (obj is JSObject o) o.SetInternalSlot(SlotName, newStorage);
+        return newStorage;
     }
 }

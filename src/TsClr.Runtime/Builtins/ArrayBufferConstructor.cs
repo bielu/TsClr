@@ -5,7 +5,8 @@ namespace TsClr.Runtime.Builtins;
 /// </summary>
 public static class ArrayBufferConstructor
 {
-    private static readonly Dictionary<int, byte[]> _buffers = new();
+    private const string BufferSlot = "[[ArrayBufferData]]";
+    private const string DataViewSlot = "[[DataViewData]]";
 
     public static void Install(Environment.Realm realm)
     {
@@ -51,7 +52,7 @@ public static class ArrayBufferConstructor
         var buf = new byte[byteLength];
         var obj = realm.CreateObject();
         obj.Prototype = proto;
-        _buffers[obj.GetHashCode()] = buf;
+        obj.SetInternalSlot(BufferSlot, buf);
         obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(new JSNumber(byteLength), writable: false, enumerable: false));
         obj.DefineOwnProperty("$isArrayBuffer", PropertyDescriptor.Data(JSValue.True, writable: false, enumerable: false));
         return obj;
@@ -60,26 +61,27 @@ public static class ArrayBufferConstructor
     internal static JSObject WrapBuffer(Environment.Realm realm, byte[] buf)
     {
         var obj = realm.CreateObject();
-        _buffers[obj.GetHashCode()] = buf;
+        obj.SetInternalSlot(BufferSlot, buf);
         obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(new JSNumber(buf.Length), writable: false, enumerable: false));
         obj.DefineOwnProperty("$isArrayBuffer", PropertyDescriptor.Data(JSValue.True, writable: false, enumerable: false));
         return obj;
     }
 
-    internal static bool HasBuffer(JSObject obj) => _buffers.ContainsKey(obj.GetHashCode());
-    internal static byte[] GetBuffer(JSObject obj) => _buffers[obj.GetHashCode()];
+    internal static bool HasBuffer(JSObject obj) => obj.HasInternalSlot(BufferSlot);
+    internal static byte[] GetBuffer(JSObject obj) => obj.GetInternalSlot<byte[]>(BufferSlot)!;
 
     private static byte[] GetBufferOrThrow(JSValue val)
     {
-        if (val is JSObject obj && _buffers.TryGetValue(obj.GetHashCode(), out var buf))
-            return buf;
+        if (val is JSObject obj)
+        {
+            var buf = obj.GetInternalSlot<byte[]>(BufferSlot);
+            if (buf != null) return buf;
+        }
         throw new JSTypeError("Not an ArrayBuffer");
     }
 
     // DataView
-    private static readonly Dictionary<int, DataViewData> _dataViews = new();
-
-    private class DataViewData
+    internal class DataViewData
     {
         public byte[] Buffer;
         public int ByteOffset;
@@ -93,7 +95,7 @@ public static class ArrayBufferConstructor
     }
 
     private static bool IsDataView(JSValue val) =>
-        val is JSObject obj && _dataViews.ContainsKey(obj.GetHashCode());
+        val is JSObject obj && obj.HasInternalSlot(DataViewSlot);
 
     private static void InstallDataView(Environment.Realm realm)
     {
@@ -151,7 +153,7 @@ public static class ArrayBufferConstructor
 
         var obj = realm.CreateObject();
         obj.Prototype = proto;
-        _dataViews[obj.GetHashCode()] = new DataViewData(buf, byteOffset, byteLength);
+        obj.SetInternalSlot(DataViewSlot, new DataViewData(buf, byteOffset, byteLength));
         obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(new JSNumber(byteLength), writable: false, enumerable: false));
         obj.DefineOwnProperty("byteOffset", PropertyDescriptor.Data(new JSNumber(byteOffset), writable: false, enumerable: false));
         obj.DefineOwnProperty("buffer", PropertyDescriptor.Data(abObj, writable: false, enumerable: false));
@@ -165,7 +167,6 @@ public static class ArrayBufferConstructor
             var dv = GetDVOrThrow(thisArg);
             var offset = args.Length > 0 ? (int)args[0].ToNumber() : 0;
             var littleEndian = args.Length > 1 && args[1].ToBoolean();
-            // For single-byte ops, littleEndian doesn't matter; system is LE
             var actualOffset = dv.ByteOffset + offset;
             if (BitConverter.IsLittleEndian)
                 return new JSNumber(reader(dv.Buffer, actualOffset, littleEndian));
@@ -193,8 +194,11 @@ public static class ArrayBufferConstructor
 
     private static DataViewData GetDVOrThrow(JSValue val)
     {
-        if (val is JSObject obj && _dataViews.TryGetValue(obj.GetHashCode(), out var dv))
-            return dv;
+        if (val is JSObject obj)
+        {
+            var dv = obj.GetInternalSlot<DataViewData>(DataViewSlot);
+            if (dv != null) return dv;
+        }
         throw new JSTypeError("Not a DataView");
     }
 

@@ -13,8 +13,8 @@ namespace TsClr.Runtime.WebApis;
 /// </summary>
 public static class FetchApi
 {
-    private static readonly Dictionary<int, Dictionary<string, List<string>>> _headersStorage = new();
-    private static readonly Dictionary<int, byte[]> _bodyStorage = new();
+    private const string HeadersSlot = "[[HeadersData]]";
+    private const string BodySlot = "[[BodyData]]";
 
     public static void Install(Realm realm, HttpClient httpClient)
     {
@@ -60,7 +60,7 @@ public static class FetchApi
 
             var resp = realm.CreateObject();
             resp.Prototype = responseProto;
-            _bodyStorage[resp.GetHashCode()] = bodyBytes;
+            resp.SetInternalSlot(BodySlot, bodyBytes);
             resp.Set(new JSString("status"), new JSNumber(status));
             resp.Set(new JSString("statusText"), new JSString(""));
             resp.Set(new JSString("ok"), JSValue.FromBool(status >= 200 && status < 300));
@@ -88,7 +88,7 @@ public static class FetchApi
 
             var resp = realm.CreateObject();
             resp.Prototype = responseProto;
-            _bodyStorage[resp.GetHashCode()] = Array.Empty<byte>();
+            resp.SetInternalSlot(BodySlot, Array.Empty<byte>());
             resp.Set(new JSString("status"), new JSNumber(status));
             resp.Set(new JSString("statusText"), new JSString(""));
             resp.Set(new JSString("ok"), JSValue.False);
@@ -160,20 +160,24 @@ public static class FetchApi
         // Set headers
         if (headersArg != null && !headersArg.IsNullOrUndefined)
         {
-            if (headersArg is JSObject hObj && _headersStorage.TryGetValue(hObj.GetHashCode(), out var hMap))
+            if (headersArg is JSObject hObj)
             {
-                foreach (var kvp in hMap)
+                var hMap = hObj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (hMap != null)
                 {
-                    foreach (var v in kvp.Value)
-                        requestMessage.Headers.TryAddWithoutValidation(kvp.Key, v);
+                    foreach (var kvp in hMap)
+                    {
+                        foreach (var v in kvp.Value)
+                            requestMessage.Headers.TryAddWithoutValidation(kvp.Key, v);
+                    }
                 }
-            }
-            else if (headersArg is JSObject plainHeaders)
-            {
-                foreach (var key in plainHeaders.OwnPropertyKeys())
+                else
                 {
-                    var val = plainHeaders.Get(new JSString(key)).ToStringJS();
-                    requestMessage.Headers.TryAddWithoutValidation(key, val);
+                    foreach (var key in hObj.OwnPropertyKeys())
+                    {
+                        var val = hObj.Get(new JSString(key)).ToStringJS();
+                        requestMessage.Headers.TryAddWithoutValidation(key, val);
+                    }
                 }
             }
         }
@@ -188,7 +192,8 @@ public static class FetchApi
             if (headersArg is JSObject hObj2)
             {
                 string? ct2 = null;
-                if (_headersStorage.TryGetValue(hObj2.GetHashCode(), out var hMap2) && hMap2.TryGetValue("content-type", out var vals))
+                var hMap2 = hObj2.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (hMap2 != null && hMap2.TryGetValue("content-type", out var vals))
                     ct2 = vals.FirstOrDefault();
                 else
                 {
@@ -228,7 +233,7 @@ public static class FetchApi
                 {
                     var resp = realm.CreateObject();
                     resp.Prototype = responseProto;
-                    _bodyStorage[resp.GetHashCode()] = responseBytes;
+                    resp.SetInternalSlot(BodySlot, responseBytes);
                     resp.Set(new JSString("status"), new JSNumber((int)response.StatusCode));
                     resp.Set(new JSString("statusText"), new JSString(response.ReasonPhrase ?? ""));
                     resp.Set(new JSString("ok"), JSValue.FromBool(response.IsSuccessStatusCode));
@@ -273,11 +278,12 @@ public static class FetchApi
         var obj = realm.CreateObject();
         obj.Prototype = proto;
         var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        _headersStorage[obj.GetHashCode()] = map;
+        obj.SetInternalSlot(HeadersSlot, map);
 
         if (args.Length > 0 && args[0] is JSObject init)
         {
-            if (_headersStorage.TryGetValue(init.GetHashCode(), out var srcMap))
+            var srcMap = init.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+            if (srcMap != null)
             {
                 foreach (var kvp in srcMap)
                     map[kvp.Key] = new List<string>(kvp.Value);
@@ -297,13 +303,15 @@ public static class FetchApi
 
     private static void SetHeader(JSObject headers, string name, string value)
     {
-        if (_headersStorage.TryGetValue(headers.GetHashCode(), out var map))
+        var map = headers.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+        if (map != null)
             map[name.ToLowerInvariant()] = new List<string> { value };
     }
 
     private static void AppendHeader(JSObject headers, string name, string value)
     {
-        if (_headersStorage.TryGetValue(headers.GetHashCode(), out var map))
+        var map = headers.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+        if (map != null)
         {
             var key = name.ToLowerInvariant();
             if (!map.TryGetValue(key, out var list))
@@ -320,9 +328,11 @@ public static class FetchApi
         if (source.IsNullOrUndefined) return;
         if (source is JSObject obj)
         {
-            if (_headersStorage.TryGetValue(obj.GetHashCode(), out var srcMap))
+            var srcMap = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+            if (srcMap != null)
             {
-                if (_headersStorage.TryGetValue(target.GetHashCode(), out var tgtMap))
+                var tgtMap = target.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (tgtMap != null)
                 {
                     foreach (var kvp in srcMap)
                         tgtMap[kvp.Key] = new List<string>(kvp.Value);
@@ -346,112 +356,148 @@ public static class FetchApi
 
         proto.DefineMethod("get", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj && _headersStorage.TryGetValue(obj.GetHashCode(), out var map))
+            if (thisArg is JSObject obj)
             {
-                var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
-                if (map.TryGetValue(name, out var vals))
-                    return new JSString(string.Join(", ", vals));
+                var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (map != null)
+                {
+                    var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
+                    if (map.TryGetValue(name, out var vals))
+                        return new JSString(string.Join(", ", vals));
+                }
             }
             return JSValue.Null;
         }, 1);
 
         proto.DefineMethod("set", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj && _headersStorage.TryGetValue(obj.GetHashCode(), out var map))
+            if (thisArg is JSObject obj)
             {
-                var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
-                var value = args.Length > 1 ? args[1].ToStringJS() : "";
-                map[name] = new List<string> { value };
+                var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (map != null)
+                {
+                    var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
+                    var value = args.Length > 1 ? args[1].ToStringJS() : "";
+                    map[name] = new List<string> { value };
+                }
             }
             return JSValue.Undefined;
         }, 2);
 
         proto.DefineMethod("has", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj && _headersStorage.TryGetValue(obj.GetHashCode(), out var map))
+            if (thisArg is JSObject obj)
             {
-                var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
-                return JSValue.FromBool(map.ContainsKey(name));
+                var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (map != null)
+                {
+                    var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
+                    return JSValue.FromBool(map.ContainsKey(name));
+                }
             }
             return JSValue.False;
         }, 1);
 
         proto.DefineMethod("delete", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj && _headersStorage.TryGetValue(obj.GetHashCode(), out var map))
+            if (thisArg is JSObject obj)
             {
-                var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
-                map.Remove(name);
+                var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (map != null)
+                {
+                    var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
+                    map.Remove(name);
+                }
             }
             return JSValue.Undefined;
         }, 1);
 
         proto.DefineMethod("append", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj && _headersStorage.TryGetValue(obj.GetHashCode(), out var map))
+            if (thisArg is JSObject obj)
             {
-                var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
-                var value = args.Length > 1 ? args[1].ToStringJS() : "";
-                if (!map.TryGetValue(name, out var list))
+                var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (map != null)
                 {
-                    list = new List<string>();
-                    map[name] = list;
+                    var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
+                    var value = args.Length > 1 ? args[1].ToStringJS() : "";
+                    if (!map.TryGetValue(name, out var list))
+                    {
+                        list = new List<string>();
+                        map[name] = list;
+                    }
+                    list.Add(value);
                 }
-                list.Add(value);
             }
             return JSValue.Undefined;
         }, 2);
 
         proto.DefineMethod("entries", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj && _headersStorage.TryGetValue(obj.GetHashCode(), out var map))
+            if (thisArg is JSObject obj)
             {
-                var arr = realm.CreateArray();
-                foreach (var kvp in map.OrderBy(k => k.Key))
+                var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (map != null)
                 {
-                    var entry = realm.CreateArray();
-                    entry.Push(new JSString(kvp.Key));
-                    entry.Push(new JSString(string.Join(", ", kvp.Value)));
-                    arr.Push(entry);
+                    var arr = realm.CreateArray();
+                    foreach (var kvp in map.OrderBy(k => k.Key))
+                    {
+                        var entry = realm.CreateArray();
+                        entry.Push(new JSString(kvp.Key));
+                        entry.Push(new JSString(string.Join(", ", kvp.Value)));
+                        arr.Push(entry);
+                    }
+                    return arr;
                 }
-                return arr;
             }
             return realm.CreateArray();
         });
 
         proto.DefineMethod("keys", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj && _headersStorage.TryGetValue(obj.GetHashCode(), out var map))
+            if (thisArg is JSObject obj)
             {
-                var arr = realm.CreateArray();
-                foreach (var key in map.Keys.OrderBy(k => k))
-                    arr.Push(new JSString(key));
-                return arr;
+                var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (map != null)
+                {
+                    var arr = realm.CreateArray();
+                    foreach (var key in map.Keys.OrderBy(k => k))
+                        arr.Push(new JSString(key));
+                    return arr;
+                }
             }
             return realm.CreateArray();
         });
 
         proto.DefineMethod("values", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj && _headersStorage.TryGetValue(obj.GetHashCode(), out var map))
+            if (thisArg is JSObject obj)
             {
-                var arr = realm.CreateArray();
-                foreach (var kvp in map.OrderBy(k => k.Key))
-                    arr.Push(new JSString(string.Join(", ", kvp.Value)));
-                return arr;
+                var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (map != null)
+                {
+                    var arr = realm.CreateArray();
+                    foreach (var kvp in map.OrderBy(k => k.Key))
+                        arr.Push(new JSString(string.Join(", ", kvp.Value)));
+                    return arr;
+                }
             }
             return realm.CreateArray();
         });
 
         proto.DefineMethod("forEach", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj && _headersStorage.TryGetValue(obj.GetHashCode(), out var map))
+            if (thisArg is JSObject obj)
             {
-                var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-                if (callback.IsCallable)
+                var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
+                if (map != null)
                 {
-                    foreach (var kvp in map.OrderBy(k => k.Key))
-                        callback.Call(thisArg, [new JSString(string.Join(", ", kvp.Value)), new JSString(kvp.Key), thisArg]);
+                    var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+                    if (callback.IsCallable)
+                    {
+                        foreach (var kvp in map.OrderBy(k => k.Key))
+                            callback.Call(thisArg, [new JSString(string.Join(", ", kvp.Value)), new JSString(kvp.Key), thisArg]);
+                    }
                 }
             }
             return JSValue.Undefined;
@@ -487,12 +533,12 @@ public static class FetchApi
         if (bodyInit != null && !bodyInit.IsNullOrUndefined)
         {
             var bodyStr = bodyInit.ToStringJS();
-            _bodyStorage[req.GetHashCode()] = Encoding.UTF8.GetBytes(bodyStr);
+            req.SetInternalSlot(BodySlot, Encoding.UTF8.GetBytes(bodyStr));
             req.Set(new JSString("body"), bodyInit);
         }
         else
         {
-            _bodyStorage[req.GetHashCode()] = Array.Empty<byte>();
+            req.SetInternalSlot(BodySlot, Array.Empty<byte>());
             req.Set(new JSString("body"), JSValue.Null);
         }
 
@@ -520,8 +566,9 @@ public static class FetchApi
                 clone.Set(new JSString("bodyUsed"), JSValue.False);
                 clone.Set(new JSString("headers"), obj.Get(new JSString("headers")));
                 clone.Set(new JSString("body"), obj.Get(new JSString("body")));
-                if (_bodyStorage.TryGetValue(obj.GetHashCode(), out var body))
-                    _bodyStorage[clone.GetHashCode()] = (byte[])body.Clone();
+                var body = obj.GetInternalSlot<byte[]>(BodySlot);
+                if (body != null)
+                    clone.SetInternalSlot(BodySlot, (byte[])body.Clone());
                 return clone;
             }
             return JSValue.Undefined;
@@ -532,7 +579,8 @@ public static class FetchApi
             if (thisArg is JSObject obj)
             {
                 obj.Set(new JSString("bodyUsed"), JSValue.True);
-                if (_bodyStorage.TryGetValue(obj.GetHashCode(), out var body))
+                var body = obj.GetInternalSlot<byte[]>(BodySlot);
+                if (body != null)
                     return JSPromise.Resolved(new JSString(Encoding.UTF8.GetString(body)));
             }
             return JSPromise.Resolved(new JSString(""));
@@ -543,7 +591,8 @@ public static class FetchApi
             if (thisArg is JSObject obj)
             {
                 obj.Set(new JSString("bodyUsed"), JSValue.True);
-                if (_bodyStorage.TryGetValue(obj.GetHashCode(), out var body))
+                var body = obj.GetInternalSlot<byte[]>(BodySlot);
+                if (body != null)
                 {
                     var text = Encoding.UTF8.GetString(body);
                     try
@@ -573,7 +622,7 @@ public static class FetchApi
         var body = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
         var init = args.Length > 1 && args[1] is JSObject o ? o : null;
 
-        _bodyStorage[resp.GetHashCode()] = Encoding.UTF8.GetBytes(body);
+        resp.SetInternalSlot(BodySlot, Encoding.UTF8.GetBytes(body));
 
         var status = init != null ? (int)init.Get(new JSString("status")).ToNumber() : 200;
         if (status == 0) status = 200;
@@ -606,7 +655,8 @@ public static class FetchApi
             if (thisArg is JSObject obj)
             {
                 obj.Set(new JSString("bodyUsed"), JSValue.True);
-                if (_bodyStorage.TryGetValue(obj.GetHashCode(), out var body))
+                var body = obj.GetInternalSlot<byte[]>(BodySlot);
+                if (body != null)
                     return JSPromise.Resolved(new JSString(Encoding.UTF8.GetString(body)));
             }
             return JSPromise.Resolved(new JSString(""));
@@ -617,7 +667,8 @@ public static class FetchApi
             if (thisArg is JSObject obj)
             {
                 obj.Set(new JSString("bodyUsed"), JSValue.True);
-                if (_bodyStorage.TryGetValue(obj.GetHashCode(), out var body))
+                var body = obj.GetInternalSlot<byte[]>(BodySlot);
+                if (body != null)
                 {
                     var text = Encoding.UTF8.GetString(body);
                     try
@@ -639,7 +690,8 @@ public static class FetchApi
             if (thisArg is JSObject obj)
             {
                 obj.Set(new JSString("bodyUsed"), JSValue.True);
-                if (_bodyStorage.TryGetValue(obj.GetHashCode(), out var body))
+                var body = obj.GetInternalSlot<byte[]>(BodySlot);
+                if (body != null)
                 {
                     var ab = realm.CreateArray();
                     foreach (var b in body) ab.Push(new JSNumber(b));
@@ -663,8 +715,9 @@ public static class FetchApi
                 clone.Set(new JSString("type"), obj.Get(new JSString("type")));
                 clone.Set(new JSString("bodyUsed"), JSValue.False);
                 clone.Set(new JSString("headers"), obj.Get(new JSString("headers")));
-                if (_bodyStorage.TryGetValue(obj.GetHashCode(), out var body))
-                    _bodyStorage[clone.GetHashCode()] = (byte[])body.Clone();
+                var body = obj.GetInternalSlot<byte[]>(BodySlot);
+                if (body != null)
+                    clone.SetInternalSlot(BodySlot, (byte[])body.Clone());
                 return clone;
             }
             return JSValue.Undefined;

@@ -19,7 +19,7 @@ public static class FsModule
 
         fs.DefineMethod("readFileSync", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var filePath = Args.RequireString(args, 0, "path");
             var encoding = GetEncoding(args, 1);
 
             if (encoding != null)
@@ -30,7 +30,7 @@ public static class FsModule
 
         fs.DefineMethod("writeFileSync", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var filePath = Args.RequireString(args, 0, "path");
             var data = args.Length > 1 ? args[1] : JSValue.Undefined;
             var encoding = GetEncoding(args, 2) ?? System.Text.Encoding.UTF8;
 
@@ -44,26 +44,23 @@ public static class FsModule
 
         fs.DefineMethod("existsSync", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : "";
+            var filePath = Args.OptionalString(args, 0);
             return JSValue.FromBool(File.Exists(filePath) || Directory.Exists(filePath));
         }, 1);
 
         fs.DefineMethod("mkdirSync", (_, args) =>
         {
-            var dirPath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var dirPath = Args.RequireString(args, 0, "path");
             var recursive = false;
             if (args.Length > 1 && args[1].Type == JSType.Object)
                 recursive = args[1].Get(new JSString("recursive")).ToBoolean();
-            if (recursive)
-                Directory.CreateDirectory(dirPath);
-            else
-                Directory.CreateDirectory(dirPath);
+            Directory.CreateDirectory(dirPath);
             return JSValue.Undefined;
         }, 1);
 
         fs.DefineMethod("readdirSync", (_, args) =>
         {
-            var dirPath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var dirPath = Args.RequireString(args, 0, "path");
             var entries = Directory.GetFileSystemEntries(dirPath);
             var result = Realm.Current.CreateArray();
             foreach (var entry in entries)
@@ -73,27 +70,27 @@ public static class FsModule
 
         fs.DefineMethod("statSync", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var filePath = Args.RequireString(args, 0, "path");
             return CreateStatObject(filePath);
         }, 1);
 
         fs.DefineMethod("unlinkSync", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var filePath = Args.RequireString(args, 0, "path");
             File.Delete(filePath);
             return JSValue.Undefined;
         }, 1);
 
         fs.DefineMethod("rmdirSync", (_, args) =>
         {
-            var dirPath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var dirPath = Args.RequireString(args, 0, "path");
             Directory.Delete(dirPath, recursive: false);
             return JSValue.Undefined;
         }, 1);
 
         fs.DefineMethod("rmSync", (_, args) =>
         {
-            var targetPath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var targetPath = Args.RequireString(args, 0, "path");
             var recursive = false;
             var force = false;
             if (args.Length > 1 && args[1].Type == JSType.Object)
@@ -114,23 +111,23 @@ public static class FsModule
 
         fs.DefineMethod("copyFileSync", (_, args) =>
         {
-            var src = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("src required");
-            var dest = args.Length > 1 ? args[1].ToStringJS() : throw new JSTypeError("dest required");
+            var src = Args.RequireString(args, 0, "src");
+            var dest = Args.RequireString(args, 1, "dest");
             File.Copy(src, dest, overwrite: true);
             return JSValue.Undefined;
         }, 2);
 
         fs.DefineMethod("renameSync", (_, args) =>
         {
-            var oldPath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("oldPath required");
-            var newPath = args.Length > 1 ? args[1].ToStringJS() : throw new JSTypeError("newPath required");
+            var oldPath = Args.RequireString(args, 0, "oldPath");
+            var newPath = Args.RequireString(args, 1, "newPath");
             File.Move(oldPath, newPath, overwrite: true);
             return JSValue.Undefined;
         }, 2);
 
         fs.DefineMethod("appendFileSync", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var filePath = Args.RequireString(args, 0, "path");
             var data = args.Length > 1 ? args[1].ToStringJS() : "";
             File.AppendAllText(filePath, data);
             return JSValue.Undefined;
@@ -140,7 +137,7 @@ public static class FsModule
 
         fs.DefineMethod("readFile", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var filePath = Args.RequireString(args, 0, "path");
             JSValue callback;
             System.Text.Encoding? encoding = null;
 
@@ -155,7 +152,6 @@ public static class FsModule
             }
 
             var loop = EventLoop.Current;
-            // Use .NET async I/O — truly non-blocking!
             Task.Run(async () =>
             {
                 try
@@ -182,7 +178,7 @@ public static class FsModule
 
         fs.DefineMethod("writeFile", (_, args) =>
         {
-            var filePath = args.Length > 0 ? args[0].ToStringJS() : throw new JSTypeError("path required");
+            var filePath = Args.RequireString(args, 0, "path");
             var data = args.Length > 1 ? args[1].ToStringJS() : "";
             var callback = args.Length > 2 ? args[2] : (args.Length > 1 ? args[1] : JSValue.Undefined);
 
@@ -239,8 +235,6 @@ public static class FsModule
 
     internal static JSValue BufferFromBytes(byte[] bytes)
     {
-        // For now, represent Buffer as a JSArray of numbers
-        // A proper Buffer implementation would use Uint8Array
         var realm = Realm.Current;
         var arr = realm.CreateArray();
         foreach (var b in bytes)

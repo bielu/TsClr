@@ -1,0 +1,93 @@
+namespace TsClr.Runtime.Operations;
+
+/// <summary>
+/// ECMAScript comparison and equality operations.
+/// Spec reference: ES §7.2.14 (Abstract Relational Comparison), §7.2.15, §7.2.16
+/// </summary>
+public static partial class JSRuntime
+{
+    // === Comparison (ES §7.2.14 — Abstract Relational Comparison) ===
+    public static JSValue LessThan(JSValue x, JSValue y)
+    {
+        if (x is JSBigInt bx && y is JSBigInt by) return JSValue.FromBool(JSBigInt.LessThan(bx, by));
+
+        var px = x.ToPrimitive("number");
+        var py = y.ToPrimitive("number");
+
+        if (px.Type == JSType.String && py.Type == JSType.String)
+            return JSValue.FromBool(string.Compare(px.ToStringJS(), py.ToStringJS(), StringComparison.Ordinal) < 0);
+
+        var nx = px.ToNumber();
+        var ny = py.ToNumber();
+        if (double.IsNaN(nx) || double.IsNaN(ny)) return JSValue.Undefined;
+        return JSValue.FromBool(nx < ny);
+    }
+
+    public static JSValue GreaterThan(JSValue x, JSValue y)
+        => LessThan(y, x);
+
+    public static JSValue LessThanOrEqual(JSValue x, JSValue y)
+    {
+        var result = GreaterThan(x, y);
+        if (result == JSValue.Undefined) return JSValue.False;
+        return JSValue.FromBool(!result.ToBoolean());
+    }
+
+    public static JSValue GreaterThanOrEqual(JSValue x, JSValue y)
+    {
+        var result = LessThan(x, y);
+        if (result == JSValue.Undefined) return JSValue.False;
+        return JSValue.FromBool(!result.ToBoolean());
+    }
+
+    // === Equality (ES §7.2.15 — Abstract Equality) ===
+    public static bool AbstractEquals(JSValue x, JSValue y)
+    {
+        if (x.Type == y.Type) return StrictEquals(x, y);
+
+        // null == undefined (and vice versa)
+        if (x.IsNullOrUndefined && y.IsNullOrUndefined) return true;
+
+        // Number comparisons with type coercion
+        if (x.Type == JSType.Number && y.Type == JSType.String)
+            return StrictEquals(x, new JSNumber(y.ToNumber()));
+        if (x.Type == JSType.String && y.Type == JSType.Number)
+            return StrictEquals(new JSNumber(x.ToNumber()), y);
+
+        if (x.Type == JSType.Boolean)
+            return AbstractEquals(new JSNumber(x.ToNumber()), y);
+        if (y.Type == JSType.Boolean)
+            return AbstractEquals(x, new JSNumber(y.ToNumber()));
+
+        if ((x.Type == JSType.String || x.Type == JSType.Number) && y.Type == JSType.Object)
+            return AbstractEquals(x, y.ToPrimitive());
+        if (x.Type == JSType.Object && (y.Type == JSType.String || y.Type == JSType.Number))
+            return AbstractEquals(x.ToPrimitive(), y);
+
+        return false;
+    }
+
+    // === Strict Equality (ES §7.2.16) ===
+    public static bool StrictEquals(JSValue x, JSValue y)
+    {
+        if (x.Type != y.Type) return false;
+
+        return x.Type switch
+        {
+            JSType.Undefined => true,
+            JSType.Null => true,
+            JSType.Boolean => x.ToBoolean() == y.ToBoolean(),
+            JSType.Number => StrictNumberEquals(((JSNumber)x).Value, ((JSNumber)y).Value),
+            JSType.String => ((JSString)x).Value == ((JSString)y).Value,
+            JSType.BigInt => x is JSBigInt bx && y is JSBigInt by && JSBigInt.Equal(bx, by),
+            JSType.Object => ReferenceEquals(x, y),
+            _ => ReferenceEquals(x, y)
+        };
+    }
+
+    private static bool StrictNumberEquals(double x, double y)
+    {
+        if (double.IsNaN(x) || double.IsNaN(y)) return false;
+        return x == y; // handles +0 == -0
+    }
+}

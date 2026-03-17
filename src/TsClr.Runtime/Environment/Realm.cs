@@ -9,11 +9,11 @@ using TsClr.Runtime.WebApis;
 /// </summary>
 public class Realm
 {
-    public JSObject GlobalObject { get; }
-    public JSObject ArrayPrototype { get; }
-    public JSObject ObjectPrototype { get; }
-    public JSObject StringPrototype { get; }
-    public JSObject NumberPrototype { get; }
+    public JSObject GlobalObject { get; private set; } = null!;
+    public JSObject ArrayPrototype { get; private set; } = null!;
+    public JSObject ObjectPrototype { get; private set; } = null!;
+    public JSObject StringPrototype { get; private set; } = null!;
+    public JSObject NumberPrototype { get; private set; } = null!;
 
     private static Realm? _current;
     public static Realm Current => _current ?? throw new InvalidOperationException("No realm initialized");
@@ -23,7 +23,17 @@ public class Realm
         // Set current early so Install() methods can access Realm.Current
         _current = this;
 
-        // 1. Create prototypes
+        InitializePrototypes();
+        InitializeGlobalObject();
+        InstallBuiltinConstructors();
+        InstallGlobalFunctions();
+
+        // WinterTC Minimum Common Web Platform APIs
+        WebApisInstaller.Install(this);
+    }
+
+    private void InitializePrototypes()
+    {
         ObjectPrototype = new JSObject();
         ObjectPrototype.DefineMethod("toString", (thisArg, _) =>
             new JSString("[object Object]"));
@@ -46,23 +56,25 @@ public class Realm
 
         NumberPrototype = Builtins.NumberPrototype.CreatePrototype();
         NumberPrototype.Prototype = ObjectPrototype;
+    }
 
-        // 2. Create global object
+    private void InitializeGlobalObject()
+    {
         GlobalObject = new JSObject();
         GlobalObject.Prototype = ObjectPrototype;
 
-        // 3. Install globals
         GlobalObject.Set(new JSString("undefined"), JSValue.Undefined);
         GlobalObject.Set(new JSString("NaN"), JSNumber.NaN);
         GlobalObject.Set(new JSString("Infinity"), JSNumber.PositiveInfinity);
         GlobalObject.Set(new JSString("globalThis"), GlobalObject);
 
-        // console
         GlobalObject.Set(new JSString("console"), ConsoleObject.Create());
-
-        // Math
         GlobalObject.Set(new JSString("Math"), MathObject.Create());
+        GlobalObject.Set(new JSString("JSON"), JSONObject.Create());
+    }
 
+    private void InstallBuiltinConstructors()
+    {
         // Object constructor
         GlobalObject.Set(new JSString("Object"), ObjectStatics.Create());
 
@@ -72,36 +84,8 @@ public class Realm
         // Number constructor
         GlobalObject.Set(new JSString("Number"), Builtins.NumberPrototype.CreateConstructor(NumberPrototype));
 
-        // String constructor / function — String(value) converts to string
-        var stringCtor = new JSFunction((_, args) =>
-            new JSString(args.Length > 0 ? args[0].ToStringJS() : ""), "String", 1);
-        stringCtor.Set(new JSString("prototype"), StringPrototype);
-        stringCtor.DefineMethod("fromCharCode", (_, args) =>
-        {
-            var chars = new char[args.Length];
-            for (int i = 0; i < args.Length; i++)
-                chars[i] = (char)(int)args[i].ToNumber();
-            return new JSString(new string(chars));
-        }, 1);
-        stringCtor.DefineMethod("fromCodePoint", (_, args) =>
-        {
-            var sb = new System.Text.StringBuilder();
-            foreach (var arg in args)
-            {
-                var cp = (int)arg.ToNumber();
-                sb.Append(char.ConvertFromUtf32(cp));
-            }
-            return new JSString(sb.ToString());
-        }, 1);
-        GlobalObject.Set(new JSString("String"), stringCtor);
-
-        // Boolean constructor / function — Boolean(value) converts to boolean
-        var booleanCtor = new JSFunction((_, args) =>
-            JSValue.FromBool(args.Length > 0 && args[0].ToBoolean()), "Boolean", 1);
-        GlobalObject.Set(new JSString("Boolean"), booleanCtor);
-
-        // JSON
-        GlobalObject.Set(new JSString("JSON"), JSONObject.Create());
+        // String constructor
+        InstallPrimitiveConstructors();
 
         // Date (full implementation)
         DateConstructor.Install(this);
@@ -163,8 +147,41 @@ public class Realm
             return new JSString(System.Text.RegularExpressions.Regex.Escape(str));
         }, 1);
         GlobalObject.Set(new JSString("RegExp"), regExpCtor);
+    }
 
-        // Global functions
+    private void InstallPrimitiveConstructors()
+    {
+        // String constructor / function — String(value) converts to string
+        var stringCtor = new JSFunction((_, args) =>
+            new JSString(args.Length > 0 ? args[0].ToStringJS() : ""), "String", 1);
+        stringCtor.Set(new JSString("prototype"), StringPrototype);
+        stringCtor.DefineMethod("fromCharCode", (_, args) =>
+        {
+            var chars = new char[args.Length];
+            for (int i = 0; i < args.Length; i++)
+                chars[i] = (char)(int)args[i].ToNumber();
+            return new JSString(new string(chars));
+        }, 1);
+        stringCtor.DefineMethod("fromCodePoint", (_, args) =>
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var arg in args)
+            {
+                var cp = (int)arg.ToNumber();
+                sb.Append(char.ConvertFromUtf32(cp));
+            }
+            return new JSString(sb.ToString());
+        }, 1);
+        GlobalObject.Set(new JSString("String"), stringCtor);
+
+        // Boolean constructor / function — Boolean(value) converts to boolean
+        var booleanCtor = new JSFunction((_, args) =>
+            JSValue.FromBool(args.Length > 0 && args[0].ToBoolean()), "Boolean", 1);
+        GlobalObject.Set(new JSString("Boolean"), booleanCtor);
+    }
+
+    private void InstallGlobalFunctions()
+    {
         // eval() — runtime code evaluation. We can't compile at runtime,
         // so throw SyntaxError which is the spec-correct behavior for most
         // invalid eval inputs and matches test262 negative test expectations.
@@ -243,9 +260,6 @@ public class Realm
             var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
             return new JSString(Uri.UnescapeDataString(str));
         }, 1);
-
-        // WinterTC Minimum Common Web Platform APIs
-        WebApisInstaller.Install(this);
     }
 
     public static Realm CreateDefault()

@@ -2,6 +2,8 @@ namespace TsClr.Runtime.Builtins;
 
 public static class MapConstructor
 {
+    private const string SlotName = "[[MapData]]";
+
     public static void Install(Environment.Realm realm)
     {
         var proto = new JSObject();
@@ -60,7 +62,7 @@ public static class MapConstructor
         {
             var map = GetStorage(thisArg);
             var entries = map.ToList();
-            return CreateIterator(realm, entries, kv =>
+            return IteratorHelpers.CreateIterator(realm, entries, kv =>
             {
                 var pair = realm.CreateArray();
                 pair.Push(new JSString(kv.Key));
@@ -73,14 +75,14 @@ public static class MapConstructor
         {
             var map = GetStorage(thisArg);
             var entries = map.ToList();
-            return CreateIterator(realm, entries, kv => new JSString(kv.Key));
+            return IteratorHelpers.CreateIterator(realm, entries, kv => new JSString(kv.Key));
         });
 
         proto.DefineMethod("values", (thisArg, _) =>
         {
             var map = GetStorage(thisArg);
             var entries = map.ToList();
-            return CreateIterator(realm, entries, kv => kv.Value);
+            return IteratorHelpers.CreateIterator(realm, entries, kv => kv.Value);
         });
 
         // Symbol.iterator -> entries
@@ -90,7 +92,7 @@ public static class MapConstructor
             {
                 var map = GetStorage(thisArg);
                 var entries = map.ToList();
-                return CreateIterator(realm, entries, kv =>
+                return IteratorHelpers.CreateIterator(realm, entries, kv =>
                 {
                     var pair = realm.CreateArray();
                     pair.Push(new JSString(kv.Key));
@@ -138,54 +140,25 @@ public static class MapConstructor
     {
         var obj = realm.CreateObject();
         obj.Prototype = proto;
-        obj.Set(new JSString("$map_storage"), JSValue.Undefined); // Placeholder — actual storage via tag
-        obj.DefineOwnProperty("$map_data", PropertyDescriptor.Data(
-            new JSNativeFunction((_, __) => JSValue.Undefined), writable: true, enumerable: false));
-        // Store actual map in a non-enumerable property
-        var storage = new Dictionary<string, JSValue>();
-        obj.DefineOwnProperty("$storage_ref", PropertyDescriptor.Data(JSValue.Undefined, enumerable: false));
-        _storages[obj.GetHashCode()] = storage;
+        obj.SetInternalSlot(SlotName, new Dictionary<string, JSValue>());
         obj.Set(new JSString("size"), new JSNumber(0));
         return obj;
     }
 
-    // Use a side-channel for storage since we can't store C# Dictionary directly in JSValue
-    private static readonly Dictionary<int, Dictionary<string, JSValue>> _storages = new();
-
     private static Dictionary<string, JSValue> GetStorage(JSValue obj)
     {
-        if (_storages.TryGetValue(obj.GetHashCode(), out var storage))
-            return storage;
-        storage = new Dictionary<string, JSValue>();
-        _storages[obj.GetHashCode()] = storage;
-        return storage;
+        if (obj is JSObject jsObj)
+        {
+            var storage = jsObj.GetInternalSlot<Dictionary<string, JSValue>>(SlotName);
+            if (storage != null) return storage;
+        }
+        var newStorage = new Dictionary<string, JSValue>();
+        if (obj is JSObject o) o.SetInternalSlot(SlotName, newStorage);
+        return newStorage;
     }
 
     private static void UpdateSize(JSValue obj, int size)
     {
         obj.Set(new JSString("size"), new JSNumber(size));
-    }
-
-    private static JSObject CreateIterator<T>(Environment.Realm realm, List<T> items, Func<T, JSValue> transform)
-    {
-        var index = 0;
-        var iter = realm.CreateObject();
-        iter.DefineMethod("next", (_, __) =>
-        {
-            var result = realm.CreateObject();
-            if (index < items.Count)
-            {
-                result.Set(new JSString("value"), transform(items[index]));
-                result.Set(new JSString("done"), JSValue.False);
-                index++;
-            }
-            else
-            {
-                result.Set(new JSString("value"), JSValue.Undefined);
-                result.Set(new JSString("done"), JSValue.True);
-            }
-            return result;
-        });
-        return iter;
     }
 }

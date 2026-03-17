@@ -47,50 +47,32 @@ public static class ErrorConstructor
 
     internal static JSObject? ErrorPrototype => _errorPrototype;
 
+    private static JSObject CreateErrorObject(Environment.Realm realm, JSObject proto, string name, JSValue[] args)
+    {
+        var obj = realm.CreateObject();
+        obj.Prototype = proto;
+        var message = args.Length > 0 && !args[0].IsNullOrUndefined
+            ? args[0].ToStringJS() : "";
+        obj.Set(new JSString("message"), new JSString(message));
+        if (args.Length > 1)
+        {
+            var options = args[1];
+            if (options.Type == JSType.Object)
+            {
+                var cause = options.Get(new JSString("cause"));
+                if (!cause.IsNullOrUndefined)
+                    obj.Set(new JSString("cause"), cause);
+            }
+        }
+        obj.Set(new JSString("stack"), new JSString(BuildStack(name, message)));
+        return obj;
+    }
+
     private static void InstallConstructor(Environment.Realm realm, string name, JSObject proto)
     {
         var ctor = new JSFunction(
-            callTarget: (thisArg, args) =>
-            {
-                // When called as a function (not new), still create an error object
-                var obj = realm.CreateObject();
-                obj.Prototype = proto;
-                var message = args.Length > 0 && !args[0].IsNullOrUndefined
-                    ? args[0].ToStringJS() : "";
-                obj.Set(new JSString("message"), new JSString(message));
-                if (args.Length > 1)
-                {
-                    var options = args[1];
-                    if (options.Type == JSType.Object)
-                    {
-                        var cause = options.Get(new JSString("cause"));
-                        if (!cause.IsNullOrUndefined)
-                            obj.Set(new JSString("cause"), cause);
-                    }
-                }
-                obj.Set(new JSString("stack"), new JSString(BuildStack(name, message)));
-                return obj;
-            },
-            constructTarget: (args, newTarget) =>
-            {
-                var obj = realm.CreateObject();
-                obj.Prototype = proto;
-                var message = args.Length > 0 && !args[0].IsNullOrUndefined
-                    ? args[0].ToStringJS() : "";
-                obj.Set(new JSString("message"), new JSString(message));
-                if (args.Length > 1)
-                {
-                    var options = args[1];
-                    if (options.Type == JSType.Object)
-                    {
-                        var cause = options.Get(new JSString("cause"));
-                        if (!cause.IsNullOrUndefined)
-                            obj.Set(new JSString("cause"), cause);
-                    }
-                }
-                obj.Set(new JSString("stack"), new JSString(BuildStack(name, message)));
-                return obj;
-            },
+            callTarget: (thisArg, args) => CreateErrorObject(realm, proto, name, args),
+            constructTarget: (args, newTarget) => CreateErrorObject(realm, proto, name, args),
             name: name,
             length: 1
         );

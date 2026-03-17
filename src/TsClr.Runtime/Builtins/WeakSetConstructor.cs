@@ -2,7 +2,7 @@ namespace TsClr.Runtime.Builtins;
 
 public static class WeakSetConstructor
 {
-    private static readonly Dictionary<int, HashSet<int>> _storages = new();
+    private const string SlotName = "[[WeakSetData]]";
 
     public static void Install(Environment.Realm realm)
     {
@@ -44,7 +44,7 @@ public static class WeakSetConstructor
         {
             var obj = realm.CreateObject();
             obj.Prototype = proto;
-            _storages[obj.GetHashCode()] = new HashSet<int>();
+            obj.SetInternalSlot(SlotName, new HashSet<int>());
             return obj;
         };
 
@@ -59,10 +59,14 @@ public static class WeakSetConstructor
 
     private static HashSet<int> GetStorage(JSValue obj)
     {
-        if (_storages.TryGetValue(obj.GetHashCode(), out var storage))
-            return storage;
-        storage = new HashSet<int>();
-        _storages[obj.GetHashCode()] = storage;
-        return storage;
+        if (obj is JSObject jsObj)
+        {
+            var storage = jsObj.GetInternalSlot<HashSet<int>>(SlotName);
+            if (storage != null) return storage;
+            var newStorage = new HashSet<int>();
+            jsObj.SetInternalSlot(SlotName, newStorage);
+            return newStorage;
+        }
+        return new HashSet<int>();
     }
 }

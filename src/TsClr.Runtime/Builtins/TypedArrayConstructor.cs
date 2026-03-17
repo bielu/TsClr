@@ -5,8 +5,7 @@ namespace TsClr.Runtime.Builtins;
 /// </summary>
 public static class TypedArrayConstructor
 {
-    // Side-channel storage for backing arrays
-    private static readonly Dictionary<int, TypedArrayData> _storages = new();
+    private const string SlotName = "[[TypedArrayData]]";
 
     internal class TypedArrayData
     {
@@ -132,20 +131,18 @@ public static class TypedArrayConstructor
             var data = new TypedArrayData(buffer, 0, length, bytesPerElement, name);
             for (int i = 0; i < length; i++)
                 SetElement(data, i, srcArr.GetIndex(i).ToNumber());
-            var obj2 = BuildObject(realm, proto, name, bytesPerElement, data);
-            return obj2;
+            return BuildObject(realm, proto, name, bytesPerElement, data);
         }
-        else if (args.Length >= 1 && args[0] is JSObject srcTyped && _storages.ContainsKey(srcTyped.GetHashCode()))
+        else if (args.Length >= 1 && args[0] is JSObject srcTyped && srcTyped.HasInternalSlot(SlotName))
         {
             // From another TypedArray
-            var srcData = _storages[srcTyped.GetHashCode()];
+            var srcData = srcTyped.GetInternalSlot<TypedArrayData>(SlotName)!;
             length = srcData.Length;
             buffer = new byte[length * bytesPerElement];
             var data = new TypedArrayData(buffer, 0, length, bytesPerElement, name);
             for (int i = 0; i < length; i++)
                 SetElement(data, i, GetElement(srcData, i));
-            var obj2 = BuildObject(realm, proto, name, bytesPerElement, data);
-            return obj2;
+            return BuildObject(realm, proto, name, bytesPerElement, data);
         }
         else
         {
@@ -161,7 +158,7 @@ public static class TypedArrayConstructor
     {
         var obj = realm.CreateObject();
         obj.Prototype = proto;
-        _storages[obj.GetHashCode()] = data;
+        obj.SetInternalSlot(SlotName, data);
 
         // length, byteLength, byteOffset as getters
         obj.DefineOwnProperty("length", PropertyDescriptor.Data(new JSNumber(data.Length), writable: false, enumerable: false));
@@ -196,21 +193,18 @@ public static class TypedArrayConstructor
 
     internal static bool IsTypedArray(JSValue val)
     {
-        return val is JSObject obj && _storages.ContainsKey(obj.GetHashCode());
+        return val is JSObject obj && obj.HasInternalSlot(SlotName);
     }
 
     internal static TypedArrayData? GetData(JSValue val)
     {
-        if (val is JSObject obj && _storages.TryGetValue(obj.GetHashCode(), out var data))
-            return data;
+        if (val is JSObject obj)
+            return obj.GetInternalSlot<TypedArrayData>(SlotName);
         return null;
     }
 
     private static void InstallPrototypeMethods(JSObject proto, string name, int bytesPerElement)
     {
-        // Indexed access via set/get on the object — we override Get/Set behavior via prototype methods
-        // But since JSObject.Get uses prototype chain, we use forEach pattern
-
         proto.DefineMethod("set", (thisArg, args) =>
         {
             var data = GetDataOrThrow(thisArg);
@@ -223,8 +217,9 @@ public static class TypedArrayConstructor
                 for (int i = 0; i < srcArr.ArrayLength; i++)
                     SetElement(data, offset + i, srcArr.GetIndex(i).ToNumber());
             }
-            else if (src is JSObject srcObj && _storages.TryGetValue(srcObj.GetHashCode(), out var srcData))
+            else if (src is JSObject srcObj && srcObj.HasInternalSlot(SlotName))
             {
+                var srcData = srcObj.GetInternalSlot<TypedArrayData>(SlotName)!;
                 for (int i = 0; i < srcData.Length; i++)
                     SetElement(data, offset + i, GetElement(srcData, i));
             }
@@ -243,16 +238,7 @@ public static class TypedArrayConstructor
             var newOffset = data.ByteOffset + begin * bytesPerElement;
             var realm = Environment.Realm.Current;
             var subData = new TypedArrayData(data.Buffer, newOffset, newLen, bytesPerElement, name);
-            var obj = realm.CreateObject();
-            obj.Prototype = proto;
-            _storages[obj.GetHashCode()] = subData;
-            obj.DefineOwnProperty("length", PropertyDescriptor.Data(new JSNumber(newLen), writable: false, enumerable: false));
-            obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(new JSNumber(newLen * bytesPerElement), writable: false, enumerable: false));
-            obj.DefineOwnProperty("byteOffset", PropertyDescriptor.Data(new JSNumber(newOffset), writable: false, enumerable: false));
-            obj.DefineOwnProperty("BYTES_PER_ELEMENT", PropertyDescriptor.Data(new JSNumber(bytesPerElement), writable: false, enumerable: false));
-            var abObj = ArrayBufferConstructor.WrapBuffer(realm, data.Buffer);
-            obj.DefineOwnProperty("buffer", PropertyDescriptor.Data(abObj, writable: false, enumerable: false));
-            return obj;
+            return BuildObject(realm, proto, name, bytesPerElement, subData);
         });
 
         proto.DefineMethod("slice", (thisArg, args) =>
@@ -474,8 +460,11 @@ public static class TypedArrayConstructor
 
     private static TypedArrayData GetDataOrThrow(JSValue val)
     {
-        if (val is JSObject obj && _storages.TryGetValue(obj.GetHashCode(), out var data))
-            return data;
+        if (val is JSObject obj)
+        {
+            var data = obj.GetInternalSlot<TypedArrayData>(SlotName);
+            if (data != null) return data;
+        }
         throw new JSTypeError("Not a typed array");
     }
 

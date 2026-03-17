@@ -2,8 +2,7 @@ namespace TsClr.Runtime.Builtins;
 
 public static class WeakMapConstructor
 {
-    // Side-channel storage keyed by WeakMap instance hash → (object hash → value)
-    private static readonly Dictionary<int, Dictionary<int, JSValue>> _storages = new();
+    private const string SlotName = "[[WeakMapData]]";
 
     public static void Install(Environment.Realm realm)
     {
@@ -56,7 +55,7 @@ public static class WeakMapConstructor
         {
             var obj = realm.CreateObject();
             obj.Prototype = proto;
-            _storages[obj.GetHashCode()] = new Dictionary<int, JSValue>();
+            obj.SetInternalSlot(SlotName, new Dictionary<int, JSValue>());
             return obj;
         };
 
@@ -71,10 +70,14 @@ public static class WeakMapConstructor
 
     private static Dictionary<int, JSValue> GetStorage(JSValue obj)
     {
-        if (_storages.TryGetValue(obj.GetHashCode(), out var storage))
-            return storage;
-        storage = new Dictionary<int, JSValue>();
-        _storages[obj.GetHashCode()] = storage;
-        return storage;
+        if (obj is JSObject jsObj)
+        {
+            var storage = jsObj.GetInternalSlot<Dictionary<int, JSValue>>(SlotName);
+            if (storage != null) return storage;
+            var newStorage = new Dictionary<int, JSValue>();
+            jsObj.SetInternalSlot(SlotName, newStorage);
+            return newStorage;
+        }
+        return new Dictionary<int, JSValue>();
     }
 }
