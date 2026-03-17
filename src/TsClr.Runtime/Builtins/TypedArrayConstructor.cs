@@ -173,6 +173,24 @@ public static class TypedArrayConstructor
         var abObj = ArrayBufferConstructor.WrapBuffer(realm, data.Buffer);
         obj.DefineOwnProperty("buffer", PropertyDescriptor.Data(abObj, writable: false, enumerable: false));
 
+        // Numeric index access — define accessor properties for each index
+        for (int i = 0; i < data.Length; i++)
+        {
+            var idx = i; // capture
+            var capturedData = data;
+            obj.DefineOwnProperty(idx.ToString(), new PropertyDescriptor
+            {
+                Getter = new JSNativeFunction((_, __) => new JSNumber(GetElement(capturedData, idx))),
+                Setter = new JSNativeFunction((_, args) =>
+                {
+                    if (args.Length > 0) SetElement(capturedData, idx, args[0].ToNumber());
+                    return JSValue.Undefined;
+                }),
+                Enumerable = true,
+                Configurable = false,
+            });
+        }
+
         return obj;
     }
 

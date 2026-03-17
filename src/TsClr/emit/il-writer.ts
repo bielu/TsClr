@@ -55,6 +55,8 @@ const CIL_RESERVED = new Set([
   "sealed", "override", "hidebysig", "explicit", "auto", "ansi",
   "sequential", "nested", "serializable", "pinned", "native",
   "synchronized", "transient", "volatile", "type", "enum",
+  "handler", "blob", "stream", "request", "response", "error",
+  "fault", "record", "extern", "import", "export", "namespace",
 ]);
 
 /** Sanitize a name for use as a CIL identifier */

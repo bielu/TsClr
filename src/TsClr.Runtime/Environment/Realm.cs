@@ -1,6 +1,7 @@
 namespace TsClr.Runtime.Environment;
 
 using TsClr.Runtime.Builtins;
+using TsClr.Runtime.WebApis;
 
 /// <summary>
 /// ES Realm (isolated global environment).
@@ -243,55 +244,8 @@ public class Realm
             return new JSString(Uri.UnescapeDataString(str));
         }, 1);
 
-        // structuredClone
-        GlobalObject.DefineMethod("structuredClone", (_, args) =>
-        {
-            var value = args.Length > 0 ? args[0] : JSValue.Undefined;
-            return StructuredClone(value, new Dictionary<JSObject, JSObject>());
-        }, 1);
-    }
-
-    private static JSValue StructuredClone(JSValue value, Dictionary<JSObject, JSObject> visited)
-    {
-        // Primitives are returned as-is
-        if (value.Type != JSType.Object || value.IsNullOrUndefined)
-            return value;
-
-        var obj = (JSObject)value;
-
-        // Check for circular references
-        if (visited.TryGetValue(obj, out var existing))
-            return existing;
-
-        if (value is JSArray srcArr)
-        {
-            var realm = Realm.Current;
-            var newArr = realm.CreateArray();
-            visited[obj] = newArr;
-            for (int i = 0; i < srcArr.ArrayLength; i++)
-                newArr.Push(StructuredClone(srcArr.GetIndex(i), visited));
-            // Clone non-index own properties
-            foreach (var key in srcArr.OwnPropertyKeys())
-            {
-                if (uint.TryParse(key, out _) || key == "length") continue;
-                var desc = srcArr.GetOwnPropertyDescriptor(key);
-                if (desc != null && desc.Enumerable)
-                    newArr.Set(new JSString(key), StructuredClone(desc.Value ?? JSValue.Undefined, visited));
-            }
-            return newArr;
-        }
-
-        // Regular object
-        var realm2 = Realm.Current;
-        var clone = realm2.CreateObject();
-        visited[obj] = clone;
-        foreach (var key in obj.OwnPropertyKeys())
-        {
-            var desc = obj.GetOwnPropertyDescriptor(key);
-            if (desc != null && desc.Enumerable && desc.IsDataDescriptor)
-                clone.Set(new JSString(key), StructuredClone(desc.Value ?? JSValue.Undefined, visited));
-        }
-        return clone;
+        // WinterTC Minimum Common Web Platform APIs
+        WebApisInstaller.Install(this);
     }
 
     public static Realm CreateDefault()

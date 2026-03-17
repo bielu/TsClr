@@ -36,15 +36,22 @@ export function analyzeClosures(mod: IRModule): void {
   // Module-level function and class declarations are always accessible via static fields.
   // They should NOT be treated as closure captures — add them to global names.
   const moduleLevelDecls = new Set<string>();
-  for (const stmt of mod.body) {
-    if (stmt.kind === "FunctionDecl") moduleLevelDecls.add(stmt.name);
-    if (stmt.kind === "ClassDecl") moduleLevelDecls.add(stmt.name);
+  function collectModuleLevelDecls(stmts: IRStatement[]) {
+    for (const stmt of stmts) {
+      if (stmt.kind === "FunctionDecl") moduleLevelDecls.add(stmt.name);
+      if (stmt.kind === "ClassDecl") moduleLevelDecls.add(stmt.name);
+      if (stmt.kind === "VarDecl") moduleLevelDecls.add(stmt.name);
+      if (stmt.kind === "Block") collectModuleLevelDecls(stmt.body);
+    }
   }
+  collectModuleLevelDecls(mod.body);
 
   // Analyze each function in the module body
   for (const stmt of mod.body) {
     if (stmt.kind === "FunctionDecl") {
       analyzeFunctionClosures(stmt, moduleScope, moduleLevelDecls);
+
+
     }
     // Also walk top-level expressions for inline functions
     walkStatementsForFunctions(mod.body, moduleScope, moduleLevelDecls);
