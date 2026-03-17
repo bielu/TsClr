@@ -6,15 +6,15 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { execSync } from "child_process";
-import { compile } from "../../src/compiler";
+import { compile } from "../../src/TsClr/compiler";
 
-const RUNTIME_DLL = path.resolve(__dirname, "../../runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
+const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
 
 let runtimeBuilt = false;
 
 function ensureRuntime(): void {
   if (runtimeBuilt && fs.existsSync(RUNTIME_DLL)) return;
-  const proj = path.resolve(__dirname, "../../runtime/TsClr.Runtime.csproj");
+  const proj = path.resolve(__dirname, "../../src/TsClr.Runtime/TsClr.Runtime.csproj");
   execSync(`dotnet build "${proj}" -c Debug -v q`, {
     encoding: "utf-8",
     stdio: ["pipe", "pipe", "pipe"],

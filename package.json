@@ -5,12 +5,12 @@
   "main": "index.js",
   "scripts": {
     "build": "npx tsc",
-    "tsclr": "npx ts-node src/cli/index.ts",
+    "tsclr": "npx ts-node src/TsClr/cli.ts",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
-    "example": "dotnet build runtime/TsClr.Runtime.csproj -c Debug -v q && npx ts-node src/cli/index.ts build example.ts && dotnet .out/bin/Debug/net10.0/example.dll",
+    "example": "dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && npx ts-node src/TsClr/cli.ts build example.ts && dotnet .out/bin/Debug/net10.0/example.dll",
     "perf:node": "npx ts-node performance/benchmark.ts",
-    "perf:clr": "npx ts-node src/cli/index.ts build --release performance/benchmark.ts && dotnet .out/bin/Release/net10.0/benchmark.dll",
+    "perf:clr": "npx ts-node src/TsClr/cli.ts build --release performance/benchmark.ts && dotnet .out/bin/Release/net10.0/benchmark.dll",
     "perf": "echo '--- Node.js ---' && npm run perf:node && echo '' && echo '--- .NET CLR ---' && npm run perf:clr",
     "test262": "npx ts-node test262/run-test262.ts",
     "test262:quick": "npx ts-node test262/run-test262.ts --limit 50"

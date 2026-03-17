@@ -14,10 +14,10 @@
 import * as fs from "fs";
 import * as path from "path";
 import { execSync } from "child_process";
-import { compile } from "../src/compiler";
+import { compile } from "../src/TsClr/compiler";
 
 const TEST262_DIR = path.join(__dirname, "test262-checkout");
-const RUNTIME_DLL = path.resolve(__dirname, "../runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
+const RUNTIME_DLL = path.resolve(__dirname, "../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
 
 // === Download test262 if needed ===
 
@@ -274,7 +274,7 @@ async function main(): Promise<void> {
 
   // Ensure runtime is built
   console.log("[test262] Building runtime...");
-  execSync("dotnet build runtime/TsClr.Runtime.csproj -c Debug -v q", {
+  execSync("dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q", {
     cwd: path.resolve(__dirname, ".."),
     encoding: "utf-8",
     stdio: ["pipe", "pipe", "pipe"],

@@ -3,9 +3,9 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { execSync } from "child_process";
-import { compile } from "../../src/compiler";
+import { compile } from "../../src/TsClr/compiler";
 
-const RUNTIME_DLL = path.resolve(__dirname, "../../runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
+const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
 
 async function compileAndRunMultiFile(
   files: Record<string, string>,

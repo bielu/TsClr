@@ -15,9 +15,9 @@ import { Command } from "commander";
 import * as fs from "fs";
 import * as path from "path";
 import { execSync } from "child_process";
-import { compile } from "../compiler";
+import { compile } from "./compiler";
 
-const RUNTIME_PROJECT = path.resolve(__dirname, "../../runtime/TsClr.Runtime.csproj");
+const RUNTIME_PROJECT = path.resolve(__dirname, "../TsClr.Runtime/TsClr.Runtime.csproj");
 
 interface ResolvedTarget {
   files: string[];
@@ -178,7 +178,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
 
   const ilprojPath = path.join(outDir, `${assemblyName}.ilproj`);
   const config = release ? "Release" : "Debug";
-  const runtimeDll = path.resolve(__dirname, `../../runtime/bin/${config}/net10.0/TsClr.Runtime.dll`);
+  const runtimeDll = path.resolve(__dirname, `../TsClr.Runtime/bin/${config}/net10.0/TsClr.Runtime.dll`);
   fs.writeFileSync(ilprojPath, `<Project Sdk="Microsoft.NET.Sdk.IL">
   <PropertyGroup>
     <OutputType>Exe</OutputType>

@@ -1,0 +1,12 @@
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.deps.json
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.pdb
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/obj/Debug/net10.0/TsClr.Runtime.GeneratedMSBuildEditorConfig.editorconfig
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/obj/Debug/net10.0/TsClr.Runtime.AssemblyInfoInputs.cache
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/obj/Debug/net10.0/TsClr.Runtime.AssemblyInfo.cs
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/obj/Debug/net10.0/TsClr.Runtime.csproj.CoreCompileInputs.cache
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/obj/Debug/net10.0/TsClr.Runtime.sourcelink.json
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/obj/Debug/net10.0/TsClr.Runtime.dll
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/obj/Debug/net10.0/refint/TsClr.Runtime.dll
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/obj/Debug/net10.0/TsClr.Runtime.pdb
+/Users/david/dev/davidwhitney/TsClr/src/TsClr.Runtime/obj/Debug/net10.0/ref/TsClr.Runtime.dll

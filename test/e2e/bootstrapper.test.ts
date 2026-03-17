@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { compileAndRun, compileToIL } from "../helpers/compile-and-run";
-import { compile } from "../../src/compiler";
+import { compile } from "../../src/TsClr/compiler";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -111,7 +111,7 @@ describe("Multi-file with bootstrapper", () => {
     // Use the multi-file helper from modules.test.ts pattern
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tsclr-boot-"));
     const { execSync } = await import("child_process");
-    const RUNTIME_DLL = path.resolve(__dirname, "../../runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
+    const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
 
     try {
       fs.writeFileSync(path.join(tmpDir, "utils.ts"), `
