@@ -2,3 +2,5 @@ node_modules
 runtime/bin
 runtime/obj
 .out
+bin
+obj
