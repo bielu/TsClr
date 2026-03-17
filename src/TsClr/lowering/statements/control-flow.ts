@@ -89,6 +89,7 @@ export const forOfStatementLowerer: StatementLowerer = {
           kind: "ForOf", variable: tmpVar,
           iterable: ctx.lowerExpression(s.expression),
           body: wrappedBody,
+          isAwait: !!s.awaitModifier,
         };
       }
 
@@ -98,6 +99,7 @@ export const forOfStatementLowerer: StatementLowerer = {
           kind: "ForOf", variable: decl.name.text,
           iterable: ctx.lowerExpression(s.expression),
           body: ctx.lowerStatement(s.statement)!,
+          isAwait: !!s.awaitModifier,
         };
       }
     }

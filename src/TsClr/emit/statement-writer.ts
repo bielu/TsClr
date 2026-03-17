@@ -309,7 +309,7 @@ export class StatementWriter implements StatementHandler {
     return vars;
   }
 
-  private emitForOf(stmt: { variable: string; iterable: IRExpression; body: IRStatement; label?: string }): void {
+  private emitForOf(stmt: { variable: string; iterable: IRExpression; body: IRStatement; label?: string; isAwait?: boolean }): void {
     // Iterator protocol: get iterator, call .next() in a loop, check .done
     if (!this.s.locals.has(stmt.variable)) {
       this.s.addLocal(stmt.variable, JSV);
@@ -360,6 +360,10 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`ldstr "value"`);
     this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
     this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    // for-await-of: unwrap the Promise value
+    if (stmt.isAwait) {
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers::AwaitSync(${JSV})`);
+    }
     this.s.storeLocal(stmt.variable);
 
     this.emit(stmt.body);

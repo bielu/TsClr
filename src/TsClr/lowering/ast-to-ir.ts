@@ -50,6 +50,7 @@ import {
 } from "./expressions/type-erasure";
 import { regexLiteralLowerer } from "./expressions/regex";
 import { awaitExpressionLowerer } from "./expressions/async";
+import { bigintLiteralLowerer } from "./expressions/bigint";
 import { yieldExpressionLowerer } from "./expressions/yield";
 
 // === Statement lowerers registry (order matters — first match wins) ===
@@ -81,6 +82,7 @@ const STATEMENT_LOWERERS: StatementLowerer[] = [
 // general ones (e.g. identifierLowerer) to avoid false matches.
 const EXPRESSION_LOWERERS: ExpressionLowerer[] = [
   // Literals (specific before general)
+  bigintLiteralLowerer,
   stringLiteralLowerer,
   numericLiteralLowerer,
   booleanLiteralLowerer,

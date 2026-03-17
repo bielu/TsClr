@@ -123,7 +123,14 @@ export class ExpressionWriter implements ExpressionHandler {
     }
   }
 
-  private emitLiteral(lit: { value: string | number | boolean | null | undefined; strategy?: any }): void {
+  private emitLiteral(lit: { value: string | number | boolean | null | undefined; strategy?: any; __bigint?: boolean }): void {
+    // BigInt literal
+    if ((lit as any).__bigint && typeof lit.value === "string") {
+      this.s.w.emit(`ldstr "${escapeILString(lit.value)}"`);
+      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSBigInt [TsClr.Runtime]TsClr.Runtime.JSBigInt::From(string)`);
+      return;
+    }
+
     if (lit.value === undefined) {
       this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
     } else if (lit.value === null) {

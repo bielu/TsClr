@@ -9,6 +9,8 @@ public static class JSRuntime
     // === Addition (ES §13.15.3 — the most complex operator) ===
     public static JSValue Add(JSValue lhs, JSValue rhs)
     {
+        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Add(la, ra);
+
         var lprim = lhs.ToPrimitive();
         var rprim = rhs.ToPrimitive();
 
@@ -19,23 +21,41 @@ public static class JSRuntime
     }
 
     public static JSValue Subtract(JSValue lhs, JSValue rhs)
-        => new JSNumber(lhs.ToNumber() - rhs.ToNumber());
+    {
+        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Subtract(la, ra);
+        return new JSNumber(lhs.ToNumber() - rhs.ToNumber());
+    }
 
     public static JSValue Multiply(JSValue lhs, JSValue rhs)
-        => new JSNumber(lhs.ToNumber() * rhs.ToNumber());
+    {
+        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Multiply(la, ra);
+        return new JSNumber(lhs.ToNumber() * rhs.ToNumber());
+    }
 
     public static JSValue Divide(JSValue lhs, JSValue rhs)
-        => new JSNumber(lhs.ToNumber() / rhs.ToNumber());
+    {
+        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Divide(la, ra);
+        return new JSNumber(lhs.ToNumber() / rhs.ToNumber());
+    }
 
     public static JSValue Remainder(JSValue lhs, JSValue rhs)
-        => new JSNumber(lhs.ToNumber() % rhs.ToNumber());
+    {
+        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Remainder(la, ra);
+        return new JSNumber(lhs.ToNumber() % rhs.ToNumber());
+    }
 
     public static JSValue Exponentiate(JSValue lhs, JSValue rhs)
-        => new JSNumber(Math.Pow(lhs.ToNumber(), rhs.ToNumber()));
+    {
+        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Exponentiate(la, ra);
+        return new JSNumber(Math.Pow(lhs.ToNumber(), rhs.ToNumber()));
+    }
 
     // === Unary ===
     public static JSValue UnaryMinus(JSValue operand)
-        => new JSNumber(-operand.ToNumber());
+    {
+        if (operand is JSBigInt b) return JSBigInt.Negate(b);
+        return new JSNumber(-operand.ToNumber());
+    }
 
     public static JSValue UnaryPlus(JSValue operand)
         => new JSNumber(operand.ToNumber());
@@ -66,6 +86,8 @@ public static class JSRuntime
     // === Comparison (ES §7.2.14 — Abstract Relational Comparison) ===
     public static JSValue LessThan(JSValue x, JSValue y)
     {
+        if (x is JSBigInt bx && y is JSBigInt by) return JSValue.FromBool(JSBigInt.LessThan(bx, by));
+
         var px = x.ToPrimitive("number");
         var py = y.ToPrimitive("number");
 
@@ -134,6 +156,7 @@ public static class JSRuntime
             JSType.Boolean => x.ToBoolean() == y.ToBoolean(),
             JSType.Number => StrictNumberEquals(((JSNumber)x).Value, ((JSNumber)y).Value),
             JSType.String => ((JSString)x).Value == ((JSString)y).Value,
+            JSType.BigInt => x is JSBigInt bx && y is JSBigInt by && JSBigInt.Equal(bx, by),
             JSType.Object => ReferenceEquals(x, y),
             _ => ReferenceEquals(x, y)
         };

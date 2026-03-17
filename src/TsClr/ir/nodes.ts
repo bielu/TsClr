@@ -173,6 +173,7 @@ export interface IRForOf {
   iterable: IRExpression;
   body: IRStatement;
   label?: string;
+  isAwait?: boolean;
 }
 
 export interface IRBlock {
