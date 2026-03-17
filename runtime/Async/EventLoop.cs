@@ -1,0 +1,210 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+
+namespace TsClr.Runtime.Async;
+
+/// <summary>
+/// JavaScript-style event loop for TsClr.
+/// Provides microtask queue (Promise.then, queueMicrotask) and
+/// macrotask queue (setTimeout, setInterval).
+///
+/// Runs on a single thread with a custom SynchronizationContext that
+/// routes .NET Task continuations into the microtask queue — matching
+/// JS semantics where Promise callbacks run before the next macrotask.
+///
+/// Spec reference: 09-async-concurrency.md
+/// </summary>
+public class EventLoop
+{
+    private readonly ConcurrentQueue<Action> _microtasks = new();
+    private readonly PriorityQueue<TimerEntry, long> _macrotasks = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly HashSet<int> _activeTimers = new();
+    private readonly HashSet<int> _activeIntervals = new();
+    private int _nextTimerId;
+    private bool _running;
+
+    [ThreadStatic]
+    private static EventLoop? _current;
+
+    /// <summary>
+    /// The event loop for the current thread (set during RunUntilComplete).
+    /// </summary>
+    public static EventLoop? Current => _current;
+
+    /// <summary>
+    /// Set this event loop as the current one for the thread.
+    /// Call this before module init so Promise.then can queue microtasks.
+    /// </summary>
+    public void Install()
+    {
+        _current = this;
+        // Install SynchronizationContext early so .NET Task continuations
+        // route through our microtask queue even during module init.
+        SynchronizationContext.SetSynchronizationContext(
+            new EventLoopSynchronizationContext(this));
+    }
+
+    /// <summary>
+    /// Enqueue a microtask (Promise.then callback, queueMicrotask).
+    /// Microtasks are drained completely before any macrotask runs.
+    /// </summary>
+    public void EnqueueMicrotask(Action task)
+    {
+        _microtasks.Enqueue(task);
+    }
+
+    /// <summary>
+    /// Schedule a macrotask after a delay (setTimeout).
+    /// Returns a timer ID for clearTimeout.
+    /// </summary>
+    public int SetTimeout(Action callback, int delayMs)
+    {
+        var id = Interlocked.Increment(ref _nextTimerId);
+        var fireAt = _clock.ElapsedMilliseconds + delayMs;
+        _activeTimers.Add(id);
+        _macrotasks.Enqueue(new TimerEntry(id, callback, false), fireAt);
+        return id;
+    }
+
+    /// <summary>
+    /// Schedule a recurring macrotask (setInterval).
+    /// Returns an interval ID for clearInterval.
+    /// </summary>
+    public int SetInterval(Action callback, int intervalMs)
+    {
+        var id = Interlocked.Increment(ref _nextTimerId);
+        _activeIntervals.Add(id);
+
+        void Reschedule()
+        {
+            if (!_activeIntervals.Contains(id)) return;
+            callback();
+            var nextFire = _clock.ElapsedMilliseconds + intervalMs;
+            _macrotasks.Enqueue(new TimerEntry(id, Reschedule, true), nextFire);
+        }
+
+        var fireAt = _clock.ElapsedMilliseconds + intervalMs;
+        _macrotasks.Enqueue(new TimerEntry(id, Reschedule, true), fireAt);
+        return id;
+    }
+
+    /// <summary>
+    /// Cancel a setTimeout.
+    /// </summary>
+    public void ClearTimeout(int id) => _activeTimers.Remove(id);
+
+    /// <summary>
+    /// Cancel a setInterval.
+    /// </summary>
+    public void ClearInterval(int id) => _activeIntervals.Remove(id);
+
+    /// <summary>
+    /// Run the event loop until all work is complete.
+    /// This is the main execution method — called by the Bootstrapper after module init.
+    /// </summary>
+    public void RunUntilComplete()
+    {
+        var previousLoop = _current;
+        _current = this;
+        _running = true;
+
+        // Install our SynchronizationContext so .NET Task continuations
+        // route through the microtask queue
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(
+            new EventLoopSynchronizationContext(this));
+
+        try
+        {
+            while (_running)
+            {
+                // 1. Drain all microtasks
+                DrainMicrotasks();
+
+                // 2. Check for ready macrotasks
+                if (_macrotasks.TryPeek(out var entry, out var fireAt))
+                {
+                    var now = _clock.ElapsedMilliseconds;
+                    if (fireAt <= now)
+                    {
+                        _macrotasks.Dequeue();
+                        // Skip cancelled timers
+                        if (!entry.IsInterval && !_activeTimers.Contains(entry.Id)) continue;
+                        if (entry.IsInterval && !_activeIntervals.Contains(entry.Id)) continue;
+
+                        if (!entry.IsInterval) _activeTimers.Remove(entry.Id);
+                        entry.Callback();
+
+                        // Drain microtasks generated by the macrotask
+                        DrainMicrotasks();
+                        continue;
+                    }
+
+                    // Wait until next timer fires (but check for new microtasks)
+                    var waitMs = (int)(fireAt - now);
+                    if (waitMs > 0)
+                    {
+                        Thread.Sleep(Math.Min(waitMs, 1));
+                        continue;
+                    }
+                }
+                else
+                {
+                    // No macrotasks and no microtasks — we're done
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+            _current = previousLoop;
+        }
+    }
+
+    /// <summary>
+    /// Signal the event loop to stop after current iteration.
+    /// </summary>
+    public void Stop() => _running = false;
+
+    private void DrainMicrotasks()
+    {
+        while (_microtasks.TryDequeue(out var task))
+        {
+            try { task(); }
+            catch (Exception ex)
+            {
+                // Unhandled rejection — log to stderr
+                Console.Error.WriteLine($"Unhandled microtask error: {ex.Message}");
+            }
+        }
+    }
+
+    private record TimerEntry(int Id, Action Callback, bool IsInterval);
+}
+
+/// <summary>
+/// Routes .NET Task continuations to the event loop's microtask queue.
+/// This ensures that `await` in C# and Promise.then in JS both
+/// run their callbacks as microtasks.
+/// </summary>
+public class EventLoopSynchronizationContext : SynchronizationContext
+{
+    private readonly EventLoop _loop;
+
+    public EventLoopSynchronizationContext(EventLoop loop) => _loop = loop;
+
+    public override void Post(SendOrPostCallback d, object? state)
+    {
+        _loop.EnqueueMicrotask(() => d(state));
+    }
+
+    public override void Send(SendOrPostCallback d, object? state)
+    {
+        // Synchronous send — just run directly
+        d(state);
+    }
+
+    public override SynchronizationContext CreateCopy() => new EventLoopSynchronizationContext(_loop);
+}

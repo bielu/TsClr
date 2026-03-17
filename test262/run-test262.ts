@@ -282,9 +282,17 @@ async function main(): Promise<void> {
 
   ensureTest262();
 
-  const testDir = path.join(TEST262_DIR, "test", "language");
+  // Collect from both language/ and built-in/ directories
+  const testDirs = [
+    path.join(TEST262_DIR, "test", "language"),
+    path.join(TEST262_DIR, "test", "built-in"),
+  ];
   console.log(`[test262] Collecting tests (limit: ${limit})...`);
-  const tests = collectTests(testDir, limit, feature);
+  let tests: string[] = [];
+  for (const testDir of testDirs) {
+    if (tests.length >= limit) break;
+    tests = tests.concat(collectTests(testDir, limit - tests.length, feature));
+  }
   console.log(`[test262] Running ${tests.length} tests...\n`);
 
   let passed = 0, failed = 0, skipped = 0, errors = 0;
