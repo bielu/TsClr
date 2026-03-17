@@ -66,7 +66,7 @@ describe("Node.js: async patterns", () => {
     expect(o.trim()).toBe("start\nend");
   });
 
-  it.skip("Promise.race with timeout (await of race needs microtask pump)", async () => {
+  it("Promise.race with timeout", async () => {
     const o = await compileAndRun(`
       function delay(ms: number, value: string): Promise<string> {
         return new Promise(resolve => setTimeout(() => resolve(value), ms));

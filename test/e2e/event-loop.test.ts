@@ -59,7 +59,7 @@ describe("Event Loop: Promise.then with event loop", () => {
     expect(o.trim()).toBe("sync\nhello\ntimeout");
   });
 
-  it.skip("Promise.all with resolved values (await of Promise.all needs microtask pump)", async () => {
+  it("Promise.all with resolved values", async () => {
     const o = await compileAndRun(`
       async function main() {
         const results = await Promise.all([

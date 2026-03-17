@@ -30,20 +30,25 @@ public static class AsyncHelpers
                 // Pump microtasks until the promise settles
                 var settled = false;
                 JSValue? result = null;
+                Exception? rejection = null;
                 promise.Then(
                     new JSNativeFunction((_, args) => { result = args.Length > 0 ? args[0] : JSValue.Undefined; settled = true; return JSValue.Undefined; }),
-                    new JSNativeFunction((_, args) => { result = args.Length > 0 ? args[0] : JSValue.Undefined; settled = true; return JSValue.Undefined; })
+                    new JSNativeFunction((_, args) => { rejection = new JSException(args.Length > 0 ? args[0] : JSValue.Undefined); settled = true; return JSValue.Undefined; })
                 );
 
-                // Run microtask drain to process the .then callback
-                // (This works because in our synchronous model, promises resolve during execution)
+                // Pump the event loop (microtasks + macrotasks) to allow pending
+                // .then callbacks and setTimeout handlers to run and settle the promise.
                 var attempts = 0;
-                while (!settled && attempts < 1000)
+                while (!settled && attempts < 100000)
                 {
-                    Thread.Sleep(0); // yield
+                    var hasWork = loop.PumpOnce();
+                    if (settled) break;
+                    if (!hasWork) break; // no more work queued — avoid infinite spin
+                    Thread.Sleep(0);
                     attempts++;
                 }
 
+                if (rejection != null) throw rejection;
                 return result ?? JSValue.Undefined;
             }
 

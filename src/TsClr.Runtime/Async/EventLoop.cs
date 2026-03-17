@@ -168,6 +168,38 @@ public class EventLoop
     /// </summary>
     public void Stop() => _running = false;
 
+    /// <summary>
+    /// Drain all queued microtasks. Called internally and by AwaitSync
+    /// to pump the queue when synchronously waiting for a promise.
+    /// </summary>
+    public void PumpMicrotasks() => DrainMicrotasks();
+
+    /// <summary>
+    /// Run one event loop tick: drain microtasks, then execute one ready macrotask
+    /// and drain its microtasks. Used by AwaitSync to advance the loop
+    /// when awaiting setTimeout-based promises.
+    /// </summary>
+    public bool PumpOnce()
+    {
+        DrainMicrotasks();
+        if (_macrotasks.TryPeek(out var entry, out var fireAt))
+        {
+            var now = _clock.ElapsedMilliseconds;
+            if (fireAt <= now)
+            {
+                _macrotasks.Dequeue();
+                if (!entry.IsInterval && !_activeTimers.Contains(entry.Id)) return true;
+                if (entry.IsInterval && !_activeIntervals.Contains(entry.Id)) return true;
+                if (!entry.IsInterval) _activeTimers.Remove(entry.Id);
+                entry.Callback();
+                DrainMicrotasks();
+                return true;
+            }
+            return true; // macrotasks pending but not yet ready
+        }
+        return _microtasks.Count > 0; // return true if there's still work
+    }
+
     private void DrainMicrotasks()
     {
         while (_microtasks.TryDequeue(out var task))
