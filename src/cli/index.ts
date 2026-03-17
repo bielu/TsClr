@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 /**
  * TsClr CLI — compile TypeScript to .NET CIL executables.
+ *
+ * Usage:
+ *   tsclr build                      # compile from package.json (name → assembly name)
+ *   tsclr build src/index.ts         # compile a file (filename → assembly name)
+ *   tsclr run                        # compile + run from package.json
+ *   tsclr run src/index.ts           # compile + run a file
+ *
  * Spec reference: 01-architecture.md §1
  */
 
@@ -12,6 +19,94 @@ import { compile } from "../compiler";
 
 const RUNTIME_PROJECT = path.resolve(__dirname, "../../runtime/TsClr.Runtime.csproj");
 
+interface ResolvedTarget {
+  files: string[];
+  assemblyName: string;
+}
+
+/**
+ * Resolve the compilation target.
+ *
+ * If the target is a package.json (or a directory containing one):
+ *   - entry file comes from "main" / "module" / "exports" / fallback to src/index.ts
+ *   - assembly name comes from the "name" field
+ *
+ * If the target is a .ts/.js file:
+ *   - that file is compiled directly
+ *   - assembly name is the filename without extension
+ */
+function resolveTarget(targets: string[]): ResolvedTarget {
+  // No targets → look for package.json in cwd
+  if (targets.length === 0) {
+    return resolveFromPackageJson(process.cwd());
+  }
+
+  const target = targets[0];
+  const resolved = path.resolve(target);
+
+  // Target is a package.json file
+  if (path.basename(resolved) === "package.json" && fs.existsSync(resolved)) {
+    return resolveFromPackageJson(path.dirname(resolved));
+  }
+
+  // Target is a directory containing package.json
+  if (fs.statSync(resolved).isDirectory() && fs.existsSync(path.join(resolved, "package.json"))) {
+    return resolveFromPackageJson(resolved);
+  }
+
+  // Target is a source file (or multiple files)
+  const files = targets.map(f => path.resolve(f));
+  const assemblyName = path.basename(files[0], path.extname(files[0]));
+  return { files, assemblyName };
+}
+
+function resolveFromPackageJson(dir: string): ResolvedTarget {
+  const pkgPath = path.join(dir, "package.json");
+  if (!fs.existsSync(pkgPath)) {
+    console.error(`Error: No package.json found in ${dir}`);
+    process.exit(1);
+  }
+
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
+
+  // Assembly name from package name
+  const assemblyName = pkg.name
+    ? String(pkg.name).replace(/^@[^/]+\//, "").replace(/[^a-zA-Z0-9._-]/g, "_")
+    : path.basename(dir);
+
+  // Entry file: try "main", "module", then common defaults
+  const candidates = [
+    pkg.main,
+    pkg.module,
+    "src/index.ts",
+    "src/index.js",
+    "index.ts",
+    "index.js",
+  ].filter(Boolean);
+
+  let entryFile: string | null = null;
+  for (const candidate of candidates) {
+    const full = path.resolve(dir, candidate);
+    if (fs.existsSync(full)) {
+      entryFile = full;
+      break;
+    }
+  }
+
+  if (!entryFile) {
+    console.error(`Error: Could not find entry file. Tried: ${candidates.join(", ")}`);
+    console.error(`Set "main" in ${pkgPath} to your entry file.`);
+    process.exit(1);
+  }
+
+  console.log(`[tsclr] Project: ${pkg.name ?? dir}`);
+  console.log(`[tsclr] Entry:   ${path.relative(dir, entryFile)}`);
+
+  return { files: [entryFile], assemblyName };
+}
+
+// === CLI commands ===
+
 const program = new Command();
 
 program
@@ -20,21 +115,25 @@ program
   .version("0.1.0");
 
 program
-  .command("build <files...>")
-  .description("Compile TypeScript files to a .NET assembly")
+  .command("build [targets...]")
+  .description("Compile from package.json or source files")
   .option("-o, --output <dir>", "Output directory", "./.out")
-  .option("-n, --name <name>", "Assembly name", "TsClrApp")
-  .action((files: string[], opts) => {
-    build(files, opts.output, opts.name, false);
+  .option("-n, --name <name>", "Override assembly name")
+  .action((targets: string[], opts) => {
+    const resolved = resolveTarget(targets);
+    const assemblyName = opts.name ?? resolved.assemblyName;
+    build(resolved.files, opts.output, assemblyName, false);
   });
 
 program
-  .command("run <files...>")
-  .description("Compile and run TypeScript files")
+  .command("run [targets...]")
+  .description("Compile and run from package.json or source files")
   .option("-o, --output <dir>", "Output directory", "./.out")
-  .option("-n, --name <name>", "Assembly name", "TsClrApp")
-  .action((files: string[], opts) => {
-    build(files, opts.output, opts.name, true);
+  .option("-n, --name <name>", "Override assembly name")
+  .action((targets: string[], opts) => {
+    const resolved = resolveTarget(targets);
+    const assemblyName = opts.name ?? resolved.assemblyName;
+    build(resolved.files, opts.output, assemblyName, true);
   });
 
 function build(files: string[], outputDir: string, assemblyName: string, shouldRun: boolean): void {
@@ -47,7 +146,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     }
   }
 
-  console.log(`[tsclr] Compiling ${resolvedFiles.length} file(s)...`);
+  console.log(`[tsclr] Compiling ${resolvedFiles.length} file(s) → ${assemblyName}.dll`);
 
   const result = compile({
     inputFiles: resolvedFiles,
@@ -55,12 +154,10 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     outputDir: path.resolve(outputDir),
   });
 
-  // Report diagnostics
   for (const d of result.diagnostics) {
     console.warn(`[tsclr] Warning: ${d}`);
   }
 
-  // Ensure output directory
   const outDir = path.resolve(outputDir);
   fs.mkdirSync(outDir, { recursive: true });
 
@@ -69,12 +166,14 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     fs.unlinkSync(path.join(outDir, f));
   }
 
-  // Write .il output
+  // Write outputs
   const ilPath = path.join(outDir, `${assemblyName}.il`);
   fs.writeFileSync(ilPath, result.il, "utf-8");
-  console.log(`[tsclr] Generated: ${ilPath}`);
 
-  // Write .ilproj
+  if (result.importsJson) {
+    fs.writeFileSync(path.join(outDir, "tsclr.imports.json"), result.importsJson, "utf-8");
+  }
+
   const ilprojPath = path.join(outDir, `${assemblyName}.ilproj`);
   const runtimeDll = path.resolve(__dirname, "../../runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
   fs.writeFileSync(ilprojPath, `<Project Sdk="Microsoft.NET.Sdk.IL">
@@ -90,23 +189,19 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
 </Project>
 `, "utf-8");
 
-  // Write global.json
   const globalJsonPath = path.join(outDir, "global.json");
   if (!fs.existsSync(globalJsonPath)) {
     fs.writeFileSync(globalJsonPath, JSON.stringify({
-      "msbuild-sdks": {
-        "Microsoft.NET.Sdk.IL": "10.0.0-rc.1.25451.107"
-      }
+      "msbuild-sdks": { "Microsoft.NET.Sdk.IL": "10.0.0-rc.1.25451.107" }
     }, null, 2), "utf-8");
   }
 
-  // Build the runtime first if needed
+  // Build runtime if needed
   if (!fs.existsSync(runtimeDll)) {
     console.log(`[tsclr] Building runtime...`);
     try {
       execSync(`dotnet build "${RUNTIME_PROJECT}" -c Debug`, {
-        encoding: "utf-8",
-        stdio: ["pipe", "pipe", "pipe"],
+        encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (err: any) {
       console.error("[tsclr] Runtime build failed:");
@@ -115,13 +210,11 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     }
   }
 
-  // Build the assembly
+  // Build assembly
   console.log(`[tsclr] Building .NET assembly...`);
   try {
     execSync(`dotnet build "${ilprojPath}"`, {
-      cwd: outDir,
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
+      cwd: outDir, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (err: any) {
     console.error("[tsclr] Build failed:");
@@ -130,24 +223,26 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     process.exit(1);
   }
 
-  // Copy runtime dll to output
   const outputBinDir = path.join(outDir, "bin/Debug/net10.0");
   const outputRuntimeDll = path.join(outputBinDir, "TsClr.Runtime.dll");
   if (!fs.existsSync(outputRuntimeDll)) {
     fs.copyFileSync(runtimeDll, outputRuntimeDll);
   }
 
-  console.log(`[tsclr] Build succeeded!`);
+  // Copy imports config
+  const importsSrc = path.join(outDir, "tsclr.imports.json");
+  if (fs.existsSync(importsSrc)) {
+    fs.copyFileSync(importsSrc, path.join(outputBinDir, "tsclr.imports.json"));
+  }
+
+  console.log(`[tsclr] Build succeeded → ${path.join(outputBinDir, assemblyName + ".dll")}`);
 
   if (shouldRun) {
     const dllPath = path.join(outputBinDir, `${assemblyName}.dll`);
-    console.log(`[tsclr] Running...`);
     console.log("---");
     try {
       const output = execSync(`dotnet exec "${dllPath}"`, {
-        cwd: outDir,
-        encoding: "utf-8",
-        stdio: ["pipe", "pipe", "pipe"],
+        cwd: outDir, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"],
       });
       process.stdout.write(output);
     } catch (err: any) {
