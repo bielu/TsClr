@@ -1,7 +1,0 @@
-/Users/david/dev/davidwhitney/TsClr/output/bin/Debug/net10.0/TsClrOutput
-/Users/david/dev/davidwhitney/TsClr/output/bin/Debug/net10.0/TsClrOutput.deps.json
-/Users/david/dev/davidwhitney/TsClr/output/bin/Debug/net10.0/TsClrOutput.runtimeconfig.json
-/Users/david/dev/davidwhitney/TsClr/output/bin/Debug/net10.0/TsClrOutput.dll
-/Users/david/dev/davidwhitney/TsClr/output/obj/Debug/net10.0/TsClrOutput.ilproj.CoreCompileInputs.cache
-/Users/david/dev/davidwhitney/TsClr/output/obj/Debug/net10.0/TsClrOutput.dll
-/Users/david/dev/davidwhitney/TsClr/output/obj/Debug/net10.0/TsClrOutput.genruntimeconfig.cache
