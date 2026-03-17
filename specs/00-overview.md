@@ -108,11 +108,22 @@ dotnet exec MyApp.dll
    Program.Main() — the compiler's synthesized entry point
        │
        ▼
-   Initializes TsClr runtime (global object, built-ins, binding providers)
+   Creates a Bootstrapper instance
        │
        ▼
-   Executes the module graph starting from the entry module
+   Bootstrapper.Run():
+     1. Creates Realm (global object, built-ins)
+     2. Creates ModuleResolver + loads tsclr.imports.json
+     3. Invokes registered plugins (OnRealmCreated)
+     4. Initialises all modules in dependency order
+     5. Invokes plugins (OnModulesLoaded)
+       │
+       ▼
+   exit
 ```
+
+See [14-bootstrapper-and-modules.md](./14-bootstrapper-and-modules.md) for details on
+the Bootstrapper, plugin system, ModuleResolver, and import map generation.
 
 ---
 
@@ -134,6 +145,7 @@ dotnet exec MyApp.dll
 | 11 | [TypeScript Features](./11-typescript-features.md) | Decorators, enums, generics, namespaces, JSX |
 | 12 | [Optimization](./12-optimization.md) | Type-directed optimizations, inline caching, PGO |
 | 13 | [Diagnostics](./13-diagnostics.md) | Error reporting, source maps, debugging, profiling |
+| 14 | [Bootstrapper & Modules](./14-bootstrapper-and-modules.md) | Bootstrapper, plugin system, ModuleResolver, import map |
 
 ---
 

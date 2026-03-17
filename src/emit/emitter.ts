@@ -853,6 +853,9 @@ export class CILEmitter {
   // === Entry point ===
 
   private emitEntryPoint(): void {
+    const BOOTSTRAPPER = "[TsClr.Runtime]TsClr.Runtime.Modules.Bootstrapper";
+    const CONFIG = "[TsClr.Runtime]TsClr.Runtime.Modules.TsClrConfig";
+
     this.w.emit(`.class public auto ansi beforefieldinit 'TsClr.EntryPoint'`);
     this.w.emit(`  extends [System.Runtime]System.Object`);
     this.w.emit(`{`);
@@ -861,24 +864,58 @@ export class CILEmitter {
     this.w.emit(`{`);
     this.w.indent();
     this.w.emit(`.entrypoint`);
-    this.w.emit(`.maxstack 2`);
+    this.w.emit(`.maxstack 4`);
+    this.w.emit(`.locals init (`);
+    this.w.emit(`  class ${BOOTSTRAPPER} bootstrapper`);
+    this.w.emit(`)`);
     this.w.emitBlank();
 
-    // Initialize realm
-    this.w.emit(`call class ${REALM} ${REALM}::CreateDefault()`);
-    this.w.emit(`pop`);
+    // Create bootstrapper
+    this.w.emit(`newobj instance void ${BOOTSTRAPPER}::.ctor()`);
+    this.w.emit(`stloc.0`);
     this.w.emitBlank();
 
-    // Initialize modules in order
-    for (const mod of this.modules) {
-      const className = this.moduleClassName(mod.name);
-      this.w.emit(`call void ${sanitizeName(className)}::'$Initialize'()`);
-    }
+    // Create a delegate that initialises all modules in dependency order
+    // We use a lambda: () => { mod1.$Initialize(); mod2.$Initialize(); ... }
+    this.w.emit(`ldloc.0`); // bootstrapper
+    this.w.emit(`ldarg.0`); // args
+
+    // Create delegate wrapping the $InitializeAll method
+    this.w.emit(`ldnull`);
+    this.w.emit(`ldftn void 'TsClr.EntryPoint'::'$InitializeAll'()`);
+    this.w.emit(`newobj instance void [System.Runtime]System.Action::.ctor(object, native int)`);
+    this.w.emitBlank();
+
+    // Load config (null = auto-detect tsclr.imports.json)
+    this.w.emit(`ldnull`);
+    this.w.emitBlank();
+
+    // Call bootstrapper.Main(args, initDelegate, config)
+    this.w.emit(`callvirt instance void ${BOOTSTRAPPER}::Main(`);
+    this.w.emit(`  string[],`);
+    this.w.emit(`  class [System.Runtime]System.Action,`);
+    this.w.emit(`  class ${CONFIG}`);
+    this.w.emit(`)`);
     this.w.emitBlank();
 
     this.w.emit(`ret`);
     this.w.dedent();
     this.w.emit(`}`);
+    this.w.emitBlank();
+
+    // Static method that initialises all modules in dependency order
+    this.w.emit(`.method private hidebysig static void '$InitializeAll'() cil managed`);
+    this.w.emit(`{`);
+    this.w.indent();
+    this.w.emit(`.maxstack 1`);
+    for (const mod of this.modules) {
+      const className = this.moduleClassName(mod.name);
+      this.w.emit(`call void ${sanitizeName(className)}::'$Initialize'()`);
+    }
+    this.w.emit(`ret`);
+    this.w.dedent();
+    this.w.emit(`}`);
+
     this.w.dedent();
     this.w.emit(`}`);
     this.w.emitBlank();

@@ -204,7 +204,7 @@ export class AstToIR implements LoweringContext {
         return { name: `$p${i}`, defaultValue: p.initializer ? this.lowerExpression(p.initializer) : null, isRest: false };
       }
       return {
-        name: ts.isIdentifier(p.name) ? p.name.text : p.name.getText(),
+        name: ts.isIdentifier(p.name) ? p.name.text : (p.name as ts.Identifier).text,
         defaultValue: p.initializer ? this.lowerExpression(p.initializer) : null,
         isRest: !!p.dotDotDotToken,
       };

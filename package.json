@@ -7,7 +7,8 @@
     "build": "npx tsc",
     "tsclr": "npx ts-node src/cli/index.ts",
     "test": "npx vitest run",
-    "test:watch": "npx vitest"
+    "test:watch": "npx vitest",
+    "example": "npx ts-node src/cli/index.ts run example.ts"
   },
   "keywords": [],
   "author": "",

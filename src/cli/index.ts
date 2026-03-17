@@ -22,7 +22,7 @@ program
 program
   .command("build <files...>")
   .description("Compile TypeScript files to a .NET assembly")
-  .option("-o, --output <dir>", "Output directory", "./tsclr-output")
+  .option("-o, --output <dir>", "Output directory", "./.out")
   .option("-n, --name <name>", "Assembly name", "TsClrApp")
   .action((files: string[], opts) => {
     build(files, opts.output, opts.name, false);
@@ -31,7 +31,7 @@ program
 program
   .command("run <files...>")
   .description("Compile and run TypeScript files")
-  .option("-o, --output <dir>", "Output directory", "./tsclr-output")
+  .option("-o, --output <dir>", "Output directory", "./.out")
   .option("-n, --name <name>", "Assembly name", "TsClrApp")
   .action((files: string[], opts) => {
     build(files, opts.output, opts.name, true);

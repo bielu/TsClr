@@ -66,6 +66,11 @@ export async function compileAndRun(tsSource: string, fileName: string = "test.t
       }
     }), "utf-8");
 
+    // Write tsclr.imports.json
+    if (result.importsJson) {
+      fs.writeFileSync(path.join(tmpDir, "tsclr.imports.json"), result.importsJson, "utf-8");
+    }
+
     // Build
     try {
       execSync(`dotnet build "${ilprojPath}" -v q`, {
@@ -80,11 +85,16 @@ export async function compileAndRun(tsSource: string, fileName: string = "test.t
       );
     }
 
-    // Copy runtime
+    // Copy runtime + config to output
     const binDir = path.join(tmpDir, "bin/Debug/net10.0");
     const rtDest = path.join(binDir, "TsClr.Runtime.dll");
     if (!fs.existsSync(rtDest)) {
       fs.copyFileSync(RUNTIME_DLL, rtDest);
+    }
+    // Copy tsclr.imports.json next to the executable
+    const importsJsonSrc = path.join(tmpDir, "tsclr.imports.json");
+    if (fs.existsSync(importsJsonSrc)) {
+      fs.copyFileSync(importsJsonSrc, path.join(binDir, "tsclr.imports.json"));
     }
 
     // Run

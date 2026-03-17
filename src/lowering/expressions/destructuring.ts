@@ -88,7 +88,7 @@ export function lowerObjectDestructuringFromIdent(
       };
     }
 
-    let value = access;
+    let value: IRExpression = access;
     if (el.initializer) {
       value = {
         kind: "Conditional", strategy: DYNAMIC,

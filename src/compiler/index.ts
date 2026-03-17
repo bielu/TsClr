@@ -22,6 +22,8 @@ export interface CompileResult {
   assemblyName: string;
   modules: IRModule[];
   diagnostics: string[];
+  /** Generated tsclr.imports.json content */
+  importsJson: string;
 }
 
 export function compile(options: CompileOptions): CompileResult {
@@ -70,10 +72,75 @@ export function compile(options: CompileOptions): CompileResult {
   const emitter = new CILEmitter(options.assemblyName, modules);
   const result = emitter.emit();
 
+  // Phase 4: Generate import map (tsclr.imports.json)
+  const importsConfig = generateImportsConfig(options.assemblyName, modules, options.inputFiles);
+
   return {
     il: result.il,
     assemblyName: result.assemblyName,
     modules,
     diagnostics,
+    importsJson: JSON.stringify(importsConfig, null, 2),
   };
+}
+
+/** Generate tsclr.imports.json — maps import specifiers to resolved targets */
+function generateImportsConfig(
+  assemblyName: string,
+  modules: IRModule[],
+  inputFiles: string[],
+): Record<string, unknown> {
+  const imports: Record<string, string> = {};
+  const moduleInfos: Array<{ name: string; class: string; source: string }> = [];
+
+  // Map module names to internal class references
+  for (const mod of modules) {
+    const className = `TsClr.Modules.${mod.name.replace(/[\/\\\.]/g, "_")}`;
+    moduleInfos.push({ name: mod.name, class: className, source: mod.fileName });
+
+    // Add internal import mappings (relative imports resolve to internal modules)
+    imports[`./${mod.name}`] = `internal:${className}`;
+    imports[mod.name] = `internal:${className}`;
+  }
+
+  // Add import mappings from module imports
+  for (const mod of modules) {
+    for (const imp of mod.imports) {
+      const specifier = imp.source;
+      if (specifier.startsWith("./") || specifier.startsWith("../")) {
+        // Relative import — map to internal module
+        const targetName = specifier.replace(/^\.\//, "").replace(/\.(ts|js|tsx|jsx)$/, "");
+        const targetClass = `TsClr.Modules.${targetName.replace(/[\/\\\.]/g, "_")}`;
+        imports[specifier] = `internal:${targetClass}`;
+      } else if (specifier.startsWith("node:") || isNodeBuiltin(specifier)) {
+        // Node built-in
+        imports[specifier] = `native:${specifier}`;
+      } else {
+        // External npm package — would be compiled to a separate assembly
+        imports[specifier] = `clr:${specifier}.dll`;
+      }
+    }
+  }
+
+  const entryModule = modules.length > 0
+    ? `TsClr.Modules.${modules[modules.length - 1].name.replace(/[\/\\\.]/g, "_")}`
+    : "";
+
+  return {
+    imports,
+    assembly: assemblyName,
+    entryModule,
+    modules: moduleInfos,
+  };
+}
+
+const NODE_BUILTINS = new Set([
+  "fs", "path", "os", "http", "https", "net", "url", "crypto",
+  "stream", "buffer", "events", "child_process", "worker_threads",
+  "util", "assert", "querystring", "zlib", "timers", "tty",
+  "readline", "dns", "cluster", "dgram", "v8", "vm", "perf_hooks",
+]);
+
+function isNodeBuiltin(specifier: string): boolean {
+  return NODE_BUILTINS.has(specifier);
 }

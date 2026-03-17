@@ -203,7 +203,7 @@ describe("Promise", () => {
 // ═══════════════════════════════════════════════════════
 
 describe("Labeled statements", () => {
-  it.skip("labeled break from nested loop (needs emitter label tracking)", async () => {
+  it("labeled break from nested loop", async () => {
     const output = await compileAndRun(`
       let result = "";
       outer: for (let i = 0; i < 3; i++) {
