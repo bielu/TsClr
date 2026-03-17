@@ -38,14 +38,23 @@ public static class AsyncHelpers
 
                 // Pump the event loop (microtasks + macrotasks) to allow pending
                 // .then callbacks and setTimeout handlers to run and settle the promise.
-                var attempts = 0;
-                while (!settled && attempts < 100000)
+                // For I/O-bound promises (fetch), the event loop may be empty while we
+                // wait for the Task to complete on another thread, so we also check the
+                // underlying Task for completion.
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!settled && sw.ElapsedMilliseconds < 30000)
                 {
-                    var hasWork = loop.PumpOnce();
+                    loop.PumpOnce();
                     if (settled) break;
-                    if (!hasWork) break; // no more work queued — avoid infinite spin
-                    Thread.Sleep(0);
-                    attempts++;
+                    // Check if the promise settled outside the event loop
+                    // (e.g. from a thread pool thread via Task.Run)
+                    if (promise.State != JSPromise.PromiseState.Pending)
+                    {
+                        // Re-pump to process the .then callback
+                        loop.PumpMicrotasks();
+                        if (settled) break;
+                    }
+                    Thread.Sleep(1);
                 }
 
                 if (rejection != null) throw rejection;

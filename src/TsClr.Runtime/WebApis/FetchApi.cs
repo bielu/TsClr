@@ -213,6 +213,9 @@ public static class FetchApi
             requestMessage.Content = content;
         }
 
+        // Capture the event loop from the calling thread before Task.Run
+        var callerLoop = EventLoop.Current;
+
         // Fire async request
         Task.Run(async () =>
         {
@@ -221,7 +224,6 @@ public static class FetchApi
                 var response = await httpClient.SendAsync(requestMessage, ct);
                 var responseBytes = await response.Content.ReadAsByteArrayAsync(ct);
 
-                var loop = EventLoop.Current;
                 Action resolve = () =>
                 {
                     var resp = realm.CreateObject();
@@ -247,17 +249,16 @@ public static class FetchApi
                     promise.Resolve(resp);
                 };
 
-                if (loop != null) loop.EnqueueMicrotask(resolve);
+                if (callerLoop != null) callerLoop.EnqueueMicrotask(resolve);
                 else resolve();
             }
             catch (Exception ex)
             {
-                var loop = EventLoop.Current;
                 Action reject = () =>
                 {
                     promise.Reject(new JSString(ex.Message));
                 };
-                if (loop != null) loop.EnqueueMicrotask(reject);
+                if (callerLoop != null) callerLoop.EnqueueMicrotask(reject);
                 else reject();
             }
         });

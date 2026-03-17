@@ -17,8 +17,14 @@ namespace TsClr.Runtime.WebApis;
 /// </summary>
 public static class WebApisInstaller
 {
+    private static readonly HttpClient SharedHttpClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(30),
+    };
+
     public static void Install(Realm realm)
     {
+        // Core WinterTC globals (inline implementations)
         InstallStructuredClone(realm);
         InstallAtobBtoa(realm);
         InstallPerformance(realm);
@@ -31,6 +37,21 @@ public static class WebApisInstaller
         InstallFormData(realm);
         InstallReadableStream(realm);
         InstallCrypto(realm);
+
+        // Full Web Platform APIs (from copied TsClr.WebApis implementations)
+        FetchApi.Install(realm, SharedHttpClient);
+        UrlApi.Install(realm);
+        AbortApi.Install(realm);
+        CryptoApi.Install(realm);
+        StreamsApi.Install(realm);
+        BlobApi.Install(realm);
+        EventTargetApi.Install(realm);
+        PerformanceApi.Install(realm);
+        NavigatorGlobal.Install(realm);
+        EncodingGlobals.Install(realm);
+        CompressionApi.Install(realm);
+        XhrApi.Install(realm, SharedHttpClient);
+        FormDataApi.Install(realm);
     }
 
     private static void InstallStructuredClone(Realm realm)

@@ -23,3 +23,7 @@ const names = people
   .map(p => p.name);
 
 console.log("People 30+: " + names.join(", "));
+
+const response = await fetch("https://jsonplaceholder.typicode.com/todos/1");
+const data = await response.text();
+console.log("Fetched data:", data);
