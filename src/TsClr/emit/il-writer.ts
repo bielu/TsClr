@@ -14,6 +14,19 @@ export class ILWriter {
     this.lines.push(indent + line);
   }
 
+  /** Emit a CIL .line directive for source mapping (ignored by ilasm if no PDB) */
+  emitLine(line: number, column: number, file: string): void {
+    // .line directive associates subsequent IL with a source location.
+    // Format: .line <line> [:<col>] '<filename>'
+    const indent = "  ".repeat(this.indentLevel);
+    this.lines.push(`${indent}.line ${line},${line}:${column},${column} '${file.replace(/'/g, "\\'")}'`);
+  }
+
+  emitComment(text: string): void {
+    const indent = "  ".repeat(this.indentLevel);
+    this.lines.push(`${indent}// ${text}`);
+  }
+
   emitBlank(): void {
     this.lines.push("");
   }

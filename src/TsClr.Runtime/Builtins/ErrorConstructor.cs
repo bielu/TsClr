@@ -68,7 +68,7 @@ public static class ErrorConstructor
                             obj.Set(new JSString("cause"), cause);
                     }
                 }
-                obj.Set(new JSString("stack"), new JSString($"{name}: {message}\n    at <compiled>"));
+                obj.Set(new JSString("stack"), new JSString(BuildStack(name, message)));
                 return obj;
             },
             constructTarget: (args, newTarget) =>
@@ -88,7 +88,7 @@ public static class ErrorConstructor
                             obj.Set(new JSString("cause"), cause);
                     }
                 }
-                obj.Set(new JSString("stack"), new JSString($"{name}: {message}\n    at <compiled>"));
+                obj.Set(new JSString("stack"), new JSString(BuildStack(name, message)));
                 return obj;
             },
             name: name,
@@ -119,5 +119,39 @@ public static class ErrorConstructor
         }
 
         realm.GlobalObject.Set(new JSString(name), ctor);
+    }
+
+    /// <summary>
+    /// Build a JS-style stack trace from the .NET call stack,
+    /// mapping compiled method names back to TypeScript function names.
+    /// </summary>
+    private static string BuildStack(string errorName, string message)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"{errorName}: {message}");
+
+        var trace = new System.Diagnostics.StackTrace(true);
+        foreach (var frame in trace.GetFrames())
+        {
+            var method = frame.GetMethod();
+            if (method == null) continue;
+            var declaringType = method.DeclaringType?.FullName ?? "";
+
+            // Only include frames from compiled TypeScript modules
+            if (!declaringType.StartsWith("TsClr.Modules.")) continue;
+
+            var funcName = method.Name;
+            var displayName = funcName == "$Initialize" ? "<module>" : funcName;
+            if (displayName.StartsWith("$")) displayName = displayName.TrimStart('$');
+
+            // Look up source location from compiled source map
+            var sourceLoc = SourceMapRegistry.Lookup(declaringType, funcName);
+            if (sourceLoc != null)
+                sb.AppendLine($"    at {displayName} ({sourceLoc})");
+            else
+                sb.AppendLine($"    at {displayName} ({declaringType.Replace("TsClr.Modules.", "")})");
+        }
+
+        return sb.ToString().TrimEnd();
     }
 }

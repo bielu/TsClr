@@ -15,6 +15,8 @@ export class EmitState {
   // Current module context
   currentModuleClass = "";
   moduleVarNames = new Set<string>();
+  /** Maps method names to "file:line" source locations for runtime stack traces */
+  sourceMap = new Map<string, string>();
   importBindings = new Map<string, { moduleClass: string; exportName: string; isNative?: boolean; source?: string }>();
   isInModuleInit = false;
 

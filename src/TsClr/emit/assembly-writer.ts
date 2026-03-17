@@ -125,10 +125,34 @@ export class AssemblyWriter {
       this.s.pendingClosureSlotMap = undefined;
     }
 
+    // Emit source map as a static string field
+    // Also record $Initialize as the module-level entry
+    this.s.sourceMap.set("$Initialize", `${mod.fileName}:1`);
+    const sourceMapStr = [...this.s.sourceMap.entries()]
+      .map(([k, v]) => `${k}=${v}`)
+      .join(";");
+    this.s.w.emit(`.field public static string '$SourceMap'`);
+    this.s.w.emitBlank();
+
+    // Static constructor to initialize $SourceMap
+    this.s.w.emit(`.method private hidebysig specialname rtspecialname static void .cctor() cil managed`);
+    this.s.w.emit(`{`);
+    this.s.w.indent();
+    this.s.w.emit(`.maxstack 1`);
+    this.s.w.emit(`ldstr "${escapeILString(sourceMapStr)}"`);
+    this.s.w.emit(`stsfld string ${sanitizeName(className)}::'$SourceMap'`);
+    this.s.w.emit(`ret`);
+    this.s.w.dedent();
+    this.s.w.emit(`}`);
+    this.s.w.emitBlank();
+
     // Export getters
     for (const exp of mod.exports) {
       this.emitExportGetter(exp, className);
     }
+
+    // Clear source map for next module
+    this.s.sourceMap.clear();
 
     this.s.w.dedent();
     this.s.w.emit(`}`);

@@ -12,6 +12,12 @@ export class StatementWriter implements StatementHandler {
   constructor(private s: EmitState) {}
 
   emit(stmt: IRStatement): void {
+    // Emit source location for debugging
+    const loc = (stmt as any).loc;
+    if (loc) {
+      this.s.w.emitComment(`${loc.file}:${loc.line}`);
+    }
+
     switch (stmt.kind) {
       case "Block":
         for (const s of stmt.body) this.emit(s);

@@ -17,6 +17,13 @@ export interface EmissionStrategy {
 
 // Helpers
 export const DYNAMIC: EmissionStrategy = { mode: "dynamic", clrType: "class [TsClr.Runtime]TsClr.Runtime.JSValue" };
+
+// === Source Location ===
+export interface SourceLocation {
+  file: string;
+  line: number;
+  column: number;
+}
 export const STATIC_NUMBER: EmissionStrategy = { mode: "static", clrType: "float64" };
 export const STATIC_STRING: EmissionStrategy = { mode: "static", clrType: "string" };
 export const STATIC_BOOL: EmissionStrategy = { mode: "static", clrType: "bool" };
@@ -79,6 +86,7 @@ export interface IRVarDecl {
   strategy: EmissionStrategy;
   /** If true, this variable is scoped to its enclosing block (let/const inside bare {}) */
   blockScoped?: boolean;
+  loc?: SourceLocation;
 }
 
 export interface IRFunctionDecl {
@@ -91,6 +99,7 @@ export interface IRFunctionDecl {
   isAsync: boolean;
   closureCaptures: string[]; // names of captured variables
   strategy: EmissionStrategy;
+  loc?: SourceLocation;
 }
 
 export interface IRParam {
@@ -130,11 +139,13 @@ export interface IRClassProperty {
 export interface IRExpressionStmt {
   kind: "ExpressionStmt";
   expression: IRExpression;
+  loc?: SourceLocation;
 }
 
 export interface IRReturn {
   kind: "Return";
   value: IRExpression | null;
+  loc?: SourceLocation;
 }
 
 export interface IRIf {
@@ -142,6 +153,7 @@ export interface IRIf {
   condition: IRExpression;
   then: IRStatement;
   else_: IRStatement | null;
+  loc?: SourceLocation;
 }
 
 export interface IRWhile {
@@ -149,6 +161,7 @@ export interface IRWhile {
   condition: IRExpression;
   body: IRStatement;
   label?: string;
+  loc?: SourceLocation;
 }
 
 export interface IRDoWhile {
@@ -156,6 +169,7 @@ export interface IRDoWhile {
   condition: IRExpression;
   body: IRStatement;
   label?: string;
+  loc?: SourceLocation;
 }
 
 export interface IRFor {
@@ -165,6 +179,7 @@ export interface IRFor {
   update: IRExpression | null;
   body: IRStatement;
   label?: string;
+  loc?: SourceLocation;
 }
 
 export interface IRForOf {
@@ -174,6 +189,7 @@ export interface IRForOf {
   body: IRStatement;
   label?: string;
   isAwait?: boolean;
+  loc?: SourceLocation;
 }
 
 export interface IRBlock {
@@ -184,6 +200,7 @@ export interface IRBlock {
 export interface IRThrow {
   kind: "Throw";
   value: IRExpression;
+  loc?: SourceLocation;
 }
 
 export interface IRTryCatchFinally {
@@ -192,6 +209,7 @@ export interface IRTryCatchFinally {
   catchParam: string | null;
   catchBlock: IRStatement[] | null;
   finallyBlock: IRStatement[] | null;
+  loc?: SourceLocation;
 }
 
 export interface IRBreak {

@@ -13,6 +13,11 @@ export class FunctionWriter implements FunctionHandler {
   constructor(private s: EmitState) {}
 
   emitModuleFunction(fn: IRFunctionDecl): void {
+    // Record source location for runtime stack traces
+    if (fn.loc) {
+      this.s.sourceMap.set(fn.name, `${fn.loc.file}:${fn.loc.line}`);
+    }
+
     // Save parent state
     const parentCapturedVars = this.s.capturedVars;
     const parentReadsClosure = this.s.readsClosure;

@@ -7,6 +7,7 @@
 import * as ts from "typescript";
 import type {
   IRModule, IRStatement, IRExpression, IRImport, IRExport, IRParam, EmissionStrategy,
+  SourceLocation,
 } from "../ir/nodes";
 import type { StatementLowerer, ExpressionLowerer, LoweringContext } from "./lowerer";
 import { DYNAMIC } from "./lowerer";
@@ -182,12 +183,28 @@ export class AstToIR implements LoweringContext {
 
   // === Strategy-based dispatch ===
 
+  /** Extract source location from a TypeScript AST node */
+  getLoc(node: ts.Node): SourceLocation | undefined {
+    const sf = node.getSourceFile();
+    if (!sf) return undefined;
+    const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart());
+    return { file: sf.fileName, line: line + 1, column: character + 1 };
+  }
+
   lowerStatement(node: ts.Statement): IRStatement | null {
     if (isTypeOnlyStatement(node)) return null;
 
     for (const lowerer of STATEMENT_LOWERERS) {
       if (lowerer.isMatch(node)) {
-        return lowerer.lower(node, this);
+        const result = lowerer.lower(node, this);
+        // Attach source location to all statements that support it
+        if (result && "loc" in result && result.loc === undefined) {
+          (result as any).loc = this.getLoc(node);
+        } else if (result && !("loc" in result)) {
+          // For statements that have loc? in their interface but lowerer didn't set it
+          (result as any).loc = this.getLoc(node);
+        }
+        return result;
       }
     }
 
