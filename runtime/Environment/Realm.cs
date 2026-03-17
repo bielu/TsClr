@@ -19,6 +19,9 @@ public class Realm
 
     private Realm()
     {
+        // Set current early so Install() methods can access Realm.Current
+        _current = this;
+
         // 1. Create prototypes
         ObjectPrototype = new JSObject();
         ObjectPrototype.DefineMethod("toString", (thisArg, _) =>
@@ -103,8 +106,13 @@ public class Realm
         // Error constructors
         ErrorConstructor.Install(this);
 
-        // WeakRef
+        // WeakRef, WeakMap, WeakSet
         WeakRefConstructor.Install(this);
+        WeakMapConstructor.Install(this);
+        WeakSetConstructor.Install(this);
+
+        // FinalizationRegistry
+        FinalizationRegistryConstructor.Install(this);
 
         // Global functions
         GlobalObject.DefineMethod("isNaN", (_, args) =>

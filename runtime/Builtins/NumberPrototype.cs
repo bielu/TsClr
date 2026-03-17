@@ -117,6 +117,27 @@ public static class NumberPrototype
             }
         }, 2);
 
+        // Static constants
+        numberCtor.Set(new JSString("MAX_SAFE_INTEGER"), new JSNumber(9007199254740991.0)); // 2^53 - 1
+        numberCtor.Set(new JSString("MIN_SAFE_INTEGER"), new JSNumber(-9007199254740991.0));
+        numberCtor.Set(new JSString("EPSILON"), new JSNumber(2.2204460492503131e-16));
+        numberCtor.Set(new JSString("MAX_VALUE"), new JSNumber(double.MaxValue));
+        numberCtor.Set(new JSString("MIN_VALUE"), new JSNumber(double.Epsilon)); // smallest positive value
+        numberCtor.Set(new JSString("POSITIVE_INFINITY"), new JSNumber(double.PositiveInfinity));
+        numberCtor.Set(new JSString("NEGATIVE_INFINITY"), new JSNumber(double.NegativeInfinity));
+        numberCtor.Set(new JSString("NaN"), JSNumber.NaN);
+
+        // Number.isSafeInteger(value)
+        numberCtor.DefineMethod("isSafeInteger", (_, args) =>
+        {
+            if (args.Length == 0) return JSValue.False;
+            var val = args[0];
+            if (val is not JSNumber num) return JSValue.False;
+            if (double.IsNaN(num.Value) || double.IsInfinity(num.Value)) return JSValue.False;
+            if (Math.Floor(num.Value) != num.Value) return JSValue.False;
+            return JSValue.FromBool(Math.Abs(num.Value) <= 9007199254740991.0);
+        }, 1);
+
         return numberCtor;
     }
 }

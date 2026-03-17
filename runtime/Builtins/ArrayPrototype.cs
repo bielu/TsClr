@@ -263,6 +263,223 @@ public static class ArrayPrototype
             return arr.GetIndex(index);
         }, 1);
 
+        // ES2023: toSorted(compareFn?)
+        proto.DefineMethod("toSorted", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var compareFn = args.Length > 0 && args[0].IsCallable ? args[0] : null;
+            var elements = new List<JSValue>();
+            for (int i = 0; i < arr.ArrayLength; i++)
+                elements.Add(arr.GetIndex(i));
+
+            elements.Sort((a, b) =>
+            {
+                if (a.IsNullOrUndefined && b.IsNullOrUndefined) return 0;
+                if (a.IsNullOrUndefined) return 1;
+                if (b.IsNullOrUndefined) return -1;
+
+                if (compareFn != null)
+                {
+                    var result = compareFn.Call(JSValue.Undefined, [a, b]).ToNumber();
+                    if (double.IsNaN(result)) return 0;
+                    return result < 0 ? -1 : result > 0 ? 1 : 0;
+                }
+
+                return string.Compare(a.ToStringJS(), b.ToStringJS(), StringComparison.Ordinal);
+            });
+
+            var resultArr = Environment.Realm.Current.CreateArray();
+            foreach (var e in elements) resultArr.Push(e);
+            return resultArr;
+        }, 1);
+
+        // ES2023: toReversed()
+        proto.DefineMethod("toReversed", (thisArg, _) =>
+        {
+            var arr = AsArray(thisArg);
+            var resultArr = Environment.Realm.Current.CreateArray();
+            for (int i = arr.ArrayLength - 1; i >= 0; i--)
+                resultArr.Push(arr.GetIndex(i));
+            return resultArr;
+        }, 0);
+
+        // ES2023: toSpliced(start, deleteCount, ...items)
+        proto.DefineMethod("toSpliced", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var len = arr.ArrayLength;
+            var start = args.Length > 0 ? NormalizeIndex((int)args[0].ToNumber(), len) : 0;
+            var deleteCount = args.Length > 1 ? Math.Max(0, Math.Min((int)args[1].ToNumber(), len - start)) : len - start;
+            var items = args.Length > 2 ? args[2..] : Array.Empty<JSValue>();
+
+            var resultArr = Environment.Realm.Current.CreateArray();
+            for (int i = 0; i < start; i++)
+                resultArr.Push(arr.GetIndex(i));
+            foreach (var item in items)
+                resultArr.Push(item);
+            for (int i = start + deleteCount; i < len; i++)
+                resultArr.Push(arr.GetIndex(i));
+            return resultArr;
+        }, 2);
+
+        // ES2023: with(index, value)
+        proto.DefineMethod("with", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var len = arr.ArrayLength;
+            var index = args.Length > 0 ? (int)args[0].ToNumber() : 0;
+            var value = args.Length > 1 ? args[1] : JSValue.Undefined;
+            if (index < 0) index = len + index;
+            if (index < 0 || index >= len)
+                throw new JSRangeError("Invalid index");
+
+            var resultArr = Environment.Realm.Current.CreateArray();
+            for (int i = 0; i < len; i++)
+                resultArr.Push(i == index ? value : arr.GetIndex(i));
+            return resultArr;
+        }, 2);
+
+        // splice(start, deleteCount, ...items) — mutating
+        proto.DefineMethod("splice", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var len = arr.ArrayLength;
+            var start = args.Length > 0 ? NormalizeIndex((int)args[0].ToNumber(), len) : 0;
+            var deleteCount = args.Length > 1 ? Math.Max(0, Math.Min((int)args[1].ToNumber(), len - start)) : len - start;
+            var items = args.Length > 2 ? args[2..] : Array.Empty<JSValue>();
+
+            // Collect deleted elements
+            var deleted = Environment.Realm.Current.CreateArray();
+            for (int i = 0; i < deleteCount; i++)
+                deleted.Push(arr.GetIndex(start + i));
+
+            // Build new elements list
+            var newElements = new List<JSValue>();
+            for (int i = 0; i < start; i++)
+                newElements.Add(arr.GetIndex(i));
+            foreach (var item in items)
+                newElements.Add(item);
+            for (int i = start + deleteCount; i < len; i++)
+                newElements.Add(arr.GetIndex(i));
+
+            // Replace all elements in-place
+            arr.Set(new JSString("length"), new JSNumber(0));
+            for (int i = 0; i < newElements.Count; i++)
+                arr.SetIndex(i, newElements[i]);
+
+            return deleted;
+        }, 2);
+
+        // reduceRight
+        proto.DefineMethod("reduceRight", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+            int startIdx = arr.ArrayLength - 1;
+            JSValue accumulator;
+
+            if (args.Length > 1)
+            {
+                accumulator = args[1];
+            }
+            else
+            {
+                if (arr.ArrayLength == 0)
+                    throw new JSTypeError("Reduce of empty array with no initial value");
+                accumulator = arr.GetIndex(arr.ArrayLength - 1);
+                startIdx = arr.ArrayLength - 2;
+            }
+
+            for (int i = startIdx; i >= 0; i--)
+                accumulator = callback.Call(JSValue.Undefined,
+                    [accumulator, arr.GetIndex(i), new JSNumber(i), arr]);
+
+            return accumulator;
+        }, 1);
+
+        // flatMap
+        proto.DefineMethod("flatMap", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+            var result = Environment.Realm.Current.CreateArray();
+            for (int i = 0; i < arr.ArrayLength; i++)
+            {
+                var mapped = callback.Call(JSValue.Undefined, [arr.GetIndex(i), new JSNumber(i), arr]);
+                if (mapped is JSArray mappedArr)
+                    for (int j = 0; j < mappedArr.ArrayLength; j++)
+                        result.Push(mappedArr.GetIndex(j));
+                else
+                    result.Push(mapped);
+            }
+            return result;
+        }, 1);
+
+        // keys(), values(), entries() — return arrays for simplicity
+        proto.DefineMethod("keys", (thisArg, _) =>
+        {
+            var arr = AsArray(thisArg);
+            var result = Environment.Realm.Current.CreateArray();
+            for (int i = 0; i < arr.ArrayLength; i++)
+                result.Push(new JSNumber(i));
+            return result;
+        }, 0);
+
+        proto.DefineMethod("values", (thisArg, _) =>
+        {
+            var arr = AsArray(thisArg);
+            var result = Environment.Realm.Current.CreateArray();
+            for (int i = 0; i < arr.ArrayLength; i++)
+                result.Push(arr.GetIndex(i));
+            return result;
+        }, 0);
+
+        proto.DefineMethod("entries", (thisArg, _) =>
+        {
+            var arr = AsArray(thisArg);
+            var realm = Environment.Realm.Current;
+            var result = realm.CreateArray();
+            for (int i = 0; i < arr.ArrayLength; i++)
+            {
+                var pair = realm.CreateArray();
+                pair.Push(new JSNumber(i));
+                pair.Push(arr.GetIndex(i));
+                result.Push(pair);
+            }
+            return result;
+        }, 0);
+
+        // copyWithin(target, start, end?)
+        proto.DefineMethod("copyWithin", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var len = arr.ArrayLength;
+            var target = args.Length > 0 ? NormalizeIndex((int)args[0].ToNumber(), len) : 0;
+            var start = args.Length > 1 ? NormalizeIndex((int)args[1].ToNumber(), len) : 0;
+            var end = args.Length > 2 ? NormalizeIndex((int)args[2].ToNumber(), len) : len;
+            var count = Math.Min(end - start, len - target);
+            // Copy to temp to handle overlapping
+            var temp = new JSValue[count];
+            for (int i = 0; i < count; i++)
+                temp[i] = arr.GetIndex(start + i);
+            for (int i = 0; i < count; i++)
+                arr.SetIndex(target + i, temp[i]);
+            return arr;
+        }, 2);
+
+        // toString
+        proto.DefineMethod("toString", (thisArg, _) =>
+        {
+            var arr = AsArray(thisArg);
+            var parts = new string[arr.ArrayLength];
+            for (int i = 0; i < arr.ArrayLength; i++)
+            {
+                var elem = arr.GetIndex(i);
+                parts[i] = elem.IsNullOrUndefined ? "" : elem.ToStringJS();
+            }
+            return new JSString(string.Join(",", parts));
+        }, 0);
+
         return proto;
     }
 
@@ -305,6 +522,16 @@ public static class ArrayPrototype
             if (args.Length == 0) return JSValue.False;
             return JSValue.FromBool(args[0] is JSArray);
         }, 1);
+
+        // Array.of(...items)
+        arrayCtor.DefineMethod("of", (_, args) =>
+        {
+            var realm = Environment.Realm.Current;
+            var result = realm.CreateArray();
+            foreach (var arg in args)
+                result.Push(arg);
+            return result;
+        }, 0);
 
         // Array.from(iterable, mapFn?)
         arrayCtor.DefineMethod("from", (_, args) =>

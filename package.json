@@ -11,7 +11,9 @@
     "example": "dotnet build runtime/TsClr.Runtime.csproj -c Debug -v q && npx ts-node src/cli/index.ts build example.ts && dotnet .out/bin/Debug/net10.0/example.dll",
     "perf:node": "npx ts-node performance/benchmark.ts",
     "perf:clr": "dotnet build runtime/TsClr.Runtime.csproj -c Release -v q && npx ts-node src/cli/index.ts build performance/benchmark.ts && sed -i '' 's|bin/Debug/net10.0|bin/Release/net10.0|g' .out/benchmark.ilproj && dotnet build .out/benchmark.ilproj -c Release -v q && cp runtime/bin/Release/net10.0/TsClr.Runtime.dll .out/bin/Release/net10.0/ && dotnet .out/bin/Release/net10.0/benchmark.dll",
-    "perf": "echo '--- Node.js ---' && npm run perf:node && echo '' && echo '--- .NET CLR ---' && npm run perf:clr"
+    "perf": "echo '--- Node.js ---' && npm run perf:node && echo '' && echo '--- .NET CLR ---' && npm run perf:clr",
+    "test262": "npx ts-node test262/run-test262.ts",
+    "test262:quick": "npx ts-node test262/run-test262.ts --limit 50"
   },
   "keywords": [],
   "author": "",

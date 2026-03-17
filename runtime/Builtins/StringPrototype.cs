@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace TsClr.Runtime.Builtins;
 
 /// <summary>
@@ -202,7 +204,6 @@ public static class StringPrototype
             {
                 return regex.Get(new JSString("exec")).Call(regex, [new JSString(s)]);
             }
-            // If arg is a string, create a regex from it
             var pattern = args[0].ToStringJS();
             var re = new JSRegExp(pattern);
             return re.Get(new JSString("exec")).Call(re, [new JSString(s)]);
@@ -221,6 +222,71 @@ public static class StringPrototype
             var idx = s.IndexOf(pattern, StringComparison.Ordinal);
             return new JSNumber(idx);
         }, 1);
+
+        // codePointAt(pos)
+        proto.DefineMethod("codePointAt", (thisArg, args) =>
+        {
+            var s = thisArg.ToStringJS();
+            var pos = args.Length > 0 ? (int)args[0].ToNumber() : 0;
+            if (pos < 0 || pos >= s.Length) return JSValue.Undefined;
+            return new JSNumber(char.ConvertToUtf32(s, pos));
+        }, 1);
+
+        // normalize(form?)
+        proto.DefineMethod("normalize", (thisArg, args) =>
+        {
+            var s = thisArg.ToStringJS();
+            var form = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "NFC";
+            var normForm = form switch
+            {
+                "NFC" => System.Text.NormalizationForm.FormC,
+                "NFD" => System.Text.NormalizationForm.FormD,
+                "NFKC" => System.Text.NormalizationForm.FormKC,
+                "NFKD" => System.Text.NormalizationForm.FormKD,
+                _ => throw new JSRangeError($"The normalization form should be one of NFC, NFD, NFKC, NFKD")
+            };
+            return new JSString(s.Normalize(normForm));
+        }, 0);
+
+        // matchAll(regexp) — basic implementation returning an array of match arrays
+        proto.DefineMethod("matchAll", (thisArg, args) =>
+        {
+            var s = thisArg.ToStringJS();
+            if (args.Length == 0) throw new JSTypeError("matchAll requires an argument");
+
+            Regex dotnetRegex;
+            if (args[0] is JSRegExp jsRegex)
+            {
+                // matchAll requires the global flag
+                var flags = jsRegex.Flags;
+                if (!flags.Contains('g'))
+                    throw new JSTypeError("String.prototype.matchAll called with a non-global RegExp argument");
+                dotnetRegex = jsRegex.DotNetRegex;
+            }
+            else
+            {
+                var pattern = args[0].ToStringJS();
+                dotnetRegex = new Regex(Regex.Escape(pattern));
+            }
+
+            var realm = Environment.Realm.Current;
+            var result = realm.CreateArray();
+            var matches = dotnetRegex.Matches(s);
+            foreach (Match m in matches)
+            {
+                var matchArr = realm.CreateArray();
+                matchArr.Push(new JSString(m.Value));
+                for (int i = 1; i < m.Groups.Count; i++)
+                    matchArr.Push(m.Groups[i].Success ? new JSString(m.Groups[i].Value) : JSValue.Undefined);
+                matchArr.Set(new JSString("index"), new JSNumber(m.Index));
+                matchArr.Set(new JSString("input"), new JSString(s));
+                result.Push(matchArr);
+            }
+            return result;
+        }, 1);
+
+        // String.prototype[@@iterator] — for for-of on strings
+        // We store it so the compiler can use Symbol.iterator lookup if needed
 
         return proto;
     }

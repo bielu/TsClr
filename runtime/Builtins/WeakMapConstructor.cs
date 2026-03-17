@@ -1,0 +1,80 @@
+namespace TsClr.Runtime.Builtins;
+
+public static class WeakMapConstructor
+{
+    // Side-channel storage keyed by WeakMap instance hash → (object hash → value)
+    private static readonly Dictionary<int, Dictionary<int, JSValue>> _storages = new();
+
+    public static void Install(Environment.Realm realm)
+    {
+        var proto = new JSObject();
+        proto.Prototype = realm.ObjectPrototype;
+
+        proto.DefineMethod("get", (thisArg, args) =>
+        {
+            var store = GetStorage(thisArg);
+            if (args.Length == 0) return JSValue.Undefined;
+            var key = args[0];
+            if (key is not JSObject) return JSValue.Undefined;
+            var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key);
+            return store.TryGetValue(id, out var val) ? val : JSValue.Undefined;
+        }, 1);
+
+        proto.DefineMethod("set", (thisArg, args) =>
+        {
+            var store = GetStorage(thisArg);
+            if (args.Length == 0) throw new JSTypeError("Invalid value used as weak map key");
+            var key = args[0];
+            if (key is not JSObject) throw new JSTypeError("Invalid value used as weak map key");
+            var value = args.Length > 1 ? args[1] : JSValue.Undefined;
+            var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key);
+            store[id] = value;
+            return thisArg;
+        }, 2);
+
+        proto.DefineMethod("has", (thisArg, args) =>
+        {
+            var store = GetStorage(thisArg);
+            if (args.Length == 0) return JSValue.False;
+            var key = args[0];
+            if (key is not JSObject) return JSValue.False;
+            var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key);
+            return JSValue.FromBool(store.ContainsKey(id));
+        }, 1);
+
+        proto.DefineMethod("delete", (thisArg, args) =>
+        {
+            var store = GetStorage(thisArg);
+            if (args.Length == 0) return JSValue.False;
+            var key = args[0];
+            if (key is not JSObject) return JSValue.False;
+            var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key);
+            return JSValue.FromBool(store.Remove(id));
+        }, 1);
+
+        Func<JSValue[], JSValue?, JSValue> construct = (args, _) =>
+        {
+            var obj = realm.CreateObject();
+            obj.Prototype = proto;
+            _storages[obj.GetHashCode()] = new Dictionary<int, JSValue>();
+            return obj;
+        };
+
+        var ctor = new JSFunction(
+            (_, args) => throw new JSTypeError("Constructor WeakMap requires 'new'"),
+            construct,
+            "WeakMap", 0);
+
+        ctor.Set(new JSString("prototype"), proto);
+        realm.GlobalObject.Set(new JSString("WeakMap"), ctor);
+    }
+
+    private static Dictionary<int, JSValue> GetStorage(JSValue obj)
+    {
+        if (_storages.TryGetValue(obj.GetHashCode(), out var storage))
+            return storage;
+        storage = new Dictionary<int, JSValue>();
+        _storages[obj.GetHashCode()] = storage;
+        return storage;
+    }
+}

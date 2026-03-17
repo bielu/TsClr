@@ -142,7 +142,283 @@ public static class ObjectStatics
             return JSValue.FromBool(SameValue(x, y));
         }, 2);
 
+        // Object.create(proto, propertiesObject?)
+        objectCtor.DefineMethod("create", (_, args) =>
+        {
+            var proto = args.Length > 0 ? args[0] : JSValue.Null;
+            var obj = new JSObject();
+            if (proto.IsNullOrUndefined)
+                obj.Prototype = null;
+            else if (proto is JSObject protoObj)
+                obj.Prototype = protoObj;
+            else
+                throw new JSTypeError("Object prototype may only be an Object or null");
+
+            // Handle propertiesObject (second argument) like Object.defineProperties
+            if (args.Length > 1 && args[1] is JSObject propsObj)
+            {
+                foreach (var key in propsObj.OwnPropertyKeys())
+                {
+                    var descObj = propsObj.Get(new JSString(key));
+                    if (descObj is JSObject descJsObj)
+                    {
+                        var desc = ToPropertyDescriptor(descJsObj);
+                        obj.DefineOwnProperty(key, desc);
+                    }
+                }
+            }
+
+            return obj;
+        }, 2);
+
+        // Object.getPrototypeOf(obj)
+        objectCtor.DefineMethod("getPrototypeOf", (_, args) =>
+        {
+            if (args.Length == 0) throw new JSTypeError("Cannot convert undefined to object");
+            var obj = args[0];
+            if (obj is JSObject jsObj)
+                return jsObj.Prototype ?? JSValue.Null;
+            return JSValue.Null;
+        }, 1);
+
+        // Object.setPrototypeOf(obj, proto)
+        objectCtor.DefineMethod("setPrototypeOf", (_, args) =>
+        {
+            if (args.Length < 2) throw new JSTypeError("Object.setPrototypeOf requires two arguments");
+            var obj = args[0];
+            var proto = args[1];
+            if (obj is not JSObject jsObj) return obj;
+            if (proto.IsNullOrUndefined)
+                jsObj.Prototype = null;
+            else if (proto is JSObject protoObj)
+                jsObj.Prototype = protoObj;
+            else
+                throw new JSTypeError("Object prototype may only be an Object or null");
+            return jsObj;
+        }, 2);
+
+        // Object.getOwnPropertyDescriptor(obj, prop)
+        objectCtor.DefineMethod("getOwnPropertyDescriptor", (_, args) =>
+        {
+            if (args.Length < 2) return JSValue.Undefined;
+            if (args[0] is not JSObject jsObj) return JSValue.Undefined;
+            var key = args[1].ToStringJS();
+            var desc = jsObj.GetOwnPropertyDescriptor(key);
+            if (desc == null) return JSValue.Undefined;
+            return FromPropertyDescriptor(desc);
+        }, 2);
+
+        // Object.getOwnPropertyNames(obj)
+        objectCtor.DefineMethod("getOwnPropertyNames", (_, args) =>
+        {
+            if (args.Length == 0) throw new JSTypeError("Cannot convert undefined to object");
+            var realm = Environment.Realm.Current;
+            var result = realm.CreateArray();
+            if (args[0] is JSObject jsObj)
+            {
+                foreach (var key in jsObj.OwnPropertyKeys())
+                {
+                    // Exclude symbol keys
+                    if (!key.StartsWith("@@sym:"))
+                        result.Push(new JSString(key));
+                }
+            }
+            return result;
+        }, 1);
+
+        // Object.getOwnPropertySymbols(obj)
+        objectCtor.DefineMethod("getOwnPropertySymbols", (_, args) =>
+        {
+            var realm = Environment.Realm.Current;
+            var result = realm.CreateArray();
+            // Symbols are stored with @@sym: prefix — basic impl returns empty for now
+            return result;
+        }, 1);
+
+        // Object.defineProperty(obj, prop, descriptor)
+        objectCtor.DefineMethod("defineProperty", (_, args) =>
+        {
+            if (args.Length < 3) throw new JSTypeError("Object.defineProperty requires three arguments");
+            if (args[0] is not JSObject target)
+                throw new JSTypeError("Object.defineProperty called on non-object");
+            var key = args[1].ToStringJS();
+            if (args[2] is not JSObject descObj)
+                throw new JSTypeError("Property description must be an object");
+            var desc = ToPropertyDescriptor(descObj);
+            target.DefineOwnProperty(key, desc);
+            return target;
+        }, 3);
+
+        // Object.defineProperties(obj, props)
+        objectCtor.DefineMethod("defineProperties", (_, args) =>
+        {
+            if (args.Length < 2) throw new JSTypeError("Object.defineProperties requires two arguments");
+            if (args[0] is not JSObject target)
+                throw new JSTypeError("Object.defineProperties called on non-object");
+            if (args[1] is not JSObject propsObj)
+                throw new JSTypeError("Property descriptions must be an object");
+            foreach (var key in propsObj.OwnPropertyKeys())
+            {
+                var descVal = propsObj.Get(new JSString(key));
+                if (descVal is JSObject descObj)
+                {
+                    var desc = ToPropertyDescriptor(descObj);
+                    target.DefineOwnProperty(key, desc);
+                }
+            }
+            return target;
+        }, 2);
+
+        // Object.preventExtensions(obj)
+        objectCtor.DefineMethod("preventExtensions", (_, args) =>
+        {
+            if (args.Length == 0) return JSValue.Undefined;
+            if (args[0] is JSObject jsObj) jsObj.Extensible = false;
+            return args[0];
+        }, 1);
+
+        // Object.isExtensible(obj)
+        objectCtor.DefineMethod("isExtensible", (_, args) =>
+        {
+            if (args.Length == 0) return JSValue.False;
+            if (args[0] is JSObject jsObj) return JSValue.FromBool(jsObj.Extensible);
+            return JSValue.False;
+        }, 1);
+
+        // Object.isFrozen(obj)
+        objectCtor.DefineMethod("isFrozen", (_, args) =>
+        {
+            if (args.Length == 0) return JSValue.True;
+            if (args[0] is not JSObject jsObj) return JSValue.True;
+            if (jsObj.Extensible) return JSValue.False;
+            foreach (var entry in jsObj.OwnPropertyEntries())
+            {
+                if (entry.Value.Configurable) return JSValue.False;
+                if (entry.Value.IsDataDescriptor && entry.Value.Writable) return JSValue.False;
+            }
+            return JSValue.True;
+        }, 1);
+
+        // Object.isSealed(obj)
+        objectCtor.DefineMethod("isSealed", (_, args) =>
+        {
+            if (args.Length == 0) return JSValue.True;
+            if (args[0] is not JSObject jsObj) return JSValue.True;
+            if (jsObj.Extensible) return JSValue.False;
+            foreach (var entry in jsObj.OwnPropertyEntries())
+            {
+                if (entry.Value.Configurable) return JSValue.False;
+            }
+            return JSValue.True;
+        }, 1);
+
+        // Object.seal(obj)
+        objectCtor.DefineMethod("seal", (_, args) =>
+        {
+            if (args.Length == 0) return JSValue.Undefined;
+            if (args[0] is not JSObject jsObj) return args[0];
+            jsObj.Extensible = false;
+            foreach (var entry in jsObj.OwnPropertyEntries())
+                entry.Value.Configurable = false;
+            return jsObj;
+        }, 1);
+
+        // Object.fromEntries(iterable)
+        objectCtor.DefineMethod("fromEntries", (_, args) =>
+        {
+            if (args.Length == 0) throw new JSTypeError("Object.fromEntries requires an iterable");
+            var realm = Environment.Realm.Current;
+            var obj = realm.CreateObject();
+            if (args[0] is JSArray arr)
+            {
+                for (int i = 0; i < arr.ArrayLength; i++)
+                {
+                    var entry = arr.GetIndex(i);
+                    if (entry is JSArray pair && pair.ArrayLength >= 2)
+                    {
+                        var key = pair.GetIndex(0).ToStringJS();
+                        obj.Set(new JSString(key), pair.GetIndex(1));
+                    }
+                }
+            }
+            return obj;
+        }, 1);
+
+        // Object.hasOwn(obj, prop) — ES2022
+        objectCtor.DefineMethod("hasOwn", (_, args) =>
+        {
+            if (args.Length < 2) return JSValue.False;
+            if (args[0] is not JSObject jsObj) return JSValue.False;
+            var key = args[1].ToStringJS();
+            return JSValue.FromBool(jsObj.GetOwnPropertyDescriptor(key) != null);
+        }, 2);
+
+        // Object.prototype — set it on the constructor
+        objectCtor.Set(new JSString("prototype"), Environment.Realm.Current.ObjectPrototype);
+
         return objectCtor;
+    }
+
+    /// <summary>
+    /// Convert a JS object describing a property descriptor into a PropertyDescriptor.
+    /// </summary>
+    private static PropertyDescriptor ToPropertyDescriptor(JSObject obj)
+    {
+        var desc = new PropertyDescriptor();
+
+        var valueVal = obj.Get(new JSString("value"));
+        if (valueVal != JSValue.Undefined || obj.Has(new JSString("value")))
+            desc.Value = valueVal;
+
+        var writableVal = obj.Get(new JSString("writable"));
+        if (writableVal != JSValue.Undefined || obj.Has(new JSString("writable")))
+            desc.Writable = writableVal.ToBoolean();
+        else
+            desc.Writable = false;
+
+        var enumerableVal = obj.Get(new JSString("enumerable"));
+        if (enumerableVal != JSValue.Undefined || obj.Has(new JSString("enumerable")))
+            desc.Enumerable = enumerableVal.ToBoolean();
+        else
+            desc.Enumerable = false;
+
+        var configurableVal = obj.Get(new JSString("configurable"));
+        if (configurableVal != JSValue.Undefined || obj.Has(new JSString("configurable")))
+            desc.Configurable = configurableVal.ToBoolean();
+        else
+            desc.Configurable = false;
+
+        var getVal = obj.Get(new JSString("get"));
+        if (getVal is JSFunction getter)
+            desc.Getter = getter;
+
+        var setVal = obj.Get(new JSString("set"));
+        if (setVal is JSFunction setter)
+            desc.Setter = setter;
+
+        return desc;
+    }
+
+    /// <summary>
+    /// Convert a PropertyDescriptor to a JS object representation.
+    /// </summary>
+    private static JSObject FromPropertyDescriptor(PropertyDescriptor desc)
+    {
+        var realm = Environment.Realm.Current;
+        var obj = realm.CreateObject();
+        if (desc.IsAccessorDescriptor)
+        {
+            obj.Set(new JSString("get"), desc.Getter ?? (JSValue)JSValue.Undefined);
+            obj.Set(new JSString("set"), desc.Setter ?? (JSValue)JSValue.Undefined);
+        }
+        else
+        {
+            obj.Set(new JSString("value"), desc.Value ?? JSValue.Undefined);
+            obj.Set(new JSString("writable"), JSValue.FromBool(desc.Writable));
+        }
+        obj.Set(new JSString("enumerable"), JSValue.FromBool(desc.Enumerable));
+        obj.Set(new JSString("configurable"), JSValue.FromBool(desc.Configurable));
+        return obj;
     }
 
     /// <summary>
