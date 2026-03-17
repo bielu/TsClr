@@ -123,8 +123,8 @@ public static class CryptoApi
             return promise;
         }, 4);
 
-        crypto.Set(new JSString("subtle"), subtle);
-        realm.GlobalObject.Set(new JSString("crypto"), crypto);
+        crypto.Set("subtle", subtle);
+        realm.GlobalObject.Set("crypto", crypto);
     }
 
     private static byte[] ExtractBytes(JSValue value)

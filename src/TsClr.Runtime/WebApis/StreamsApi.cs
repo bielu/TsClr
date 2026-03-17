@@ -10,8 +10,8 @@ namespace TsClr.Runtime.WebApis;
 /// </summary>
 public static class StreamsApi
 {
-    private static readonly Dictionary<int, StreamData> _streams = new();
-    private static readonly Dictionary<int, WritableStreamData> _writableStreams = new();
+    private const string ReadableStreamSlot = "[[ReadableStreamData]]";
+    private const string WritableStreamSlot = "[[WritableStreamData]]";
 
     private class StreamData
     {
@@ -42,8 +42,8 @@ public static class StreamsApi
             (args, _) => CreateReadableStream(realm, rsProto, args),
             "ReadableStream", 0
         );
-        rsCtor.Set(new JSString("prototype"), rsProto);
-        realm.GlobalObject.Set(new JSString("ReadableStream"), rsCtor);
+        rsCtor.Set("prototype", rsProto);
+        realm.GlobalObject.Set("ReadableStream", rsCtor);
 
         // WritableStream constructor
         var wsCtor = new JSFunction(
@@ -51,8 +51,8 @@ public static class StreamsApi
             (args, _) => CreateWritableStream(realm, wsProto, args),
             "WritableStream", 0
         );
-        wsCtor.Set(new JSString("prototype"), wsProto);
-        realm.GlobalObject.Set(new JSString("WritableStream"), wsCtor);
+        wsCtor.Set("prototype", wsProto);
+        realm.GlobalObject.Set("WritableStream", wsCtor);
 
         // TransformStream constructor
         var tsCtor = new JSFunction(
@@ -60,8 +60,8 @@ public static class StreamsApi
             (args, _) => CreateTransformStream(realm, tsProto, rsProto, wsProto, args),
             "TransformStream", 0
         );
-        tsCtor.Set(new JSString("prototype"), tsProto);
-        realm.GlobalObject.Set(new JSString("TransformStream"), tsCtor);
+        tsCtor.Set("prototype", tsProto);
+        realm.GlobalObject.Set("TransformStream", tsCtor);
     }
 
     private static JSObject CreateReadableStream(Realm realm, JSObject proto, JSValue[] args)
@@ -69,7 +69,7 @@ public static class StreamsApi
         var stream = realm.CreateObject();
         stream.Prototype = proto;
         var data = new StreamData();
-        _streams[stream.GetHashCode()] = data;
+        stream.SetInternalSlot(ReadableStreamSlot, data);
 
         stream.DefineOwnProperty("locked", new PropertyDescriptor
         {
@@ -116,7 +116,7 @@ public static class StreamsApi
                 return JSValue.Undefined;
             });
 
-            var startFn = source.Get(new JSString("start"));
+            var startFn = source.Get("start");
             if (startFn.IsCallable)
                 startFn.Call(JSValue.Undefined, [controller]);
         }
@@ -132,7 +132,8 @@ public static class StreamsApi
         proto.DefineMethod("getReader", (thisArg, _) =>
         {
             if (thisArg is not JSObject obj) throw new JSTypeError("Not a ReadableStream");
-            if (!_streams.TryGetValue(obj.GetHashCode(), out var data))
+            var data = obj.GetInternalSlot<StreamData>(ReadableStreamSlot);
+            if (data == null)
                 throw new JSTypeError("Not a ReadableStream");
             if (data.Locked) throw new JSTypeError("ReadableStream is already locked");
             data.Locked = true;
@@ -148,15 +149,15 @@ public static class StreamsApi
                 {
                     var chunk = data.Queue.Dequeue();
                     var result = realm.CreateObject();
-                    result.Set(new JSString("done"), JSValue.False);
-                    result.Set(new JSString("value"), chunk);
+                    result.Set("done", JSValue.False);
+                    result.Set("value", chunk);
                     promise.Resolve(result);
                 }
                 else if (data.Closed)
                 {
                     var result = realm.CreateObject();
-                    result.Set(new JSString("done"), JSValue.True);
-                    result.Set(new JSString("value"), JSValue.Undefined);
+                    result.Set("done", JSValue.True);
+                    result.Set("value", JSValue.Undefined);
                     promise.Resolve(result);
                 }
                 else
@@ -167,13 +168,13 @@ public static class StreamsApi
                         var result = realm.CreateObject();
                         if (data.Closed && chunk == JSValue.Undefined)
                         {
-                            result.Set(new JSString("done"), JSValue.True);
-                            result.Set(new JSString("value"), JSValue.Undefined);
+                            result.Set("done", JSValue.True);
+                            result.Set("value", JSValue.Undefined);
                         }
                         else
                         {
-                            result.Set(new JSString("done"), JSValue.False);
-                            result.Set(new JSString("value"), chunk);
+                            result.Set("done", JSValue.False);
+                            result.Set("value", chunk);
                         }
                         promise.Resolve(result);
                     });
@@ -200,10 +201,14 @@ public static class StreamsApi
 
         proto.DefineMethod("cancel", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj && _streams.TryGetValue(obj.GetHashCode(), out var data))
+            if (thisArg is JSObject obj)
             {
-                data.Cancelled = true;
-                data.Closed = true;
+                var data = obj.GetInternalSlot<StreamData>(ReadableStreamSlot);
+                if (data != null)
+                {
+                    data.Cancelled = true;
+                    data.Closed = true;
+                }
             }
             return JSPromise.Resolved(JSValue.Undefined);
         });
@@ -216,7 +221,7 @@ public static class StreamsApi
         var stream = realm.CreateObject();
         stream.Prototype = proto;
         var data = new WritableStreamData();
-        _writableStreams[stream.GetHashCode()] = data;
+        stream.SetInternalSlot(WritableStreamSlot, data);
 
         if (args.Length > 0 && args[0] is JSObject sink)
             data.UnderlyingSink = sink;
@@ -238,7 +243,8 @@ public static class StreamsApi
         proto.DefineMethod("getWriter", (thisArg, _) =>
         {
             if (thisArg is not JSObject obj) throw new JSTypeError("Not a WritableStream");
-            if (!_writableStreams.TryGetValue(obj.GetHashCode(), out var data))
+            var data = obj.GetInternalSlot<WritableStreamData>(WritableStreamSlot);
+            if (data == null)
                 throw new JSTypeError("Not a WritableStream");
             if (data.Locked) throw new JSTypeError("WritableStream is already locked");
             data.Locked = true;
@@ -250,7 +256,7 @@ public static class StreamsApi
                 var chunk = args.Length > 0 ? args[0] : JSValue.Undefined;
                 if (data.UnderlyingSink is JSObject sink)
                 {
-                    var writeFn = sink.Get(new JSString("write"));
+                    var writeFn = sink.Get("write");
                     if (writeFn.IsCallable)
                         writeFn.Call(JSValue.Undefined, [chunk]);
                 }
@@ -262,7 +268,7 @@ public static class StreamsApi
                 data.Closed = true;
                 if (data.UnderlyingSink is JSObject sink)
                 {
-                    var closeFn = sink.Get(new JSString("close"));
+                    var closeFn = sink.Get("close");
                     if (closeFn.IsCallable)
                         closeFn.Call(JSValue.Undefined, []);
                 }
@@ -280,8 +286,12 @@ public static class StreamsApi
 
         proto.DefineMethod("close", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj && _writableStreams.TryGetValue(obj.GetHashCode(), out var data))
-                data.Closed = true;
+            if (thisArg is JSObject obj)
+            {
+                var data = obj.GetInternalSlot<WritableStreamData>(WritableStreamSlot);
+                if (data != null)
+                    data.Closed = true;
+            }
             return JSPromise.Resolved(JSValue.Undefined);
         });
 
@@ -298,7 +308,8 @@ public static class StreamsApi
         // Create the readable side
         JSObject? readableController = null;
         var readable = CreateReadableStream(realm, rsProto, []);
-        if (_streams.TryGetValue(readable.GetHashCode(), out var rsData))
+        var rsData = readable.GetInternalSlot<StreamData>(ReadableStreamSlot);
+        if (rsData != null)
         {
             readableController = realm.CreateObject();
             rsData.Controller = readableController;
@@ -335,7 +346,7 @@ public static class StreamsApi
             var chunk = writeArgs.Length > 0 ? writeArgs[0] : JSValue.Undefined;
             if (transformer != null)
             {
-                var transformFn = transformer.Get(new JSString("transform"));
+                var transformFn = transformer.Get("transform");
                 if (transformFn.IsCallable && ctrl != null)
                 {
                     transformFn.Call(JSValue.Undefined, [chunk, ctrl]);
@@ -344,26 +355,26 @@ public static class StreamsApi
             }
             // Pass-through if no transformer
             if (ctrl != null)
-                ctrl.Get(new JSString("enqueue")).Call(JSValue.Undefined, [chunk]);
+                ctrl.Get("enqueue").Call(JSValue.Undefined, [chunk]);
             return JSValue.Undefined;
         }, 1);
         sinkObj.DefineMethod("close", (_, _) =>
         {
             if (transformer != null)
             {
-                var flushFn = transformer.Get(new JSString("flush"));
+                var flushFn = transformer.Get("flush");
                 if (flushFn.IsCallable && ctrl != null)
                     flushFn.Call(JSValue.Undefined, [ctrl]);
             }
             if (ctrl != null)
-                ctrl.Get(new JSString("close")).Call(JSValue.Undefined, []);
+                ctrl.Get("close").Call(JSValue.Undefined, []);
             return JSValue.Undefined;
         });
 
         var writable = CreateWritableStream(realm, wsProto, [sinkObj]);
 
-        ts.Set(new JSString("readable"), readable);
-        ts.Set(new JSString("writable"), writable);
+        ts.Set("readable", readable);
+        ts.Set("writable", writable);
 
         return ts;
     }

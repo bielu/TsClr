@@ -132,8 +132,8 @@ public static class MapConstructor
             return mapObj;
         }, 2);
 
-        ctor.Set(new JSString("prototype"), proto);
-        realm.GlobalObject.Set(new JSString("Map"), ctor);
+        ctor.Set("prototype", proto);
+        realm.GlobalObject.Set("Map", ctor);
     }
 
     private static JSObject CreateMap(Environment.Realm realm, JSObject proto)
@@ -141,7 +141,7 @@ public static class MapConstructor
         var obj = realm.CreateObject();
         obj.Prototype = proto;
         obj.SetInternalSlot(SlotName, new Dictionary<string, JSValue>());
-        obj.Set(new JSString("size"), new JSNumber(0));
+        obj.Set("size", 0);
         return obj;
     }
 

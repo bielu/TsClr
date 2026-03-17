@@ -40,7 +40,7 @@ public static class FinalizationRegistryConstructor
             construct,
             "FinalizationRegistry", 1);
 
-        ctor.Set(new JSString("prototype"), proto);
-        realm.GlobalObject.Set(new JSString("FinalizationRegistry"), ctor);
+        ctor.Set("prototype", proto);
+        realm.GlobalObject.Set("FinalizationRegistry", ctor);
     }
 }

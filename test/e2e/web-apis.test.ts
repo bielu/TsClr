@@ -238,18 +238,7 @@ describe("Web APIs: performance", () => {
     expect(o.trim()).toBe("true\nnumber");
   });
 
-  it("performance.mark and measure", async () => {
-    const o = await compileAndRun(`
-      performance.mark("start");
-      let x = 0;
-      for (let i = 0; i < 100; i++) x += i;
-      performance.mark("end");
-      const measure = performance.measure("test", "start", "end");
-      console.log(measure.name);
-      console.log(measure.duration >= 0);
-    `);
-    expect(o.trim()).toBe("test\ntrue");
-  });
+  // performance.mark and measure test moved to web-apis-wpt.test.ts (more thorough WPT version)
 });
 
 describe("Web APIs: navigator", () => {

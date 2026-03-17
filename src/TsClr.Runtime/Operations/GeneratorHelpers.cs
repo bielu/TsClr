@@ -24,13 +24,13 @@ public static class GeneratorHelpers
             var result = realm.CreateObject();
             if (arr != null && index < arr.ArrayLength)
             {
-                result.Set(new JSString("value"), arr.GetIndex(index++));
-                result.Set(new JSString("done"), JSValue.False);
+                result.Set("value", arr.GetIndex(index++));
+                result.Set("done", JSValue.False);
             }
             else
             {
-                result.Set(new JSString("value"), JSValue.Undefined);
-                result.Set(new JSString("done"), JSValue.True);
+                result.Set("value", JSValue.Undefined);
+                result.Set("done", JSValue.True);
             }
             return result;
         });

@@ -43,7 +43,7 @@ public static class BufferGlobal
                 var result = realm.CreateArray();
                 for (int i = 0; i < arr.ArrayLength; i++)
                     result.Push(new JSNumber((byte)arr.GetIndex(i).ToNumber()));
-                result.Set(new JSString("length"), new JSNumber(arr.ArrayLength));
+                result.Set("length", (double)arr.ArrayLength);
                 return result;
             }
 
@@ -56,7 +56,7 @@ public static class BufferGlobal
             var result = realm.CreateArray();
             for (int i = 0; i < size; i++)
                 result.Push(JSNumber.Zero);
-            result.Set(new JSString("length"), new JSNumber(size));
+            result.Set("length", (double)size);
             return result;
         }, 1);
 
@@ -75,7 +75,7 @@ public static class BufferGlobal
                     }
                 }
             }
-            result.Set(new JSString("length"), new JSNumber(result.ArrayLength));
+            result.Set("length", (double)result.ArrayLength);
             return result;
         }, 1);
 
@@ -85,7 +85,7 @@ public static class BufferGlobal
             return JSValue.FromBool(args.Length > 0 && args[0] is JSArray);
         }, 1);
 
-        realm.GlobalObject.Set(new JSString("Buffer"), ctor);
+        realm.GlobalObject.Set("Buffer", ctor);
     }
 
     private static JSValue FromArgs(JSValue[] args)
@@ -97,7 +97,7 @@ public static class BufferGlobal
             var result = Realm.Current.CreateArray();
             for (int i = 0; i < size; i++)
                 result.Push(JSNumber.Zero);
-            result.Set(new JSString("length"), new JSNumber(size));
+            result.Set("length", (double)size);
             return result;
         }
         return Realm.Current.CreateArray();
@@ -109,7 +109,7 @@ public static class BufferGlobal
         var arr = realm.CreateArray();
         foreach (var b in bytes)
             arr.Push(new JSNumber(b));
-        arr.Set(new JSString("length"), new JSNumber(bytes.Length));
+        arr.Set("length", (double)bytes.Length);
 
         // Add toString method
         arr.DefineMethod("toString", (thisArg, args) =>

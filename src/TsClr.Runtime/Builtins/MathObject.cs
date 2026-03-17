@@ -7,14 +7,14 @@ public static class MathObject
         var math = new JSObject();
 
         // Constants
-        math.Set(new JSString("PI"), new JSNumber(Math.PI));
-        math.Set(new JSString("E"), new JSNumber(Math.E));
-        math.Set(new JSString("LN10"), new JSNumber(Math.Log(10)));
-        math.Set(new JSString("LN2"), new JSNumber(Math.Log(2)));
-        math.Set(new JSString("LOG10E"), new JSNumber(Math.Log10(Math.E)));
-        math.Set(new JSString("LOG2E"), new JSNumber(Math.Log2(Math.E)));
-        math.Set(new JSString("SQRT1_2"), new JSNumber(Math.Sqrt(0.5)));
-        math.Set(new JSString("SQRT2"), new JSNumber(Math.Sqrt(2)));
+        math.Set("PI", Math.PI);
+        math.Set("E", Math.E);
+        math.Set("LN10", Math.Log(10));
+        math.Set("LN2", Math.Log(2));
+        math.Set("LOG10E", Math.Log10(Math.E));
+        math.Set("LOG2E", Math.Log2(Math.E));
+        math.Set("SQRT1_2", Math.Sqrt(0.5));
+        math.Set("SQRT2", Math.Sqrt(2));
 
         // Methods
         math.DefineMethod("abs", (_, args) => new JSNumber(Math.Abs(Arg(args, 0))), 1);
@@ -120,7 +120,7 @@ public static class MathObject
                     sum = t;
                 }
             }
-            else if (iterable is JSObject obj && obj.Has(new JSString("next")))
+            else if (iterable is JSObject obj && obj.Has("next"))
             {
                 while (true)
                 {

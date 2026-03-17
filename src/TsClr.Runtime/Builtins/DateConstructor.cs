@@ -178,7 +178,7 @@ public static class DateConstructor
             }
         });
 
-        realm.GlobalObject.Set(new JSString("Date"), ctor);
+        realm.GlobalObject.Set("Date", ctor);
     }
 
     private static JSValue CreateDate(JSValue[] args)

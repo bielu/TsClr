@@ -73,13 +73,12 @@ public static partial class JSRuntime
         var result = realm.CreateObject();
         if (source is JSObject sourceObj)
         {
-            // Build a set of keys to exclude
             var exclude = new System.Collections.Generic.HashSet<string>();
             if (excludeKeys is JSArray exArr)
             {
-                for (int i = 0; i < (int)exArr.Get(new JSString("length")).ToNumber(); i++)
+                for (int i = 0; i < exArr.ArrayLength; i++)
                 {
-                    var key = exArr.Get(new JSNumber(i));
+                    var key = exArr.GetIndex(i);
                     exclude.Add(key.ToStringJS());
                 }
             }
@@ -89,7 +88,7 @@ public static partial class JSRuntime
                 if (exclude.Contains(key)) continue;
                 var desc = sourceObj.GetOwnPropertyDescriptor(key);
                 if (desc != null && desc.Enumerable)
-                    result.Set(new JSString(key), desc.Value ?? JSValue.Undefined);
+                    result.Set(key, desc.Value ?? JSValue.Undefined);
             }
         }
         return result;
@@ -118,13 +117,13 @@ public static partial class JSRuntime
                 var result = realm.CreateObject();
                 if (index < arr.ArrayLength)
                 {
-                    result.Set(new JSString("value"), arr.GetIndex(index++));
-                    result.Set(new JSString("done"), JSValue.False);
+                    result.Set("value", arr.GetIndex(index++));
+                    result.Set("done", JSValue.False);
                 }
                 else
                 {
-                    result.Set(new JSString("value"), JSValue.Undefined);
-                    result.Set(new JSString("done"), JSValue.True);
+                    result.Set("value", JSValue.Undefined);
+                    result.Set("done", JSValue.True);
                 }
                 return result;
             });

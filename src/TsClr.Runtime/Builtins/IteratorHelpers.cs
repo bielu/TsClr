@@ -89,7 +89,7 @@ public static class IteratorHelpers
                     var value = GetValue(result);
                     var mapped = mapFn.Call(JSValue.Undefined, [value]);
                     // If mapped has a next method, treat as iterator
-                    if (mapped is JSObject mappedObj && mappedObj.Has(new JSString("next")))
+                    if (mapped is JSObject mappedObj && mappedObj.Has("next"))
                     {
                         innerIterator = mapped;
                         continue;
@@ -200,7 +200,7 @@ public static class IteratorHelpers
             var value = args[0];
 
             // If it already has a next method, wrap it with our prototype
-            if (value is JSObject obj && obj.Has(new JSString("next")))
+            if (value is JSObject obj && obj.Has("next"))
             {
                 var wrapper = realm.CreateObject();
                 wrapper.Prototype = iteratorProto;
@@ -212,7 +212,7 @@ public static class IteratorHelpers
             var symKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
             if (value is JSObject iterableObj)
             {
-                var iteratorMethod = iterableObj.Get(new JSString(symKey));
+                var iteratorMethod = iterableObj.Get(symKey);
                 if (iteratorMethod == null || iteratorMethod.IsNullOrUndefined)
                     iteratorMethod = iterableObj.GetOwnPropertyDescriptor(symKey)?.Value;
                 if (iteratorMethod != null && !iteratorMethod.IsNullOrUndefined)
@@ -228,8 +228,8 @@ public static class IteratorHelpers
             throw new JSTypeError("Value is not iterable or an iterator");
         }, 1);
 
-        iteratorCtor.Set(new JSString("prototype"), iteratorProto);
-        realm.GlobalObject.Set(new JSString("Iterator"), iteratorCtor);
+        iteratorCtor.Set("prototype", iteratorProto);
+        realm.GlobalObject.Set("Iterator", iteratorCtor);
     }
 
     /// <summary>
@@ -244,14 +244,14 @@ public static class IteratorHelpers
             var result = realm.CreateObject();
             if (index < items.Count)
             {
-                result.Set(new JSString("value"), transform(items[index]));
-                result.Set(new JSString("done"), JSValue.False);
+                result.Set("value", transform(items[index]));
+                result.Set("done", JSValue.False);
                 index++;
             }
             else
             {
-                result.Set(new JSString("value"), JSValue.Undefined);
-                result.Set(new JSString("done"), JSValue.True);
+                result.Set("value", JSValue.Undefined);
+                result.Set("done", JSValue.True);
             }
             return result;
         });
@@ -289,8 +289,8 @@ public static class IteratorHelpers
     private static JSObject MakeResult(Environment.Realm realm, JSValue value, bool done)
     {
         var result = realm.CreateObject();
-        result.Set(new JSString("value"), value);
-        result.Set(new JSString("done"), JSValue.FromBool(done));
+        result.Set("value", value);
+        result.Set("done", JSValue.FromBool(done));
         return result;
     }
 }

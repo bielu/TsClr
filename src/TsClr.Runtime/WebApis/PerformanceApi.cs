@@ -15,7 +15,7 @@ public static class PerformanceApi
     {
         var perf = realm.CreateObject();
 
-        perf.Set(new JSString("timeOrigin"), new JSNumber(StartEpochMs));
+        perf.Set("timeOrigin", StartEpochMs);
 
         perf.DefineMethod("now", (_, __) =>
         {
@@ -31,10 +31,10 @@ public static class PerformanceApi
             Marks[name] = now;
 
             var entry = realm.CreateObject();
-            entry.Set(new JSString("name"), new JSString(name));
-            entry.Set(new JSString("entryType"), new JSString("mark"));
-            entry.Set(new JSString("startTime"), new JSNumber(now));
-            entry.Set(new JSString("duration"), new JSNumber(0));
+            entry.Set("name", name);
+            entry.Set("entryType", "mark");
+            entry.Set("startTime", now);
+            entry.Set("duration", 0);
             Entries.Add(entry);
             return entry;
         }, 1);
@@ -50,10 +50,10 @@ public static class PerformanceApi
                 : (double)(Stopwatch.GetTimestamp() - StartTimestamp) / Stopwatch.Frequency * 1000.0;
 
             var entry = realm.CreateObject();
-            entry.Set(new JSString("name"), new JSString(name));
-            entry.Set(new JSString("entryType"), new JSString("measure"));
-            entry.Set(new JSString("startTime"), new JSNumber(startTime));
-            entry.Set(new JSString("duration"), new JSNumber(endTime - startTime));
+            entry.Set("name", name);
+            entry.Set("entryType", "measure");
+            entry.Set("startTime", startTime);
+            entry.Set("duration", endTime - startTime);
             Entries.Add(entry);
             return entry;
         }, 1);
@@ -63,7 +63,7 @@ public static class PerformanceApi
             var name = args.Length > 0 ? args[0].ToStringJS() : "";
             var result = realm.CreateArray();
             foreach (var entry in Entries)
-                if (entry.Get(new JSString("name")).ToStringJS() == name)
+                if (entry.Get("name").ToStringJS() == name)
                     result.Push(entry);
             return result;
         }, 1);
@@ -71,6 +71,6 @@ public static class PerformanceApi
         perf.DefineMethod("clearMarks", (_, __) => { Marks.Clear(); return JSValue.Undefined; });
         perf.DefineMethod("clearMeasures", (_, __) => { Entries.Clear(); return JSValue.Undefined; });
 
-        realm.GlobalObject.Set(new JSString("performance"), perf);
+        realm.GlobalObject.Set("performance", perf);
     }
 }

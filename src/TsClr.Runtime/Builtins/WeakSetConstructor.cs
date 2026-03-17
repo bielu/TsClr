@@ -53,8 +53,8 @@ public static class WeakSetConstructor
             construct,
             "WeakSet", 0);
 
-        ctor.Set(new JSString("prototype"), proto);
-        realm.GlobalObject.Set(new JSString("WeakSet"), ctor);
+        ctor.Set("prototype", proto);
+        realm.GlobalObject.Set("WeakSet", ctor);
     }
 
     private static HashSet<int> GetStorage(JSValue obj)

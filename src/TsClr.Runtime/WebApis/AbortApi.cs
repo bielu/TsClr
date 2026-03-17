@@ -10,8 +10,8 @@ namespace TsClr.Runtime.WebApis;
 /// </summary>
 public static class AbortApi
 {
-    private static readonly Dictionary<int, CancellationTokenSource> _ctsSources = new();
-    private static readonly Dictionary<int, Dictionary<string, List<JSValue>>> _signalListeners = new();
+    private const string CtsSlot = "[[CancellationTokenSource]]";
+    private const string SignalListenersSlot = "[[SignalListeners]]";
 
     public static void Install(Realm realm)
     {
@@ -24,15 +24,15 @@ public static class AbortApi
             (args, _) => CreateController(realm, controllerProto, signalProto),
             "AbortController", 0
         );
-        controllerCtor.Set(new JSString("prototype"), controllerProto);
-        realm.GlobalObject.Set(new JSString("AbortController"), controllerCtor);
+        controllerCtor.Set("prototype", controllerProto);
+        realm.GlobalObject.Set("AbortController", controllerCtor);
 
         // AbortSignal constructor (not directly constructable, but register globals)
         var signalCtor = new JSFunction(
             (_, _) => throw new JSTypeError("AbortSignal is not constructable"),
             "AbortSignal", 0
         );
-        signalCtor.Set(new JSString("prototype"), signalProto);
+        signalCtor.Set("prototype", signalProto);
 
         // AbortSignal.abort(reason?)
         signalCtor.DefineMethod("abort", (_, args) =>
@@ -69,27 +69,27 @@ public static class AbortApi
             return signal;
         }, 1);
 
-        realm.GlobalObject.Set(new JSString("AbortSignal"), signalCtor);
+        realm.GlobalObject.Set("AbortSignal", signalCtor);
     }
 
     internal static JSObject CreateSignal(Realm realm, JSObject proto)
     {
         var signal = realm.CreateObject();
         signal.Prototype = proto;
-        signal.Set(new JSString("aborted"), JSValue.False);
-        signal.Set(new JSString("reason"), JSValue.Undefined);
+        signal.Set("aborted", JSValue.False);
+        signal.Set("reason", JSValue.Undefined);
 
         var cts = new CancellationTokenSource();
-        _ctsSources[signal.GetHashCode()] = cts;
-        _signalListeners[signal.GetHashCode()] = new Dictionary<string, List<JSValue>>();
+        signal.SetInternalSlot(CtsSlot, cts);
+        signal.SetInternalSlot(SignalListenersSlot, new Dictionary<string, List<JSValue>>());
 
         return signal;
     }
 
     internal static CancellationTokenSource? GetCts(JSValue signal)
     {
-        if (signal is JSObject obj && _ctsSources.TryGetValue(obj.GetHashCode(), out var cts))
-            return cts;
+        if (signal is JSObject obj)
+            return obj.GetInternalSlot<CancellationTokenSource>(CtsSlot);
         return null;
     }
 
@@ -101,9 +101,9 @@ public static class AbortApi
 
     private static void AbortSignal(JSObject signal, JSValue reason)
     {
-        if (signal.Get(new JSString("aborted")).ToBoolean()) return;
-        signal.Set(new JSString("aborted"), JSValue.True);
-        signal.Set(new JSString("reason"), reason);
+        if (signal.Get("aborted").ToBoolean()) return;
+        signal.Set("aborted", JSValue.True);
+        signal.Set("reason", reason);
 
         var cts = GetCts(signal);
         if (cts != null && !cts.IsCancellationRequested)
@@ -112,23 +112,23 @@ public static class AbortApi
         }
 
         // Fire abort event listeners
-        if (_signalListeners.TryGetValue(signal.GetHashCode(), out var listeners) &&
-            listeners.TryGetValue("abort", out var list))
+        var listeners = signal.GetInternalSlot<Dictionary<string, List<JSValue>>>(SignalListenersSlot);
+        if (listeners != null && listeners.TryGetValue("abort", out var list))
         {
             var evt = new JSObject();
-            evt.Set(new JSString("type"), new JSString("abort"));
-            evt.Set(new JSString("target"), signal);
+            evt.Set("type", "abort");
+            evt.Set("target", signal);
             foreach (var cb in list.ToArray())
                 cb.Call(signal, [evt]);
         }
 
         // Call onabort if set
-        var onabort = signal.Get(new JSString("onabort"));
+        var onabort = signal.Get("onabort");
         if (onabort.IsCallable)
         {
             var evt = new JSObject();
-            evt.Set(new JSString("type"), new JSString("abort"));
-            evt.Set(new JSString("target"), signal);
+            evt.Set("type", "abort");
+            evt.Set("target", signal);
             onabort.Call(signal, [evt]);
         }
     }
@@ -139,7 +139,7 @@ public static class AbortApi
         controller.Prototype = controllerProto;
 
         var signal = CreateSignal(realm, signalProto);
-        controller.Set(new JSString("signal"), signal);
+        controller.Set("signal", signal);
 
         return controller;
     }
@@ -153,7 +153,7 @@ public static class AbortApi
         {
             if (thisArg is JSObject obj)
             {
-                var signal = obj.Get(new JSString("signal")) as JSObject;
+                var signal = obj.Get("signal") as JSObject;
                 if (signal != null)
                 {
                     var reason = args.Length > 0 ? args[0] : new JSString("AbortError: The operation was aborted.");
@@ -173,9 +173,9 @@ public static class AbortApi
 
         proto.DefineMethod("throwIfAborted", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj && obj.Get(new JSString("aborted")).ToBoolean())
+            if (thisArg is JSObject obj && obj.Get("aborted").ToBoolean())
             {
-                var reason = obj.Get(new JSString("reason"));
+                var reason = obj.Get("reason");
                 throw new JSException(reason.IsNullOrUndefined ? new JSString("AbortError") : reason);
             }
             return JSValue.Undefined;
@@ -183,29 +183,37 @@ public static class AbortApi
 
         proto.DefineMethod("addEventListener", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj && _signalListeners.TryGetValue(obj.GetHashCode(), out var listeners))
+            if (thisArg is JSObject obj)
             {
-                var type = args.Length > 0 ? args[0].ToStringJS() : "";
-                var cb = args.Length > 1 ? args[1] : JSValue.Undefined;
-                if (!cb.IsCallable) return JSValue.Undefined;
-                if (!listeners.TryGetValue(type, out var list))
+                var listeners = obj.GetInternalSlot<Dictionary<string, List<JSValue>>>(SignalListenersSlot);
+                if (listeners != null)
                 {
-                    list = new List<JSValue>();
-                    listeners[type] = list;
+                    var type = args.Length > 0 ? args[0].ToStringJS() : "";
+                    var cb = args.Length > 1 ? args[1] : JSValue.Undefined;
+                    if (!cb.IsCallable) return JSValue.Undefined;
+                    if (!listeners.TryGetValue(type, out var list))
+                    {
+                        list = new List<JSValue>();
+                        listeners[type] = list;
+                    }
+                    list.Add(cb);
                 }
-                list.Add(cb);
             }
             return JSValue.Undefined;
         }, 2);
 
         proto.DefineMethod("removeEventListener", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj && _signalListeners.TryGetValue(obj.GetHashCode(), out var listeners))
+            if (thisArg is JSObject obj)
             {
-                var type = args.Length > 0 ? args[0].ToStringJS() : "";
-                var cb = args.Length > 1 ? args[1] : JSValue.Undefined;
-                if (listeners.TryGetValue(type, out var list))
-                    list.Remove(cb);
+                var listeners = obj.GetInternalSlot<Dictionary<string, List<JSValue>>>(SignalListenersSlot);
+                if (listeners != null)
+                {
+                    var type = args.Length > 0 ? args[0].ToStringJS() : "";
+                    var cb = args.Length > 1 ? args[1] : JSValue.Undefined;
+                    if (listeners.TryGetValue(type, out var list))
+                        list.Remove(cb);
+                }
             }
             return JSValue.Undefined;
         }, 2);

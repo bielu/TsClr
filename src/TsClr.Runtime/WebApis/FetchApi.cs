@@ -28,8 +28,8 @@ public static class FetchApi
             (args, _) => CreateHeaders(realm, headersProto, args),
             "Headers", 0
         );
-        headersCtor.Set(new JSString("prototype"), headersProto);
-        realm.GlobalObject.Set(new JSString("Headers"), headersCtor);
+        headersCtor.Set("prototype", headersProto);
+        realm.GlobalObject.Set("Headers", headersCtor);
 
         // Request constructor
         var requestCtor = new JSFunction(
@@ -37,8 +37,8 @@ public static class FetchApi
             (args, _) => CreateRequest(realm, requestProto, headersProto, args),
             "Request", 1
         );
-        requestCtor.Set(new JSString("prototype"), requestProto);
-        realm.GlobalObject.Set(new JSString("Request"), requestCtor);
+        requestCtor.Set("prototype", requestProto);
+        realm.GlobalObject.Set("Request", requestCtor);
 
         // Response constructor
         var responseCtor = new JSFunction(
@@ -46,7 +46,7 @@ public static class FetchApi
             (args, _) => CreateResponse(realm, responseProto, headersProto, args),
             "Response", 0
         );
-        responseCtor.Set(new JSString("prototype"), responseProto);
+        responseCtor.Set("prototype", responseProto);
 
         // Response.json(data, init?)
         responseCtor.DefineMethod("json", (_, args) =>
@@ -55,28 +55,28 @@ public static class FetchApi
             var init = args.Length > 1 && args[1] is JSObject o ? o : null;
             var jsonStr = Stringify(data);
             var bodyBytes = Encoding.UTF8.GetBytes(jsonStr);
-            var status = init != null ? (int)init.Get(new JSString("status")).ToNumber() : 200;
+            var status = init != null ? (int)init.Get("status").ToNumber() : 200;
             if (status == 0) status = 200;
 
             var resp = realm.CreateObject();
             resp.Prototype = responseProto;
             resp.SetInternalSlot(BodySlot, bodyBytes);
-            resp.Set(new JSString("status"), new JSNumber(status));
-            resp.Set(new JSString("statusText"), new JSString(""));
-            resp.Set(new JSString("ok"), JSValue.FromBool(status >= 200 && status < 300));
-            resp.Set(new JSString("url"), new JSString(""));
-            resp.Set(new JSString("redirected"), JSValue.False);
-            resp.Set(new JSString("type"), new JSString("default"));
-            resp.Set(new JSString("bodyUsed"), JSValue.False);
+            resp.Set("status", status);
+            resp.Set("statusText", "");
+            resp.Set("ok", JSValue.FromBool(status >= 200 && status < 300));
+            resp.Set("url", "");
+            resp.Set("redirected", JSValue.False);
+            resp.Set("type", "default");
+            resp.Set("bodyUsed", JSValue.False);
 
             var headers = CreateHeaders(realm, headersProto, []);
             SetHeader(headers, "content-type", "application/json");
             if (init != null)
             {
-                var initHeaders = init.Get(new JSString("headers"));
+                var initHeaders = init.Get("headers");
                 MergeHeaders(headers, initHeaders);
             }
-            resp.Set(new JSString("headers"), headers);
+            resp.Set("headers", headers);
             return resp;
         }, 1);
 
@@ -89,21 +89,21 @@ public static class FetchApi
             var resp = realm.CreateObject();
             resp.Prototype = responseProto;
             resp.SetInternalSlot(BodySlot, Array.Empty<byte>());
-            resp.Set(new JSString("status"), new JSNumber(status));
-            resp.Set(new JSString("statusText"), new JSString(""));
-            resp.Set(new JSString("ok"), JSValue.False);
-            resp.Set(new JSString("url"), new JSString(""));
-            resp.Set(new JSString("redirected"), JSValue.True);
-            resp.Set(new JSString("type"), new JSString("default"));
-            resp.Set(new JSString("bodyUsed"), JSValue.False);
+            resp.Set("status", status);
+            resp.Set("statusText", "");
+            resp.Set("ok", JSValue.False);
+            resp.Set("url", "");
+            resp.Set("redirected", JSValue.True);
+            resp.Set("type", "default");
+            resp.Set("bodyUsed", JSValue.False);
 
             var headers = CreateHeaders(realm, headersProto, []);
             SetHeader(headers, "location", url);
-            resp.Set(new JSString("headers"), headers);
+            resp.Set("headers", headers);
             return resp;
         }, 1);
 
-        realm.GlobalObject.Set(new JSString("Response"), responseCtor);
+        realm.GlobalObject.Set("Response", responseCtor);
 
         // fetch() global function
         realm.GlobalObject.DefineMethod("fetch", (_, args) =>
@@ -127,15 +127,15 @@ public static class FetchApi
         CancellationToken ct = CancellationToken.None;
 
         // Handle Request object as first arg
-        if (urlArg is JSObject reqObj && reqObj.Get(new JSString("url")).Type == JSType.String
-            && reqObj.Get(new JSString("method")).Type == JSType.String)
+        if (urlArg is JSObject reqObj && reqObj.Get("url").Type == JSType.String
+            && reqObj.Get("method").Type == JSType.String)
         {
-            url = reqObj.Get(new JSString("url")).ToStringJS();
-            method = reqObj.Get(new JSString("method")).ToStringJS();
-            headersArg = reqObj.Get(new JSString("headers"));
-            var reqBody = reqObj.Get(new JSString("body"));
+            url = reqObj.Get("url").ToStringJS();
+            method = reqObj.Get("method").ToStringJS();
+            headersArg = reqObj.Get("headers");
+            var reqBody = reqObj.Get("body");
             if (!reqBody.IsNullOrUndefined) bodyArg = reqBody;
-            var sig = reqObj.Get(new JSString("signal"));
+            var sig = reqObj.Get("signal");
             if (!sig.IsNullOrUndefined) ct = AbortApi.GetToken(sig);
         }
         else
@@ -145,13 +145,13 @@ public static class FetchApi
 
         if (options != null)
         {
-            var m = options.Get(new JSString("method"));
+            var m = options.Get("method");
             if (!m.IsNullOrUndefined) method = m.ToStringJS();
-            var h = options.Get(new JSString("headers"));
+            var h = options.Get("headers");
             if (!h.IsNullOrUndefined) headersArg = h;
-            var b = options.Get(new JSString("body"));
+            var b = options.Get("body");
             if (!b.IsNullOrUndefined) bodyArg = b;
-            var sig = options.Get(new JSString("signal"));
+            var sig = options.Get("signal");
             if (!sig.IsNullOrUndefined) ct = AbortApi.GetToken(sig);
         }
 
@@ -175,7 +175,7 @@ public static class FetchApi
                 {
                     foreach (var key in hObj.OwnPropertyKeys())
                     {
-                        var val = hObj.Get(new JSString(key)).ToStringJS();
+                        var val = hObj.Get(key).ToStringJS();
                         requestMessage.Headers.TryAddWithoutValidation(key, val);
                     }
                 }
@@ -197,11 +197,11 @@ public static class FetchApi
                     ct2 = vals.FirstOrDefault();
                 else
                 {
-                    var ctVal = hObj2.Get(new JSString("Content-Type"));
+                    var ctVal = hObj2.Get("Content-Type");
                     if (!ctVal.IsNullOrUndefined) ct2 = ctVal.ToStringJS();
                     else
                     {
-                        ctVal = hObj2.Get(new JSString("content-type"));
+                        ctVal = hObj2.Get("content-type");
                         if (!ctVal.IsNullOrUndefined) ct2 = ctVal.ToStringJS();
                     }
                 }
@@ -234,13 +234,13 @@ public static class FetchApi
                     var resp = realm.CreateObject();
                     resp.Prototype = responseProto;
                     resp.SetInternalSlot(BodySlot, responseBytes);
-                    resp.Set(new JSString("status"), new JSNumber((int)response.StatusCode));
-                    resp.Set(new JSString("statusText"), new JSString(response.ReasonPhrase ?? ""));
-                    resp.Set(new JSString("ok"), JSValue.FromBool(response.IsSuccessStatusCode));
-                    resp.Set(new JSString("url"), new JSString(url));
-                    resp.Set(new JSString("redirected"), JSValue.False);
-                    resp.Set(new JSString("type"), new JSString("basic"));
-                    resp.Set(new JSString("bodyUsed"), JSValue.False);
+                    resp.Set("status", (int)response.StatusCode);
+                    resp.Set("statusText", response.ReasonPhrase ?? "");
+                    resp.Set("ok", JSValue.FromBool(response.IsSuccessStatusCode));
+                    resp.Set("url", url);
+                    resp.Set("redirected", JSValue.False);
+                    resp.Set("type", "basic");
+                    resp.Set("bodyUsed", JSValue.False);
 
                     var headers = CreateHeaders(realm, headersProto, []);
                     foreach (var h in response.Headers)
@@ -249,7 +249,7 @@ public static class FetchApi
                     foreach (var h in response.Content.Headers)
                         foreach (var v in h.Value)
                             AppendHeader(headers, h.Key.ToLowerInvariant(), v);
-                    resp.Set(new JSString("headers"), headers);
+                    resp.Set("headers", headers);
 
                     promise.Resolve(resp);
                 };
@@ -292,7 +292,7 @@ public static class FetchApi
             {
                 foreach (var key in init.OwnPropertyKeys())
                 {
-                    var val = init.Get(new JSString(key)).ToStringJS();
+                    var val = init.Get(key).ToStringJS();
                     map[key.ToLowerInvariant()] = new List<string> { val };
                 }
             }
@@ -342,7 +342,7 @@ public static class FetchApi
             {
                 foreach (var key in obj.OwnPropertyKeys())
                 {
-                    var val = obj.Get(new JSString(key)).ToStringJS();
+                    var val = obj.Get(key).ToStringJS();
                     SetHeader(target, key, val);
                 }
             }
@@ -516,36 +516,36 @@ public static class FetchApi
         var url = args.Length > 0 ? args[0].ToStringJS() : "";
         var options = args.Length > 1 && args[1] is JSObject o ? o : null;
 
-        req.Set(new JSString("url"), new JSString(url));
-        req.Set(new JSString("method"), new JSString(options?.Get(new JSString("method")).ToStringJS().ToUpperInvariant() ?? "GET"));
-        req.Set(new JSString("bodyUsed"), JSValue.False);
-        req.Set(new JSString("redirect"), new JSString(options?.Get(new JSString("redirect")).ToStringJS() ?? "follow"));
+        req.Set("url", url);
+        req.Set("method", options?.Get("method").ToStringJS().ToUpperInvariant() ?? "GET");
+        req.Set("bodyUsed", JSValue.False);
+        req.Set("redirect", options?.Get("redirect").ToStringJS() ?? "follow");
 
         // Headers
-        var headersInit = options?.Get(new JSString("headers"));
+        var headersInit = options?.Get("headers");
         var headers = (headersInit != null && !headersInit.IsNullOrUndefined)
             ? CreateHeaders(realm, headersProto, [headersInit])
             : CreateHeaders(realm, headersProto, []);
-        req.Set(new JSString("headers"), headers);
+        req.Set("headers", headers);
 
         // Body
-        var bodyInit = options?.Get(new JSString("body"));
+        var bodyInit = options?.Get("body");
         if (bodyInit != null && !bodyInit.IsNullOrUndefined)
         {
             var bodyStr = bodyInit.ToStringJS();
             req.SetInternalSlot(BodySlot, Encoding.UTF8.GetBytes(bodyStr));
-            req.Set(new JSString("body"), bodyInit);
+            req.Set("body", bodyInit);
         }
         else
         {
             req.SetInternalSlot(BodySlot, Array.Empty<byte>());
-            req.Set(new JSString("body"), JSValue.Null);
+            req.Set("body", JSValue.Null);
         }
 
         // Signal
-        var signal = options?.Get(new JSString("signal"));
+        var signal = options?.Get("signal");
         if (signal != null && !signal.IsNullOrUndefined)
-            req.Set(new JSString("signal"), signal);
+            req.Set("signal", signal);
 
         return req;
     }
@@ -561,11 +561,11 @@ public static class FetchApi
             {
                 var clone = realm.CreateObject();
                 clone.Prototype = proto;
-                clone.Set(new JSString("url"), obj.Get(new JSString("url")));
-                clone.Set(new JSString("method"), obj.Get(new JSString("method")));
-                clone.Set(new JSString("bodyUsed"), JSValue.False);
-                clone.Set(new JSString("headers"), obj.Get(new JSString("headers")));
-                clone.Set(new JSString("body"), obj.Get(new JSString("body")));
+                clone.Set("url", obj.Get("url"));
+                clone.Set("method", obj.Get("method"));
+                clone.Set("bodyUsed", JSValue.False);
+                clone.Set("headers", obj.Get("headers"));
+                clone.Set("body", obj.Get("body"));
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
                 if (body != null)
                     clone.SetInternalSlot(BodySlot, (byte[])body.Clone());
@@ -578,7 +578,7 @@ public static class FetchApi
         {
             if (thisArg is JSObject obj)
             {
-                obj.Set(new JSString("bodyUsed"), JSValue.True);
+                obj.Set("bodyUsed", JSValue.True);
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
                 if (body != null)
                     return JSPromise.Resolved(new JSString(Encoding.UTF8.GetString(body)));
@@ -590,7 +590,7 @@ public static class FetchApi
         {
             if (thisArg is JSObject obj)
             {
-                obj.Set(new JSString("bodyUsed"), JSValue.True);
+                obj.Set("bodyUsed", JSValue.True);
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
                 if (body != null)
                 {
@@ -624,23 +624,23 @@ public static class FetchApi
 
         resp.SetInternalSlot(BodySlot, Encoding.UTF8.GetBytes(body));
 
-        var status = init != null ? (int)init.Get(new JSString("status")).ToNumber() : 200;
+        var status = init != null ? (int)init.Get("status").ToNumber() : 200;
         if (status == 0) status = 200;
-        var statusText = init?.Get(new JSString("statusText"));
+        var statusText = init?.Get("statusText");
 
-        resp.Set(new JSString("status"), new JSNumber(status));
-        resp.Set(new JSString("statusText"), new JSString(statusText?.IsNullOrUndefined != false ? "" : statusText.ToStringJS()));
-        resp.Set(new JSString("ok"), JSValue.FromBool(status >= 200 && status < 300));
-        resp.Set(new JSString("url"), new JSString(""));
-        resp.Set(new JSString("redirected"), JSValue.False);
-        resp.Set(new JSString("type"), new JSString("default"));
-        resp.Set(new JSString("bodyUsed"), JSValue.False);
+        resp.Set("status", status);
+        resp.Set("statusText", statusText?.IsNullOrUndefined != false ? "" : statusText.ToStringJS());
+        resp.Set("ok", JSValue.FromBool(status >= 200 && status < 300));
+        resp.Set("url", "");
+        resp.Set("redirected", JSValue.False);
+        resp.Set("type", "default");
+        resp.Set("bodyUsed", JSValue.False);
 
-        var headersInit = init?.Get(new JSString("headers"));
+        var headersInit = init?.Get("headers");
         var headers = (headersInit != null && !headersInit.IsNullOrUndefined)
             ? CreateHeaders(realm, headersProto, [headersInit])
             : CreateHeaders(realm, headersProto, []);
-        resp.Set(new JSString("headers"), headers);
+        resp.Set("headers", headers);
 
         return resp;
     }
@@ -654,7 +654,7 @@ public static class FetchApi
         {
             if (thisArg is JSObject obj)
             {
-                obj.Set(new JSString("bodyUsed"), JSValue.True);
+                obj.Set("bodyUsed", JSValue.True);
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
                 if (body != null)
                     return JSPromise.Resolved(new JSString(Encoding.UTF8.GetString(body)));
@@ -666,7 +666,7 @@ public static class FetchApi
         {
             if (thisArg is JSObject obj)
             {
-                obj.Set(new JSString("bodyUsed"), JSValue.True);
+                obj.Set("bodyUsed", JSValue.True);
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
                 if (body != null)
                 {
@@ -689,7 +689,7 @@ public static class FetchApi
         {
             if (thisArg is JSObject obj)
             {
-                obj.Set(new JSString("bodyUsed"), JSValue.True);
+                obj.Set("bodyUsed", JSValue.True);
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
                 if (body != null)
                 {
@@ -707,14 +707,14 @@ public static class FetchApi
             {
                 var clone = realm.CreateObject();
                 clone.Prototype = proto;
-                clone.Set(new JSString("status"), obj.Get(new JSString("status")));
-                clone.Set(new JSString("statusText"), obj.Get(new JSString("statusText")));
-                clone.Set(new JSString("ok"), obj.Get(new JSString("ok")));
-                clone.Set(new JSString("url"), obj.Get(new JSString("url")));
-                clone.Set(new JSString("redirected"), obj.Get(new JSString("redirected")));
-                clone.Set(new JSString("type"), obj.Get(new JSString("type")));
-                clone.Set(new JSString("bodyUsed"), JSValue.False);
-                clone.Set(new JSString("headers"), obj.Get(new JSString("headers")));
+                clone.Set("status", obj.Get("status"));
+                clone.Set("statusText", obj.Get("statusText"));
+                clone.Set("ok", obj.Get("ok"));
+                clone.Set("url", obj.Get("url"));
+                clone.Set("redirected", obj.Get("redirected"));
+                clone.Set("type", obj.Get("type"));
+                clone.Set("bodyUsed", JSValue.False);
+                clone.Set("headers", obj.Get("headers"));
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
                 if (body != null)
                     clone.SetInternalSlot(BodySlot, (byte[])body.Clone());
@@ -782,7 +782,7 @@ public static class FetchApi
             case JsonValueKind.Object:
                 var obj = Realm.Current.CreateObject();
                 foreach (var prop in elem.EnumerateObject())
-                    obj.Set(new JSString(prop.Name), ConvertJsonElement(prop.Value));
+                    obj.Set(prop.Name, ConvertJsonElement(prop.Value));
                 return obj;
             default: return JSValue.Undefined;
         }

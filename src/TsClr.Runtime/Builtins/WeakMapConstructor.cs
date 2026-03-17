@@ -64,8 +64,8 @@ public static class WeakMapConstructor
             construct,
             "WeakMap", 0);
 
-        ctor.Set(new JSString("prototype"), proto);
-        realm.GlobalObject.Set(new JSString("WeakMap"), ctor);
+        ctor.Set("prototype", proto);
+        realm.GlobalObject.Set("WeakMap", ctor);
     }
 
     private static Dictionary<int, JSValue> GetStorage(JSValue obj)

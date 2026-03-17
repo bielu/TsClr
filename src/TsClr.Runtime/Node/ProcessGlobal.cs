@@ -15,8 +15,8 @@ public static class ProcessGlobal
         // process.env
         var env = realm.CreateObject();
         foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
-            env.Set(new JSString(entry.Key?.ToString() ?? ""), new JSString(entry.Value?.ToString() ?? ""));
-        process.Set(new JSString("env"), env);
+            env.Set(entry.Key?.ToString() ?? "", entry.Value?.ToString() ?? "");
+        process.Set("env", env);
 
         // process.argv
         var argv = realm.CreateArray();
@@ -24,7 +24,7 @@ public static class ProcessGlobal
         argv.Push(new JSString("script.ts")); // argv[1] = script
         foreach (var arg in System.Environment.GetCommandLineArgs().Skip(1))
             argv.Push(new JSString(arg));
-        process.Set(new JSString("argv"), argv);
+        process.Set("argv", argv);
 
         // process.cwd()
         process.DefineMethod("cwd", (_, __) =>
@@ -46,26 +46,26 @@ public static class ProcessGlobal
         }, 0);
 
         // process.pid
-        process.Set(new JSString("pid"), new JSNumber(System.Environment.ProcessId));
+        process.Set("pid", (double)System.Environment.ProcessId);
 
         // process.platform
-        process.Set(new JSString("platform"), new JSString(
+        process.Set("platform",
             OperatingSystem.IsWindows() ? "win32" :
-            OperatingSystem.IsMacOS() ? "darwin" : "linux"));
+            OperatingSystem.IsMacOS() ? "darwin" : "linux");
 
         // process.arch
-        process.Set(new JSString("arch"), new JSString(
-            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()));
+        process.Set("arch",
+            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant());
 
         // process.version
-        process.Set(new JSString("version"), new JSString("v20.0.0")); // emulated
+        process.Set("version", "v20.0.0"); // emulated
 
         // process.versions
         var versions = realm.CreateObject();
-        versions.Set(new JSString("node"), new JSString("20.0.0"));
-        versions.Set(new JSString("clr"), new JSString(System.Environment.Version.ToString()));
-        versions.Set(new JSString("tsclr"), new JSString("1.0.0"));
-        process.Set(new JSString("versions"), versions);
+        versions.Set("node", "20.0.0");
+        versions.Set("clr", System.Environment.Version.ToString());
+        versions.Set("tsclr", "1.0.0");
+        process.Set("versions", versions);
 
         // process.hrtime.bigint()
         var hrtime = new JSNativeFunction((_, args) =>
@@ -84,7 +84,7 @@ public static class ProcessGlobal
             var ns = (long)((double)elapsed / System.Diagnostics.Stopwatch.Frequency * 1_000_000_000);
             return new JSNumber(ns);
         });
-        process.Set(new JSString("hrtime"), hrtime);
+        process.Set("hrtime", hrtime);
 
         // process.stdout, process.stderr
         var stdout = realm.CreateObject();
@@ -93,7 +93,7 @@ public static class ProcessGlobal
             if (args.Length > 0) Console.Write(args[0].ToStringJS());
             return JSValue.True;
         }, 1);
-        process.Set(new JSString("stdout"), stdout);
+        process.Set("stdout", stdout);
 
         var stderr = realm.CreateObject();
         stderr.DefineMethod("write", (_, args) =>
@@ -101,7 +101,7 @@ public static class ProcessGlobal
             if (args.Length > 0) Console.Error.Write(args[0].ToStringJS());
             return JSValue.True;
         }, 1);
-        process.Set(new JSString("stderr"), stderr);
+        process.Set("stderr", stderr);
 
         // process.nextTick (routes to microtask queue)
         process.DefineMethod("nextTick", (_, args) =>
@@ -123,12 +123,12 @@ public static class ProcessGlobal
         process.DefineMethod("memoryUsage", (_, __) =>
         {
             var mem = realm.CreateObject();
-            mem.Set(new JSString("heapUsed"), new JSNumber(GC.GetTotalMemory(false)));
-            mem.Set(new JSString("heapTotal"), new JSNumber(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes));
-            mem.Set(new JSString("rss"), new JSNumber(System.Environment.WorkingSet));
+            mem.Set("heapUsed", (double)GC.GetTotalMemory(false));
+            mem.Set("heapTotal", (double)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+            mem.Set("rss", (double)System.Environment.WorkingSet);
             return mem;
         });
 
-        realm.GlobalObject.Set(new JSString("process"), process);
+        realm.GlobalObject.Set("process", process);
     }
 }

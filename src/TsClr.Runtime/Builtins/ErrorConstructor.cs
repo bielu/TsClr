@@ -29,8 +29,8 @@ public static class ErrorConstructor
     private static JSObject CreateErrorPrototype(Environment.Realm realm, string name)
     {
         var proto = realm.CreateObject();
-        proto.Set(new JSString("name"), new JSString(name));
-        proto.Set(new JSString("message"), new JSString(""));
+        proto.Set("name", name);
+        proto.Set("message", "");
 
         proto.DefineMethod("toString", (thisArg, _) =>
         {
@@ -53,7 +53,7 @@ public static class ErrorConstructor
         obj.Prototype = proto;
         var message = args.Length > 0 && !args[0].IsNullOrUndefined
             ? args[0].ToStringJS() : "";
-        obj.Set(new JSString("message"), new JSString(message));
+        obj.Set("message", message);
         if (args.Length > 1)
         {
             var options = args[1];
@@ -61,10 +61,10 @@ public static class ErrorConstructor
             {
                 var cause = options.Get(new JSString("cause"));
                 if (!cause.IsNullOrUndefined)
-                    obj.Set(new JSString("cause"), cause);
+                    obj.Set("cause", cause);
             }
         }
-        obj.Set(new JSString("stack"), new JSString(BuildStack(name, message)));
+        obj.Set("stack", BuildStack(name, message));
         return obj;
     }
 
@@ -77,8 +77,8 @@ public static class ErrorConstructor
             length: 1
         );
 
-        ctor.Set(new JSString("prototype"), proto);
-        proto.Set(new JSString("constructor"), ctor);
+        ctor.Set("prototype", proto);
+        proto.Set("constructor", ctor);
 
         // Error.isError — only on the base Error constructor
         if (name == "Error")
@@ -100,7 +100,7 @@ public static class ErrorConstructor
             }, 1);
         }
 
-        realm.GlobalObject.Set(new JSString(name), ctor);
+        realm.GlobalObject.Set(name, ctor);
     }
 
     /// <summary>

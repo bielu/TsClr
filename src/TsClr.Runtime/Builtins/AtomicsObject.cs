@@ -126,7 +126,7 @@ public static class AtomicsObject
             return JSValue.FromBool(size == 1 || size == 2 || size == 4);
         }, 1);
 
-        realm.GlobalObject.Set(new JSString("Atomics"), atomics);
+        realm.GlobalObject.Set("Atomics", atomics);
     }
 
     private static (TypedArrayConstructor.TypedArrayData data, int index) GetTypedArrayAndIndex(JSValue[] args)

@@ -12,7 +12,7 @@ public static class FormDataApi
             (args, _) => CreateFormData(realm),
             "FormData", 0
         );
-        realm.GlobalObject.Set(new JSString("FormData"), ctor);
+        realm.GlobalObject.Set("FormData", ctor);
     }
 
     private static JSObject CreateFormData(Realm realm)

@@ -199,7 +199,7 @@ public static class FsPromisesModule
         if (isFile)
         {
             var info = new FileInfo(path);
-            stat.Set(new JSString("size"), new JSNumber(info.Length));
+            stat.Set("size", (double)info.Length);
         }
         stat.DefineMethod("isFile", (_, __) => JSValue.FromBool(isFile));
         stat.DefineMethod("isDirectory", (_, __) => JSValue.FromBool(isDir));

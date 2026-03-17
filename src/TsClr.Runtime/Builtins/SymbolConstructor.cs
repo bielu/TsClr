@@ -11,12 +11,12 @@ public static class SymbolConstructor
         }, "Symbol", 0);
 
         // Well-known symbols as static properties
-        ctor.Set(new JSString("iterator"), JSSymbol.Iterator);
-        ctor.Set(new JSString("asyncIterator"), JSSymbol.AsyncIterator);
-        ctor.Set(new JSString("hasInstance"), JSSymbol.HasInstance);
-        ctor.Set(new JSString("toPrimitive"), JSSymbol.ToPrimitive);
-        ctor.Set(new JSString("toStringTag"), JSSymbol.ToStringTag);
-        ctor.Set(new JSString("dispose"), JSSymbol.Dispose);
+        ctor.Set("iterator", JSSymbol.Iterator);
+        ctor.Set("asyncIterator", JSSymbol.AsyncIterator);
+        ctor.Set("hasInstance", JSSymbol.HasInstance);
+        ctor.Set("toPrimitive", JSSymbol.ToPrimitive);
+        ctor.Set("toStringTag", JSSymbol.ToStringTag);
+        ctor.Set("dispose", JSSymbol.Dispose);
 
         ctor.DefineMethod("for", (_, args) =>
         {
@@ -31,6 +31,6 @@ public static class SymbolConstructor
             return JSValue.Undefined;
         }, 1);
 
-        realm.GlobalObject.Set(new JSString("Symbol"), ctor);
+        realm.GlobalObject.Set("Symbol", ctor);
     }
 }

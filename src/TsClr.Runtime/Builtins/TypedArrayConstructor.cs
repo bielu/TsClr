@@ -54,8 +54,8 @@ public static class TypedArrayConstructor
             name, 1
         );
 
-        ctor.Set(new JSString("BYTES_PER_ELEMENT"), new JSNumber(bytesPerElement));
-        ctor.Set(new JSString("prototype"), proto);
+        ctor.Set("BYTES_PER_ELEMENT", bytesPerElement);
+        ctor.Set("prototype", proto);
 
         // Uint8Array-specific: fromBase64, fromHex, toBase64, toHex
         if (name == "Uint8Array")
@@ -98,7 +98,7 @@ public static class TypedArrayConstructor
             }, 0);
         }
 
-        realm.GlobalObject.Set(new JSString(name), ctor);
+        realm.GlobalObject.Set(name, ctor);
     }
 
     private static JSObject CreateTypedArray(Environment.Realm realm, JSObject proto, string name, int bytesPerElement, JSValue[] args)

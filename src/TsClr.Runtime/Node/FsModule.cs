@@ -202,7 +202,7 @@ public static class FsModule
         }, 3);
 
         // fs.promises namespace
-        fs.Set(new JSString("promises"), FsPromisesModule.Create(Realm.Current));
+        fs.Set("promises", FsPromisesModule.Create(Realm.Current));
 
         return fs;
     }
@@ -239,7 +239,7 @@ public static class FsModule
         var arr = realm.CreateArray();
         foreach (var b in bytes)
             arr.Push(new JSNumber(b));
-        arr.Set(new JSString("length"), new JSNumber(bytes.Length));
+        arr.Set("length", (double)bytes.Length);
         return arr;
     }
 
@@ -253,9 +253,9 @@ public static class FsModule
         if (isFile)
         {
             var info = new FileInfo(path);
-            stat.Set(new JSString("size"), new JSNumber(info.Length));
-            stat.Set(new JSString("mtimeMs"), new JSNumber(info.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerMillisecond));
-            stat.Set(new JSString("ctimeMs"), new JSNumber(info.CreationTimeUtc.Ticks / TimeSpan.TicksPerMillisecond));
+            stat.Set("size", (double)info.Length);
+            stat.Set("mtimeMs", (double)(info.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerMillisecond));
+            stat.Set("ctimeMs", (double)(info.CreationTimeUtc.Ticks / TimeSpan.TicksPerMillisecond));
         }
 
         stat.DefineMethod("isFile", (_, __) => JSValue.FromBool(isFile));
@@ -269,15 +269,15 @@ public static class FsModule
     {
         var realm = Realm.Current;
         var err = realm.CreateObject();
-        err.Set(new JSString("message"), new JSString(ex.Message));
-        err.Set(new JSString("code"), new JSString(ex switch
+        err.Set("message", ex.Message);
+        err.Set("code", ex switch
         {
             FileNotFoundException => "ENOENT",
             DirectoryNotFoundException => "ENOENT",
             UnauthorizedAccessException => "EACCES",
             IOException => "EIO",
             _ => "ERR_UNKNOWN"
-        }));
+        });
         return err;
     }
 }

@@ -15,7 +15,7 @@ public static class UrlModule
             (args, _) => CreateUrlObject(args.Length > 0 ? args[0].ToStringJS() : ""),
             "URL", 1
         );
-        url.Set(new JSString("URL"), urlCtor);
+        url.Set("URL", urlCtor);
 
         // Legacy url.parse
         url.DefineMethod("parse", (_, args) =>
@@ -40,20 +40,20 @@ public static class UrlModule
 
         if (Uri.TryCreate(urlStr, UriKind.Absolute, out var uri))
         {
-            obj.Set(new JSString("href"), new JSString(uri.ToString()));
-            obj.Set(new JSString("protocol"), new JSString(uri.Scheme + ":"));
-            obj.Set(new JSString("host"), new JSString(uri.Host + (uri.Port > 0 ? ":" + uri.Port : "")));
-            obj.Set(new JSString("hostname"), new JSString(uri.Host));
-            obj.Set(new JSString("port"), new JSString(uri.Port > 0 ? uri.Port.ToString() : ""));
-            obj.Set(new JSString("pathname"), new JSString(uri.AbsolutePath));
-            obj.Set(new JSString("search"), new JSString(uri.Query));
-            obj.Set(new JSString("hash"), new JSString(uri.Fragment));
-            obj.Set(new JSString("origin"), new JSString($"{uri.Scheme}://{uri.Host}{(uri.Port > 0 ? ":" + uri.Port : "")}"));
+            obj.Set("href", uri.ToString());
+            obj.Set("protocol", uri.Scheme + ":");
+            obj.Set("host", uri.Host + (uri.Port > 0 ? ":" + uri.Port : ""));
+            obj.Set("hostname", uri.Host);
+            obj.Set("port", uri.Port > 0 ? uri.Port.ToString() : "");
+            obj.Set("pathname", uri.AbsolutePath);
+            obj.Set("search", uri.Query);
+            obj.Set("hash", uri.Fragment);
+            obj.Set("origin", $"{uri.Scheme}://{uri.Host}{(uri.Port > 0 ? ":" + uri.Port : "")}");
             obj.DefineMethod("toString", (thisArg, __) => thisArg.Get(new JSString("href")));
         }
         else
         {
-            obj.Set(new JSString("href"), new JSString(urlStr));
+            obj.Set("href", urlStr);
         }
 
         return obj;

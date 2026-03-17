@@ -63,66 +63,41 @@ public class Realm
         GlobalObject = new JSObject();
         GlobalObject.Prototype = ObjectPrototype;
 
-        GlobalObject.Set(new JSString("undefined"), JSValue.Undefined);
-        GlobalObject.Set(new JSString("NaN"), JSNumber.NaN);
-        GlobalObject.Set(new JSString("Infinity"), JSNumber.PositiveInfinity);
-        GlobalObject.Set(new JSString("globalThis"), GlobalObject);
+        GlobalObject.Set("undefined", JSValue.Undefined);
+        GlobalObject.Set("NaN", JSNumber.NaN);
+        GlobalObject.Set("Infinity", JSNumber.PositiveInfinity);
+        GlobalObject.Set("globalThis", GlobalObject);
 
-        GlobalObject.Set(new JSString("console"), ConsoleObject.Create());
-        GlobalObject.Set(new JSString("Math"), MathObject.Create());
-        GlobalObject.Set(new JSString("JSON"), JSONObject.Create());
+        GlobalObject.Set("console", ConsoleObject.Create());
+        GlobalObject.Set("Math", MathObject.Create());
+        GlobalObject.Set("JSON", JSONObject.Create());
     }
 
     private void InstallBuiltinConstructors()
     {
-        // Object constructor
-        GlobalObject.Set(new JSString("Object"), ObjectStatics.Create());
+        GlobalObject.Set("Object", ObjectStatics.Create());
+        GlobalObject.Set("Array", Builtins.ArrayPrototype.CreateConstructor());
+        GlobalObject.Set("Number", Builtins.NumberPrototype.CreateConstructor(NumberPrototype));
 
-        // Array constructor
-        GlobalObject.Set(new JSString("Array"), Builtins.ArrayPrototype.CreateConstructor());
-
-        // Number constructor
-        GlobalObject.Set(new JSString("Number"), Builtins.NumberPrototype.CreateConstructor(NumberPrototype));
-
-        // String constructor
         InstallPrimitiveConstructors();
 
-        // Date (full implementation)
         DateConstructor.Install(this);
-
-        // Map, Set, Symbol, Promise
         MapConstructor.Install(this);
         SetConstructor.Install(this);
         SymbolConstructor.Install(this);
         PromiseConstructor.Install(this);
-
-        // Error constructors
         ErrorConstructor.Install(this);
-
-        // WeakRef, WeakMap, WeakSet
         WeakRefConstructor.Install(this);
         WeakMapConstructor.Install(this);
         WeakSetConstructor.Install(this);
-
-        // FinalizationRegistry
         FinalizationRegistryConstructor.Install(this);
-
-        // TypedArrays, ArrayBuffer, DataView
         ArrayBufferConstructor.Install(this);
         TypedArrayConstructor.Install(this);
-
-        // TextEncoder / TextDecoder
         TextEncodingConstructor.Install(this);
-
-        // Proxy & Reflect
         ProxyConstructor.Install(this);
         ReflectObject.Install(this);
-
-        // SharedArrayBuffer & Atomics
         SharedArrayBufferConstructor.Install(this);
         AtomicsObject.Install(this);
-
-        // Iterator helpers (ES2025)
         IteratorHelpers.Install(this);
 
         // RegExp constructor with escape
@@ -146,15 +121,14 @@ public class Realm
             var str = args.Length > 0 ? args[0].ToStringJS() : "";
             return new JSString(System.Text.RegularExpressions.Regex.Escape(str));
         }, 1);
-        GlobalObject.Set(new JSString("RegExp"), regExpCtor);
+        GlobalObject.Set("RegExp", regExpCtor);
     }
 
     private void InstallPrimitiveConstructors()
     {
-        // String constructor / function — String(value) converts to string
         var stringCtor = new JSFunction((_, args) =>
             new JSString(args.Length > 0 ? args[0].ToStringJS() : ""), "String", 1);
-        stringCtor.Set(new JSString("prototype"), StringPrototype);
+        stringCtor.Set("prototype", StringPrototype);
         stringCtor.DefineMethod("fromCharCode", (_, args) =>
         {
             var chars = new char[args.Length];
@@ -172,19 +146,15 @@ public class Realm
             }
             return new JSString(sb.ToString());
         }, 1);
-        GlobalObject.Set(new JSString("String"), stringCtor);
+        GlobalObject.Set("String", stringCtor);
 
-        // Boolean constructor / function — Boolean(value) converts to boolean
         var booleanCtor = new JSFunction((_, args) =>
             JSValue.FromBool(args.Length > 0 && args[0].ToBoolean()), "Boolean", 1);
-        GlobalObject.Set(new JSString("Boolean"), booleanCtor);
+        GlobalObject.Set("Boolean", booleanCtor);
     }
 
     private void InstallGlobalFunctions()
     {
-        // eval() — runtime code evaluation. We can't compile at runtime,
-        // so throw SyntaxError which is the spec-correct behavior for most
-        // invalid eval inputs and matches test262 negative test expectations.
         GlobalObject.DefineMethod("eval", (_, args) =>
         {
             if (args.Length > 0 && args[0].Type == JSType.String)
@@ -207,15 +177,8 @@ public class Realm
             var radix = args.Length > 1 ? (int)args[1].ToNumber() : 0;
             if (radix == 0) radix = 10;
             if (radix < 2 || radix > 36) return JSNumber.NaN;
-
-            try
-            {
-                return new JSNumber(Convert.ToInt64(str, radix));
-            }
-            catch
-            {
-                return JSNumber.NaN;
-            }
+            try { return new JSNumber(Convert.ToInt64(str, radix)); }
+            catch { return JSNumber.NaN; }
         }, 2);
 
         GlobalObject.DefineMethod("parseFloat", (_, args) =>
@@ -227,7 +190,6 @@ public class Realm
             return JSNumber.NaN;
         }, 1);
 
-        // URI encoding/decoding functions
         GlobalObject.DefineMethod("encodeURIComponent", (_, args) =>
         {
             var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
@@ -243,9 +205,7 @@ public class Realm
         GlobalObject.DefineMethod("encodeURI", (_, args) =>
         {
             var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-            // encodeURI does NOT encode: A-Z a-z 0-9 ; , / ? : @ & = + $ - _ . ! ~ * ' ( ) #
             var encoded = Uri.EscapeDataString(str);
-            // Un-escape characters that encodeURI preserves
             encoded = encoded
                 .Replace("%3B", ";").Replace("%2C", ",").Replace("%2F", "/")
                 .Replace("%3F", "?").Replace("%3A", ":").Replace("%40", "@")
@@ -269,9 +229,6 @@ public class Realm
         return realm;
     }
 
-    /// <summary>
-    /// Create a new JSObject with the standard Object.prototype.
-    /// </summary>
     public JSObject CreateObject()
     {
         var obj = new JSObject();
@@ -279,9 +236,6 @@ public class Realm
         return obj;
     }
 
-    /// <summary>
-    /// Create a new JSArray with the standard Array.prototype.
-    /// </summary>
     public JSArray CreateArray()
     {
         var arr = new JSArray();

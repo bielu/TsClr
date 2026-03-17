@@ -29,8 +29,8 @@ public static class ProxyConstructor
 
             var proxy = new JSProxy(target, handler);
             var result = realm.CreateObject();
-            result.Set(new JSString("proxy"), proxy);
-            result.Set(new JSString("revoke"), new JSNativeFunction((__, ___) =>
+            result.Set("proxy", proxy);
+            result.Set("revoke", new JSNativeFunction((__, ___) =>
             {
                 // Revoking is complex — for MVP, just return undefined
                 return JSValue.Undefined;
@@ -38,6 +38,6 @@ public static class ProxyConstructor
             return result;
         }, 2);
 
-        realm.GlobalObject.Set(new JSString("Proxy"), ctor);
+        realm.GlobalObject.Set("Proxy", ctor);
     }
 }

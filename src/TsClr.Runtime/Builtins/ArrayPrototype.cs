@@ -363,7 +363,7 @@ public static class ArrayPrototype
                 newElements.Add(arr.GetIndex(i));
 
             // Replace all elements in-place
-            arr.Set(new JSString("length"), new JSNumber(0));
+            arr.Set("length", 0);
             for (int i = 0; i < newElements.Count; i++)
                 arr.SetIndex(i, newElements[i]);
 

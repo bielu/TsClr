@@ -37,7 +37,7 @@ public static class OsModule
         os.DefineMethod("uptime", (_, __) => new JSNumber(System.Environment.TickCount64 / 1000.0));
         os.DefineMethod("release", (_, __) => new JSString(System.Environment.OSVersion.VersionString));
 
-        os.Set(new JSString("EOL"), new JSString(System.Environment.NewLine));
+        os.Set("EOL", System.Environment.NewLine);
 
         return os;
     }

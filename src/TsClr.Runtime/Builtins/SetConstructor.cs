@@ -86,7 +86,7 @@ public static class SetConstructor
             var resultSet = GetStorage(result);
             foreach (var v in set) resultSet.Add(v);
             foreach (var v in otherSet) resultSet.Add(v);
-            result.Set(new JSString("size"), new JSNumber(resultSet.Count));
+            result.Set("size", resultSet.Count);
             return result;
         }, 1);
 
@@ -98,7 +98,7 @@ public static class SetConstructor
             var resultSet = GetStorage(result);
             foreach (var v in set)
                 if (otherSet.Contains(v)) resultSet.Add(v);
-            result.Set(new JSString("size"), new JSNumber(resultSet.Count));
+            result.Set("size", resultSet.Count);
             return result;
         }, 1);
 
@@ -110,7 +110,7 @@ public static class SetConstructor
             var resultSet = GetStorage(result);
             foreach (var v in set)
                 if (!otherSet.Contains(v)) resultSet.Add(v);
-            result.Set(new JSString("size"), new JSNumber(resultSet.Count));
+            result.Set("size", resultSet.Count);
             return result;
         }, 1);
 
@@ -124,7 +124,7 @@ public static class SetConstructor
                 if (!otherSet.Contains(v)) resultSet.Add(v);
             foreach (var v in otherSet)
                 if (!set.Contains(v)) resultSet.Add(v);
-            result.Set(new JSString("size"), new JSNumber(resultSet.Count));
+            result.Set("size", resultSet.Count);
             return result;
         }, 1);
 
@@ -170,8 +170,8 @@ public static class SetConstructor
             (args, _) => CreateSet(realm, proto),
             "Set", 0
         );
-        ctor.Set(new JSString("prototype"), proto);
-        realm.GlobalObject.Set(new JSString("Set"), ctor);
+        ctor.Set("prototype", proto);
+        realm.GlobalObject.Set("Set", ctor);
     }
 
     private static JSObject CreateSet(Environment.Realm realm, JSObject proto)
@@ -179,7 +179,7 @@ public static class SetConstructor
         var obj = realm.CreateObject();
         obj.Prototype = proto;
         obj.SetInternalSlot(SlotName, new HashSet<string>());
-        obj.Set(new JSString("size"), new JSNumber(0));
+        obj.Set("size", 0);
         return obj;
     }
 

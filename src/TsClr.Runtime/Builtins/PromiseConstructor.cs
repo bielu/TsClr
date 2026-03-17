@@ -154,8 +154,8 @@ public static class PromiseConstructor
                             new JSNativeFunction((__, a) =>
                             {
                                 var obj = realm.CreateObject();
-                                obj.Set(new JSString("status"), new JSString("fulfilled"));
-                                obj.Set(new JSString("value"), a.Length > 0 ? a[0] : JSValue.Undefined);
+                                obj.Set("status", "fulfilled");
+                                obj.Set("value", a.Length > 0 ? a[0] : JSValue.Undefined);
                                 results[idx] = obj;
                                 if (Interlocked.Decrement(ref remaining) == 0)
                                     resultPromise.Resolve(realm.CreateArray(results));
@@ -164,8 +164,8 @@ public static class PromiseConstructor
                             new JSNativeFunction((__, a) =>
                             {
                                 var obj = realm.CreateObject();
-                                obj.Set(new JSString("status"), new JSString("rejected"));
-                                obj.Set(new JSString("reason"), a.Length > 0 ? a[0] : JSValue.Undefined);
+                                obj.Set("status", "rejected");
+                                obj.Set("reason", a.Length > 0 ? a[0] : JSValue.Undefined);
                                 results[idx] = obj;
                                 if (Interlocked.Decrement(ref remaining) == 0)
                                     resultPromise.Resolve(realm.CreateArray(results));
@@ -176,8 +176,8 @@ public static class PromiseConstructor
                     else
                     {
                         var obj = realm.CreateObject();
-                        obj.Set(new JSString("status"), new JSString("fulfilled"));
-                        obj.Set(new JSString("value"), item);
+                        obj.Set("status", "fulfilled");
+                        obj.Set("value", item);
                         results[idx] = obj;
                         if (Interlocked.Decrement(ref remaining) == 0)
                             resultPromise.Resolve(realm.CreateArray(results));
@@ -203,8 +203,8 @@ public static class PromiseConstructor
                 {
                     // Reject with AggregateError
                     var errObj = realm.CreateObject();
-                    errObj.Set(new JSString("message"), new JSString("All promises were rejected"));
-                    errObj.Set(new JSString("errors"), realm.CreateArray());
+                    errObj.Set("message", "All promises were rejected");
+                    errObj.Set("errors", realm.CreateArray());
                     resultPromise.Reject(errObj);
                     return resultPromise;
                 }
@@ -230,8 +230,8 @@ public static class PromiseConstructor
                                 if (Interlocked.Decrement(ref remaining) == 0)
                                 {
                                     var errObj = realm.CreateObject();
-                                    errObj.Set(new JSString("message"), new JSString("All promises were rejected"));
-                                    errObj.Set(new JSString("errors"), realm.CreateArray(errors));
+                                    errObj.Set("message", "All promises were rejected");
+                                    errObj.Set("errors", realm.CreateArray(errors));
                                     resultPromise.Reject(errObj);
                                 }
                                 return JSValue.Undefined;
@@ -248,8 +248,8 @@ public static class PromiseConstructor
             else
             {
                 var errObj = realm.CreateObject();
-                errObj.Set(new JSString("message"), new JSString("All promises were rejected"));
-                errObj.Set(new JSString("errors"), realm.CreateArray());
+                errObj.Set("message", "All promises were rejected");
+                errObj.Set("errors", realm.CreateArray());
                 resultPromise.Reject(errObj);
             }
             return resultPromise;
@@ -260,13 +260,13 @@ public static class PromiseConstructor
             var result = realm.CreateObject();
             var p = new JSPromise();
             p.Prototype = proto;
-            result.Set(new JSString("promise"), p);
-            result.Set(new JSString("resolve"), new JSNativeFunction((___, a) =>
+            result.Set("promise", p);
+            result.Set("resolve", new JSNativeFunction((___, a) =>
             {
                 p.Resolve(a.Length > 0 ? a[0] : JSValue.Undefined);
                 return JSValue.Undefined;
             }));
-            result.Set(new JSString("reject"), new JSNativeFunction((___, a) =>
+            result.Set("reject", new JSNativeFunction((___, a) =>
             {
                 p.Reject(a.Length > 0 ? a[0] : JSValue.Undefined);
                 return JSValue.Undefined;
@@ -274,8 +274,8 @@ public static class PromiseConstructor
             return result;
         }, 0);
 
-        ctor.Set(new JSString("prototype"), proto);
-        realm.GlobalObject.Set(new JSString("Promise"), ctor);
+        ctor.Set("prototype", proto);
+        realm.GlobalObject.Set("Promise", ctor);
     }
 
     /// <summary>

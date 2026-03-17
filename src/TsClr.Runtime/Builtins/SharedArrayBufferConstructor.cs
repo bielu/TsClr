@@ -32,8 +32,8 @@ public static class SharedArrayBufferConstructor
             "SharedArrayBuffer", 1
         );
 
-        ctor.Set(new JSString("prototype"), proto);
-        realm.GlobalObject.Set(new JSString("SharedArrayBuffer"), ctor);
+        ctor.Set("prototype", proto);
+        realm.GlobalObject.Set("SharedArrayBuffer", ctor);
     }
 
     private static JSObject CreateSAB(Environment.Realm realm, JSObject proto, JSValue[] args)

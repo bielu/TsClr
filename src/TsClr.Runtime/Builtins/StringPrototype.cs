@@ -202,11 +202,11 @@ public static class StringPrototype
             if (args.Length == 0) return JSValue.Null;
             if (args[0] is JSRegExp regex)
             {
-                return regex.Get(new JSString("exec")).Call(regex, [new JSString(s)]);
+                return regex.Get("exec").Call(regex, [new JSString(s)]);
             }
             var pattern = args[0].ToStringJS();
             var re = new JSRegExp(pattern);
-            return re.Get(new JSString("exec")).Call(re, [new JSString(s)]);
+            return re.Get("exec").Call(re, [new JSString(s)]);
         }, 1);
 
         proto.DefineMethod("search", (thisArg, args) =>
@@ -278,8 +278,8 @@ public static class StringPrototype
                 matchArr.Push(new JSString(m.Value));
                 for (int i = 1; i < m.Groups.Count; i++)
                     matchArr.Push(m.Groups[i].Success ? new JSString(m.Groups[i].Value) : JSValue.Undefined);
-                matchArr.Set(new JSString("index"), new JSNumber(m.Index));
-                matchArr.Set(new JSString("input"), new JSString(s));
+                matchArr.Set("index", m.Index);
+                matchArr.Set("input", s);
                 result.Push(matchArr);
             }
             return result;

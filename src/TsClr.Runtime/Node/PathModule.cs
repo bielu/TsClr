@@ -67,11 +67,11 @@ public static class PathModule
             var realm = Realm.Current;
             var p = args.Length > 0 ? args[0].ToStringJS() : "";
             var obj = realm.CreateObject();
-            obj.Set(new JSString("root"), new JSString(Path.GetPathRoot(p) ?? ""));
-            obj.Set(new JSString("dir"), new JSString(Path.GetDirectoryName(p) ?? ""));
-            obj.Set(new JSString("base"), new JSString(Path.GetFileName(p)));
-            obj.Set(new JSString("ext"), new JSString(Path.GetExtension(p)));
-            obj.Set(new JSString("name"), new JSString(Path.GetFileNameWithoutExtension(p)));
+            obj.Set("root", Path.GetPathRoot(p) ?? "");
+            obj.Set("dir", Path.GetDirectoryName(p) ?? "");
+            obj.Set("base", Path.GetFileName(p));
+            obj.Set("ext", Path.GetExtension(p));
+            obj.Set("name", Path.GetFileNameWithoutExtension(p));
             return obj;
         }, 1);
 
@@ -90,10 +90,10 @@ public static class PathModule
             return new JSString(Path.Combine(dir, baseName));
         }, 1);
 
-        path.Set(new JSString("sep"), new JSString(Path.DirectorySeparatorChar.ToString()));
-        path.Set(new JSString("delimiter"), new JSString(Path.PathSeparator.ToString()));
-        path.Set(new JSString("posix"), path); // posix is same object on Unix
-        path.Set(new JSString("win32"), path); // simplified
+        path.Set("sep", Path.DirectorySeparatorChar.ToString());
+        path.Set("delimiter", Path.PathSeparator.ToString());
+        path.Set("posix", path); // posix is same object on Unix
+        path.Set("win32", path); // simplified
 
         return path;
     }

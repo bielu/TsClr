@@ -19,8 +19,8 @@ public static class EventsModule
             "EventEmitter", 0
         );
 
-        events.Set(new JSString("EventEmitter"), ctor);
-        events.Set(new JSString("default"), ctor);
+        events.Set("EventEmitter", ctor);
+        events.Set("default", ctor);
 
         return events;
     }

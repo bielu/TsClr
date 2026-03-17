@@ -35,8 +35,8 @@ public static class WeakRefConstructor
             construct,
             "WeakRef", 1);
 
-        ctor.Set(new JSString("prototype"), proto);
-        realm.GlobalObject.Set(new JSString("WeakRef"), ctor);
+        ctor.Set("prototype", proto);
+        realm.GlobalObject.Set("WeakRef", ctor);
     }
 }
 

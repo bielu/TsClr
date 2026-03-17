@@ -12,7 +12,7 @@ public static class XhrApi
             (args, _) => CreateXhr(realm, httpClient),
             "XMLHttpRequest", 0
         );
-        realm.GlobalObject.Set(new JSString("XMLHttpRequest"), ctor);
+        realm.GlobalObject.Set("XMLHttpRequest", ctor);
     }
 
     private static JSObject CreateXhr(Realm realm, HttpClient httpClient)
@@ -23,11 +23,11 @@ public static class XhrApi
         var headers = new Dictionary<string, string>();
         int readyState = 0;
 
-        xhr.Set(new JSString("readyState"), new JSNumber(0));
-        xhr.Set(new JSString("status"), new JSNumber(0));
-        xhr.Set(new JSString("statusText"), new JSString(""));
-        xhr.Set(new JSString("responseText"), new JSString(""));
-        xhr.Set(new JSString("response"), new JSString(""));
+        xhr.Set("readyState", 0);
+        xhr.Set("status", 0);
+        xhr.Set("statusText", "");
+        xhr.Set("responseText", "");
+        xhr.Set("response", "");
 
         xhr.DefineMethod("open", (thisArg, args) =>
         {

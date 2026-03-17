@@ -60,7 +60,7 @@ public static class NumberPrototype
             length: 1
         );
 
-        numberCtor.Set(new JSString("prototype"), numberPrototype);
+        numberCtor.Set("prototype", numberPrototype);
 
         // Number.isInteger(value)
         numberCtor.DefineMethod("isInteger", (_, args) =>
@@ -118,14 +118,14 @@ public static class NumberPrototype
         }, 2);
 
         // Static constants
-        numberCtor.Set(new JSString("MAX_SAFE_INTEGER"), new JSNumber(9007199254740991.0)); // 2^53 - 1
-        numberCtor.Set(new JSString("MIN_SAFE_INTEGER"), new JSNumber(-9007199254740991.0));
-        numberCtor.Set(new JSString("EPSILON"), new JSNumber(2.2204460492503131e-16));
-        numberCtor.Set(new JSString("MAX_VALUE"), new JSNumber(double.MaxValue));
-        numberCtor.Set(new JSString("MIN_VALUE"), new JSNumber(double.Epsilon)); // smallest positive value
-        numberCtor.Set(new JSString("POSITIVE_INFINITY"), new JSNumber(double.PositiveInfinity));
-        numberCtor.Set(new JSString("NEGATIVE_INFINITY"), new JSNumber(double.NegativeInfinity));
-        numberCtor.Set(new JSString("NaN"), JSNumber.NaN);
+        numberCtor.Set("MAX_SAFE_INTEGER", 9007199254740991.0); // 2^53 - 1
+        numberCtor.Set("MIN_SAFE_INTEGER", -9007199254740991.0);
+        numberCtor.Set("EPSILON", 2.2204460492503131e-16);
+        numberCtor.Set("MAX_VALUE", double.MaxValue);
+        numberCtor.Set("MIN_VALUE", double.Epsilon); // smallest positive value
+        numberCtor.Set("POSITIVE_INFINITY", double.PositiveInfinity);
+        numberCtor.Set("NEGATIVE_INFINITY", double.NegativeInfinity);
+        numberCtor.Set("NaN", JSNumber.NaN);
 
         // Number.isSafeInteger(value)
         numberCtor.DefineMethod("isSafeInteger", (_, args) =>

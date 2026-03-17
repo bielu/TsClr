@@ -39,8 +39,8 @@ public static class ArrayBufferConstructor
             return JSValue.FromBool(TypedArrayConstructor.IsTypedArray(args[0]) || IsDataView(args[0]));
         }, 1);
 
-        abCtor.Set(new JSString("prototype"), abProto);
-        realm.GlobalObject.Set(new JSString("ArrayBuffer"), abCtor);
+        abCtor.Set("prototype", abProto);
+        realm.GlobalObject.Set("ArrayBuffer", abCtor);
 
         // DataView
         InstallDataView(realm);
@@ -139,8 +139,8 @@ public static class ArrayBufferConstructor
             (args, _) => CreateDataView(realm, dvProto, args),
             "DataView", 1
         );
-        dvCtor.Set(new JSString("prototype"), dvProto);
-        realm.GlobalObject.Set(new JSString("DataView"), dvCtor);
+        dvCtor.Set("prototype", dvProto);
+        realm.GlobalObject.Set("DataView", dvCtor);
     }
 
     private static JSObject CreateDataView(Environment.Realm realm, JSObject proto, JSValue[] args)

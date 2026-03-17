@@ -108,13 +108,13 @@ public static class ReflectObject
                 var desc = new PropertyDescriptor();
                 if (args[2] is JSObject descObj)
                 {
-                    var val = descObj.Get(new JSString("value"));
+                    var val = descObj.Get("value");
                     if (!val.IsNullOrUndefined) desc.Value = val;
-                    var writable = descObj.Get(new JSString("writable"));
+                    var writable = descObj.Get("writable");
                     if (!writable.IsNullOrUndefined) desc.Writable = writable.ToBoolean();
-                    var enumerable = descObj.Get(new JSString("enumerable"));
+                    var enumerable = descObj.Get("enumerable");
                     if (!enumerable.IsNullOrUndefined) desc.Enumerable = enumerable.ToBoolean();
-                    var configurable = descObj.Get(new JSString("configurable"));
+                    var configurable = descObj.Get("configurable");
                     if (!configurable.IsNullOrUndefined) desc.Configurable = configurable.ToBoolean();
                 }
                 return JSValue.FromBool(obj.DefineOwnProperty(key, desc));
@@ -130,15 +130,15 @@ public static class ReflectObject
                 var desc = obj.GetOwnPropertyDescriptor(key);
                 if (desc == null) return JSValue.Undefined;
                 var result = realm.CreateObject();
-                result.Set(new JSString("value"), desc.Value ?? JSValue.Undefined);
-                result.Set(new JSString("writable"), JSValue.FromBool(desc.Writable));
-                result.Set(new JSString("enumerable"), JSValue.FromBool(desc.Enumerable));
-                result.Set(new JSString("configurable"), JSValue.FromBool(desc.Configurable));
+                result.Set("value", desc.Value ?? JSValue.Undefined);
+                result.Set("writable", JSValue.FromBool(desc.Writable));
+                result.Set("enumerable", JSValue.FromBool(desc.Enumerable));
+                result.Set("configurable", JSValue.FromBool(desc.Configurable));
                 return result;
             }
             return JSValue.Undefined;
         }, 2);
 
-        realm.GlobalObject.Set(new JSString("Reflect"), reflect);
+        realm.GlobalObject.Set("Reflect", reflect);
     }
 }

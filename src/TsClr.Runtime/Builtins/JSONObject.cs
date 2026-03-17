@@ -156,7 +156,7 @@ public static class JSONObject
             case JsonValueKind.Object:
                 var obj = realm.CreateObject();
                 foreach (var prop in element.EnumerateObject())
-                    obj.Set(new JSString(prop.Name), ConvertJsonElement(prop.Value));
+                    obj.Set(prop.Name, ConvertJsonElement(prop.Value));
                 return obj;
             default:
                 return JSValue.Undefined;

@@ -14,7 +14,7 @@ public static class CompressionApi
             (args, _) => CreateCompressionStream(realm, args),
             "CompressionStream", 1
         );
-        realm.GlobalObject.Set(new JSString("CompressionStream"), compCtor);
+        realm.GlobalObject.Set("CompressionStream", compCtor);
 
         // DecompressionStream
         var decompCtor = new JSFunction(
@@ -22,7 +22,7 @@ public static class CompressionApi
             (args, _) => CreateDecompressionStream(realm, args),
             "DecompressionStream", 1
         );
-        realm.GlobalObject.Set(new JSString("DecompressionStream"), decompCtor);
+        realm.GlobalObject.Set("DecompressionStream", decompCtor);
     }
 
     private static JSObject CreateCompressionStream(Realm realm, JSValue[] args)
@@ -43,7 +43,7 @@ public static class CompressionApi
         });
         writer.DefineMethod("close", (_, __) => JSValue.Undefined);
         writable.DefineMethod("getWriter", (_, __) => writer);
-        obj.Set(new JSString("writable"), writable);
+        obj.Set("writable", writable);
 
         var readable = realm.CreateObject();
         var reader = realm.CreateObject();
@@ -56,19 +56,19 @@ public static class CompressionApi
                 var compressed = Compress(inputChunks.ToArray(), format);
                 var arr = realm.CreateArray();
                 foreach (var b in compressed) arr.Push(new JSNumber(b));
-                result.Set(new JSString("value"), arr);
-                result.Set(new JSString("done"), JSValue.False);
+                result.Set("value", arr);
+                result.Set("done", JSValue.False);
                 readDone = true;
             }
             else
             {
-                result.Set(new JSString("value"), JSValue.Undefined);
-                result.Set(new JSString("done"), JSValue.True);
+                result.Set("value", JSValue.Undefined);
+                result.Set("done", JSValue.True);
             }
             return result;
         });
         readable.DefineMethod("getReader", (_, __) => reader);
-        obj.Set(new JSString("readable"), readable);
+        obj.Set("readable", readable);
 
         return obj;
     }
@@ -90,7 +90,7 @@ public static class CompressionApi
         });
         writer.DefineMethod("close", (_, __) => JSValue.Undefined);
         writable.DefineMethod("getWriter", (_, __) => writer);
-        obj.Set(new JSString("writable"), writable);
+        obj.Set("writable", writable);
 
         var readable = realm.CreateObject();
         var reader = realm.CreateObject();
@@ -103,19 +103,19 @@ public static class CompressionApi
                 var decompressed = Decompress(inputChunks.ToArray(), format);
                 var arr = realm.CreateArray();
                 foreach (var b in decompressed) arr.Push(new JSNumber(b));
-                result.Set(new JSString("value"), arr);
-                result.Set(new JSString("done"), JSValue.False);
+                result.Set("value", arr);
+                result.Set("done", JSValue.False);
                 readDone = true;
             }
             else
             {
-                result.Set(new JSString("value"), JSValue.Undefined);
-                result.Set(new JSString("done"), JSValue.True);
+                result.Set("value", JSValue.Undefined);
+                result.Set("done", JSValue.True);
             }
             return result;
         });
         readable.DefineMethod("getReader", (_, __) => reader);
-        obj.Set(new JSString("readable"), readable);
+        obj.Set("readable", readable);
 
         return obj;
     }
