@@ -1,1 +1,3 @@
 node_modules
+runtime/bin
+runtime/obj

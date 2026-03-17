@@ -368,9 +368,10 @@ export class CILEmitter {
     for (let i = 0; i < fn.params.length; i++) {
       const p = fn.params[i];
       if (p.isRest) {
-        // Rest param: create array from remaining args
-        // TODO: proper rest param handling
-        this.w.emit(`ldarg.1`); // args array
+        // Rest param: collect remaining args into a JSArray
+        this.w.emit(`ldarg.1`); // args JSValue[]
+        this.w.emit(`ldc.i4 ${i}`); // start index
+        this.w.emit(`call ${JSV} ${JSRT}::CreateRestArray(${JSV}[], int32)`);
         this.emitStoreLocal(p.name);
       } else {
         // Load args[i] with bounds check
@@ -553,26 +554,51 @@ export class CILEmitter {
       }
     }
 
-    // Install methods on the object
+    // Install methods on the object — collect getter/setter pairs
+    const classAccessors = new Map<string, { getterLambda?: string; setterLambda?: string }>();
+    const normalMethods: typeof cls.methods = [];
+
     for (const method of cls.methods) {
+      if (method.name.startsWith("$getter$") || method.name.startsWith("$setter$")) {
+        const isGetter = method.name.startsWith("$getter$");
+        const realName = method.name.slice(8);
+        if (!classAccessors.has(realName)) classAccessors.set(realName, {});
+
+        const lambdaName = `$method_${cls.name}_${method.name}_${this.functionCounter++}`;
+        this.pendingFunctions.push({
+          name: lambdaName,
+          decl: {
+            kind: "FunctionDecl", name: lambdaName,
+            params: method.params,
+            body: method.body,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: [], strategy: DYNAMIC,
+          }
+        });
+
+        if (isGetter) classAccessors.get(realName)!.getterLambda = lambdaName;
+        else classAccessors.get(realName)!.setterLambda = lambdaName;
+      } else {
+        normalMethods.push(method);
+      }
+    }
+
+    for (const method of normalMethods) {
       const lambdaName = `$method_${cls.name}_${method.name}_${this.functionCounter++}`;
       this.pendingFunctions.push({
         name: lambdaName,
         decl: {
-          kind: "FunctionDecl",
-          name: lambdaName,
-          params: method.params,  // methods get 'this' via thisArg (ldarg.0), not via params
+          kind: "FunctionDecl", name: lambdaName,
+          params: method.params,
           body: method.body,
           isArrow: false, isGenerator: false, isAsync: false,
-          closureCaptures: [],
-          strategy: DYNAMIC,
+          closureCaptures: [], strategy: DYNAMIC,
         }
       });
 
       this.emitLoadLocal("$obj");
       this.w.emit(`ldstr "${escapeILString(method.name)}"`);
       this.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-      // Create JSFunction wrapping the method
       this.w.emit(`ldnull`);
       this.w.emit(`ldftn ${JSV} ${this.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
       this.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
@@ -581,6 +607,33 @@ export class CILEmitter {
       this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
       this.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
       this.w.emit(`pop`);
+    }
+
+    // Install accessor properties
+    for (const [name, acc] of classAccessors) {
+      this.emitLoadLocal("$obj");
+      this.w.emit(`ldstr "${escapeILString(name)}"`);
+      if (acc.getterLambda) {
+        this.w.emit(`ldnull`);
+        this.w.emit(`ldftn ${JSV} ${this.currentModuleClass}::${sanitizeName(acc.getterLambda)}(${JSV}, ${JSV}[])`);
+        this.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+        this.w.emit(`ldstr "get ${escapeILString(name)}"`);
+        this.w.emit(`ldc.i4.0`);
+        this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+      } else {
+        this.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      }
+      if (acc.setterLambda) {
+        this.w.emit(`ldnull`);
+        this.w.emit(`ldftn ${JSV} ${this.currentModuleClass}::${sanitizeName(acc.setterLambda)}(${JSV}, ${JSV}[])`);
+        this.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+        this.w.emit(`ldstr "set ${escapeILString(name)}"`);
+        this.w.emit(`ldc.i4.1`);
+        this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+      } else {
+        this.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      }
+      this.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
     }
 
     this.emitLoadLocal("$obj");
@@ -1394,10 +1447,42 @@ export class CILEmitter {
       this.w.emit(`ldc.i4.0`);
       this.w.emit(`ceq`);
       this.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+    } else if (expr.op === "in") {
+      // "key" in obj → obj.Has(key) — args are already on stack as [left=key, right=obj]
+      // Need to swap: obj.Has(key)
+      const tmpKey = "$in_key_" + this.w.newLabel("");
+      const tmpObj = "$in_obj_" + this.w.newLabel("");
+      if (!this.locals.has(tmpKey)) this.addLocal(tmpKey, JSV);
+      if (!this.locals.has(tmpObj)) this.addLocal(tmpObj, JSV);
+      this.emitStoreLocal(tmpObj);
+      this.emitStoreLocal(tmpKey);
+      this.emitLoadLocal(tmpObj);
+      this.emitLoadLocal(tmpKey);
+      this.w.emit(`callvirt instance bool ${JSV}::Has(${JSV})`);
+      this.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
     }
   }
 
   private emitUnaryOp(expr: { op: string; operand: IRExpression }): void {
+    if (expr.op === "delete") {
+      // delete obj.prop → obj.Delete(key)
+      if (expr.operand.kind === "PropertyAccess") {
+        this.emitExpression(expr.operand.object);
+        this.w.emit(`ldstr "${escapeILString(expr.operand.property)}"`);
+        this.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+        this.w.emit(`callvirt instance bool ${JSV}::Delete(${JSV})`);
+        this.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+      } else if (expr.operand.kind === "ElementAccess") {
+        this.emitExpression(expr.operand.object);
+        this.emitExpression(expr.operand.index);
+        this.w.emit(`callvirt instance bool ${JSV}::Delete(${JSV})`);
+        this.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+      } else {
+        this.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::True`);
+      }
+      return;
+    }
+
     this.emitExpression(expr.operand);
     switch (expr.op) {
       case "-": this.w.emit(`call ${JSV} ${JSRT}::UnaryMinus(${JSV})`); break;
@@ -1435,6 +1520,13 @@ export class CILEmitter {
   }
 
   private emitCall(call: { callee: IRExpression; thisArg: IRExpression | null; args: IRExpression[] }): void {
+    // Special: runtime helper functions
+    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_keys") {
+      this.emitExpression(call.args[0]);
+      this.w.emit(`call ${JSV} ${JSRT}::GetOwnKeys(${JSV})`);
+      return;
+    }
+
     // Special: super(args) in a class constructor
     if (call.callee.kind === "Identifier" && call.callee.name === "super" && this.currentSuperClassName) {
       // Call parent $new_ to create an initialized object, then copy props to $obj
@@ -1476,14 +1568,35 @@ export class CILEmitter {
       this.emitExpression(call.callee);
     }
 
-    // Build args array
-    this.w.emit(`ldc.i4 ${call.args.length}`);
-    this.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
-    for (let i = 0; i < call.args.length; i++) {
-      this.w.emit(`dup`);
-      this.w.emit(`ldc.i4 ${i}`);
-      this.emitExpression(call.args[i]);
-      this.w.emit(`stelem.ref`);
+    // Build args array (handle spread)
+    const hasSpread = call.args.some(a => a.kind === "Spread");
+    if (hasSpread) {
+      // Use runtime helper: SpreadArgs builds a flat JSValue[] from mixed args/spreads
+      // First create a temp array of "arg descriptors", then call SpreadArgs
+      // Simpler approach: create JSArray, push or concat each arg
+      this.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
+      this.w.emit(`callvirt instance ${JSARR} ${REALM}::CreateArray()`);
+      for (const arg of call.args) {
+        this.w.emit(`dup`);
+        if (arg.kind === "Spread") {
+          this.emitExpression(arg.argument);
+          this.w.emit(`call void ${JSRT}::SpreadIntoArray(${JSARR}, ${JSV})`);
+        } else {
+          this.emitExpression(arg);
+          this.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSArray::Push(${JSV})`);
+        }
+      }
+      // Convert JSArray to JSValue[]
+      this.w.emit(`call ${JSV}[] ${JSRT}::ArrayToArgs(${JSARR})`);
+    } else {
+      this.w.emit(`ldc.i4 ${call.args.length}`);
+      this.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
+      for (let i = 0; i < call.args.length; i++) {
+        this.w.emit(`dup`);
+        this.w.emit(`ldc.i4 ${i}`);
+        this.emitExpression(call.args[i]);
+        this.w.emit(`stelem.ref`);
+      }
     }
 
     // Stack: [thisArg, func, argsArray]
@@ -1634,11 +1747,26 @@ export class CILEmitter {
     this.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
     this.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
 
+    // Collect getters/setters by property name so we can pair them
+    const accessors = new Map<string, { getter?: any; setter?: any }>();
+    const normalProps: typeof expr.properties = [];
+
     for (const prop of expr.properties) {
-      if (prop.isSpread) {
-        // TODO: spread
-        continue;
+      if (typeof prop.key === "string" && prop.key.startsWith("$getter$")) {
+        const name = prop.key.slice(8);
+        if (!accessors.has(name)) accessors.set(name, {});
+        accessors.get(name)!.getter = prop.value;
+      } else if (typeof prop.key === "string" && prop.key.startsWith("$setter$")) {
+        const name = prop.key.slice(8);
+        if (!accessors.has(name)) accessors.set(name, {});
+        accessors.get(name)!.setter = prop.value;
+      } else {
+        normalProps.push(prop);
       }
+    }
+
+    for (const prop of normalProps) {
+      if (prop.isSpread) continue;
       this.w.emit(`dup`);
       if (typeof prop.key === "string") {
         this.w.emit(`ldstr "${escapeILString(prop.key)}"`);
@@ -1649,6 +1777,23 @@ export class CILEmitter {
       this.emitExpression(prop.value);
       this.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
       this.w.emit(`pop`);
+    }
+
+    // Emit accessor properties via DefineAccessor runtime call
+    for (const [name, acc] of accessors) {
+      this.w.emit(`dup`); // dup object
+      this.w.emit(`ldstr "${escapeILString(name)}"`);
+      if (acc.getter) {
+        this.emitExpression(acc.getter);
+      } else {
+        this.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      }
+      if (acc.setter) {
+        this.emitExpression(acc.setter);
+      } else {
+        this.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      }
+      this.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
     }
   }
 

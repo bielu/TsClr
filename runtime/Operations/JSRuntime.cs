@@ -184,6 +184,67 @@ public static class JSRuntime
     public static string ToString(JSValue value)
         => value.ToStringJS();
 
+    // === Spread helpers ===
+    public static void SpreadIntoArray(JSArray target, JSValue source)
+    {
+        if (source is JSArray srcArr)
+        {
+            for (int i = 0; i < srcArr.ArrayLength; i++)
+                target.Push(srcArr.GetIndex(i));
+        }
+    }
+
+    public static JSValue[] ArrayToArgs(JSArray arr)
+    {
+        var result = new JSValue[arr.ArrayLength];
+        for (int i = 0; i < arr.ArrayLength; i++)
+            result[i] = arr.GetIndex(i);
+        return result;
+    }
+
+    // === Accessor properties (getters/setters) ===
+    public static void DefineAccessor(JSValue obj, string name, JSValue getter, JSValue setter)
+    {
+        if (obj is JSObject jsObj)
+        {
+            var desc = new PropertyDescriptor
+            {
+                Enumerable = true,
+                Configurable = true,
+            };
+            if (getter is JSFunction getterFn) desc.Getter = getterFn;
+            if (setter is JSFunction setterFn) desc.Setter = setterFn;
+            jsObj.DefineOwnProperty(name, desc);
+        }
+    }
+
+    // === Rest parameters ===
+    public static JSValue CreateRestArray(JSValue[] args, int startIndex)
+    {
+        var realm = Environment.Realm.Current;
+        var arr = realm.CreateArray();
+        for (int i = startIndex; i < args.Length; i++)
+            arr.Push(args[i]);
+        return arr;
+    }
+
+    // === For-in: get enumerable own keys ===
+    public static JSValue GetOwnKeys(JSValue obj)
+    {
+        var realm = Environment.Realm.Current;
+        var arr = realm.CreateArray();
+        if (obj is JSObject jsObj)
+        {
+            foreach (var key in jsObj.OwnPropertyKeys())
+            {
+                var desc = jsObj.GetOwnPropertyDescriptor(key);
+                if (desc != null && desc.Enumerable)
+                    arr.Push(new JSString(key));
+            }
+        }
+        return arr;
+    }
+
     // === Object property copying (for class inheritance super() calls) ===
     public static void CopyProperties(JSObject target, JSValue source)
     {

@@ -1,0 +1,88 @@
+import * as ts from "typescript";
+import type { IRExpression, IRObjectProperty, IRParam, IRStatement } from "../../ir/nodes";
+import type { ExpressionLowerer, LoweringContext } from "../lowerer";
+import { DYNAMIC } from "../lowerer";
+
+export const objectLiteralLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isObjectLiteralExpression(node),
+  lower: (node, ctx) => {
+    const n = node as ts.ObjectLiteralExpression;
+    const properties: IRObjectProperty[] = [];
+
+    for (const prop of n.properties) {
+      if (ts.isPropertyAssignment(prop)) {
+        const key = ts.isComputedPropertyName(prop.name)
+          ? ctx.lowerExpression(prop.name.expression) : prop.name.getText();
+        properties.push({ key, value: ctx.lowerExpression(prop.initializer), isComputed: ts.isComputedPropertyName(prop.name), isSpread: false });
+      } else if (ts.isShorthandPropertyAssignment(prop)) {
+        properties.push({ key: prop.name.text, value: { kind: "Identifier", name: prop.name.text, binding: "local", strategy: DYNAMIC }, isComputed: false, isSpread: false });
+      } else if (ts.isMethodDeclaration(prop)) {
+        const name = prop.name.getText();
+        let body = prop.body ? ctx.lowerStatements(prop.body.statements) : [];
+        body = ctx.injectParamDestructuring(prop.parameters, body);
+        properties.push({
+          key: name,
+          value: {
+            kind: "Function", name,
+            params: ctx.lowerParams(prop.parameters), body,
+            isArrow: false, isGenerator: !!prop.asteriskToken,
+            isAsync: !!prop.modifiers?.some((m: ts.ModifierLike) => m.kind === ts.SyntaxKind.AsyncKeyword),
+            closureCaptures: [], strategy: DYNAMIC,
+          },
+          isComputed: ts.isComputedPropertyName(prop.name), isSpread: false,
+        });
+      } else if (ts.isGetAccessorDeclaration(prop) || ts.isSetAccessorDeclaration(prop)) {
+        const isGetter = ts.isGetAccessorDeclaration(prop);
+        const name = prop.name.getText();
+        const prefix = isGetter ? "$getter$" : "$setter$";
+        const body = prop.body ? ctx.lowerStatements(prop.body.statements) : [];
+        properties.push({
+          key: prefix + name,
+          value: {
+            kind: "Function", name: (isGetter ? "get " : "set ") + name,
+            params: isGetter ? [] : ctx.lowerParams(prop.parameters), body,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: [], strategy: DYNAMIC,
+          },
+          isComputed: false, isSpread: false,
+        });
+      } else if (ts.isSpreadAssignment(prop)) {
+        properties.push({ key: "", value: ctx.lowerExpression(prop.expression), isComputed: false, isSpread: true });
+      }
+    }
+    return { kind: "ObjectLiteral", properties, strategy: DYNAMIC };
+  },
+};
+
+export const arrayLiteralLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isArrayLiteralExpression(node),
+  lower: (node, ctx) => {
+    const n = node as ts.ArrayLiteralExpression;
+    const elements = n.elements.map(el => ts.isOmittedExpression(el) ? null : ctx.lowerExpression(el));
+    return { kind: "ArrayLiteral", elements, strategy: DYNAMIC };
+  },
+};
+
+export const functionExpressionLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isFunctionExpression(node) || ts.isArrowFunction(node),
+  lower: (node, ctx) => {
+    const n = node as ts.FunctionExpression | ts.ArrowFunction;
+    let body: IRStatement[] = [];
+    if (ts.isBlock(n.body)) {
+      body.push(...ctx.lowerStatements(n.body.statements));
+    } else {
+      body.push({ kind: "Return", value: ctx.lowerExpression(n.body) });
+    }
+    body = ctx.injectParamDestructuring(n.parameters, body);
+    return {
+      kind: "Function",
+      name: ts.isFunctionExpression(n) ? (n.name?.text ?? null) : null,
+      params: ctx.lowerParams(n.parameters),
+      body,
+      isArrow: ts.isArrowFunction(n),
+      isGenerator: !!n.asteriskToken,
+      isAsync: !!n.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword),
+      closureCaptures: [], strategy: DYNAMIC,
+    };
+  },
+};

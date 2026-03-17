@@ -1,0 +1,113 @@
+import * as ts from "typescript";
+import type { IRStatement, IRExpression } from "../../ir/nodes";
+import type { LoweringContext } from "../lowerer";
+import { DYNAMIC } from "../lowerer";
+
+/** Lower object destructuring pattern to a series of property accesses */
+export function lowerObjectDestructuring(
+  pattern: ts.ObjectBindingPattern,
+  init: ts.Expression | undefined,
+  declKind: "let" | "const" | "var",
+  stmts: IRStatement[],
+  ctx: LoweringContext,
+): void {
+  const tmp = ctx.tmpName("dest");
+  stmts.push({
+    kind: "VarDecl", name: tmp, declKind, strategy: DYNAMIC,
+    init: init ? ctx.lowerExpression(init) : null,
+  });
+  lowerObjectDestructuringFromIdent(pattern, tmp, declKind, stmts, ctx);
+}
+
+/** Lower object destructuring when the source is already in a named variable */
+export function lowerObjectDestructuringFromIdent(
+  pattern: ts.ObjectBindingPattern,
+  sourceName: string,
+  declKind: "let" | "const" | "var",
+  stmts: IRStatement[],
+  ctx: LoweringContext,
+): void {
+  for (const el of pattern.elements) {
+    if (ts.isOmittedExpression(el)) continue;
+    const propName = el.propertyName
+      ? (ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.propertyName.getText())
+      : (ts.isIdentifier(el.name) ? el.name.text : el.name.getText());
+
+    const access: IRExpression = {
+      kind: "PropertyAccess", property: propName, strategy: DYNAMIC,
+      object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
+    };
+
+    let value = access;
+    if (el.initializer) {
+      value = {
+        kind: "Conditional", strategy: DYNAMIC,
+        condition: {
+          kind: "BinaryOp", op: "===", strategy: DYNAMIC,
+          left: access,
+          right: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+        },
+        consequent: ctx.lowerExpression(el.initializer),
+        alternate: {
+          kind: "PropertyAccess", property: propName, strategy: DYNAMIC,
+          object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
+        },
+      };
+    }
+
+    if (ts.isIdentifier(el.name)) {
+      stmts.push({ kind: "VarDecl", name: el.name.text, declKind, init: value, strategy: DYNAMIC });
+    } else if (ts.isObjectBindingPattern(el.name)) {
+      const nestedTmp = ctx.tmpName("nest");
+      stmts.push({ kind: "VarDecl", name: nestedTmp, declKind, init: value, strategy: DYNAMIC });
+      lowerObjectDestructuringFromIdent(el.name, nestedTmp, declKind, stmts, ctx);
+    }
+  }
+}
+
+/** Lower array destructuring pattern to a series of element accesses */
+export function lowerArrayDestructuring(
+  pattern: ts.ArrayBindingPattern,
+  init: ts.Expression | undefined,
+  declKind: "let" | "const" | "var",
+  stmts: IRStatement[],
+  ctx: LoweringContext,
+): void {
+  const tmp = ctx.tmpName("arr");
+  stmts.push({
+    kind: "VarDecl", name: tmp, declKind, strategy: DYNAMIC,
+    init: init ? ctx.lowerExpression(init) : null,
+  });
+
+  for (let i = 0; i < pattern.elements.length; i++) {
+    const el = pattern.elements[i];
+    if (ts.isOmittedExpression(el)) continue;
+    const bindEl = el as ts.BindingElement;
+
+    if (bindEl.dotDotDotToken) {
+      if (ts.isIdentifier(bindEl.name)) {
+        stmts.push({
+          kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC,
+          init: {
+            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            callee: {
+              kind: "PropertyAccess", strategy: DYNAMIC,
+              object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
+              property: "slice",
+            },
+            args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
+          },
+        });
+      }
+    } else {
+      const elemAccess: IRExpression = {
+        kind: "ElementAccess", strategy: DYNAMIC,
+        object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
+        index: { kind: "Literal", value: i, strategy: DYNAMIC },
+      };
+      if (ts.isIdentifier(bindEl.name)) {
+        stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: elemAccess, strategy: DYNAMIC });
+      }
+    }
+  }
+}

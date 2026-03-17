@@ -1,0 +1,53 @@
+import * as ts from "typescript";
+import type { IRExpression } from "../../ir/nodes";
+import type { ExpressionLowerer, LoweringContext } from "../lowerer";
+import { DYNAMIC } from "../lowerer";
+
+export const propertyAccessLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isPropertyAccessExpression(node),
+  lower: (node, ctx) => {
+    const n = node as ts.PropertyAccessExpression;
+    const obj = ctx.lowerExpression(n.expression);
+    if (n.questionDotToken) {
+      // a?.b → a == null ? undefined : a.b
+      return {
+        kind: "Conditional", strategy: DYNAMIC,
+        condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: obj, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
+        consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+        alternate: { kind: "PropertyAccess", object: obj, property: n.name.text, strategy: DYNAMIC },
+      };
+    }
+    return { kind: "PropertyAccess", object: obj, property: n.name.text, strategy: DYNAMIC };
+  },
+};
+
+export const elementAccessLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isElementAccessExpression(node),
+  lower: (node, ctx) => {
+    const n = node as ts.ElementAccessExpression;
+    return {
+      kind: "ElementAccess", strategy: DYNAMIC,
+      object: ctx.lowerExpression(n.expression),
+      index: ctx.lowerExpression(n.argumentExpression),
+    };
+  },
+};
+
+export const callExpressionLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isCallExpression(node),
+  lower: (node, ctx) => {
+    const n = node as ts.CallExpression;
+    let callee = ctx.lowerExpression(n.expression);
+    let thisArg: IRExpression | null = null;
+    if (callee.kind === "PropertyAccess") thisArg = callee.object;
+    return { kind: "Call", callee, thisArg, args: n.arguments.map(a => ctx.lowerExpression(a)), strategy: DYNAMIC };
+  },
+};
+
+export const newExpressionLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isNewExpression(node),
+  lower: (node, ctx) => {
+    const n = node as ts.NewExpression;
+    return { kind: "New", callee: ctx.lowerExpression(n.expression), args: n.arguments?.map(a => ctx.lowerExpression(a)) ?? [], strategy: DYNAMIC };
+  },
+};
