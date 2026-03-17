@@ -10,6 +10,18 @@ import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV } from "./constants"
 import { EmitState } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
 
+const NODE_BUILTINS = new Set([
+  "fs", "path", "os", "http", "https", "net", "url", "crypto",
+  "stream", "buffer", "events", "child_process", "worker_threads",
+  "util", "assert", "querystring", "zlib", "timers", "tty",
+  "readline", "dns", "cluster", "dgram", "v8", "vm", "perf_hooks",
+  "fs/promises",
+]);
+
+function isNodeBuiltin(specifier: string): boolean {
+  return NODE_BUILTINS.has(specifier);
+}
+
 export class AssemblyWriter {
   constructor(private s: EmitState, private functionWriter: FunctionWriter) {}
 
@@ -77,6 +89,7 @@ export class AssemblyWriter {
     // Build import bindings for this module
     this.s.importBindings = new Map();
     for (const imp of mod.imports) {
+      const isNative = imp.source.startsWith("node:") || isNodeBuiltin(imp.source);
       const sourceModName = imp.source.replace(/^\.\//, "").replace(/\.(ts|js|tsx|jsx)$/, "");
       const sourceModClass = sanitizeName(this.moduleClassName(sourceModName));
 
@@ -84,6 +97,8 @@ export class AssemblyWriter {
         this.s.importBindings.set(binding.local, {
           moduleClass: sourceModClass,
           exportName: binding.imported === "default" ? "default" : binding.imported,
+          isNative,
+          source: imp.source,
         });
       }
     }

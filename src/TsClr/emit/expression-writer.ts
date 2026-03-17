@@ -184,6 +184,25 @@ export class ExpressionWriter implements ExpressionHandler {
     // Check for imported binding (cross-module)
     if (this.s.importBindings.has(id.name)) {
       const binding = this.s.importBindings.get(id.name)!;
+      if (binding.isNative) {
+        // Native module — resolve at runtime via ModuleResolver
+        const MODRESOLVER = "[TsClr.Runtime]TsClr.Runtime.Modules.ModuleResolver";
+        if (binding.exportName === "*") {
+          // import * as fs from 'fs' — resolve entire module namespace
+          this.s.w.emit(`call class ${MODRESOLVER} ${MODRESOLVER}::get_Current()`);
+          this.s.w.emit(`ldstr "${escapeILString(binding.source ?? id.name)}"`);
+          this.s.w.emit(`ldstr ""`);
+          this.s.w.emit(`callvirt instance ${JSV} ${MODRESOLVER}::Resolve(string, string)`);
+        } else {
+          // import { readFileSync } from 'fs' — resolve specific export
+          this.s.w.emit(`call class ${MODRESOLVER} ${MODRESOLVER}::get_Current()`);
+          this.s.w.emit(`ldstr "${escapeILString(binding.source ?? id.name)}"`);
+          this.s.w.emit(`ldstr "${escapeILString(binding.exportName)}"`);
+          this.s.w.emit(`ldstr ""`);
+          this.s.w.emit(`callvirt instance ${JSV} ${MODRESOLVER}::ResolveExport(string, string, string)`);
+        }
+        return;
+      }
       this.s.w.emit(`call ${JSV} ${binding.moduleClass}::${sanitizeName("$GetExport$" + binding.exportName)}()`);
       return;
     }

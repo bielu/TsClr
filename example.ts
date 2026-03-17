@@ -1,4 +1,5 @@
 // TsClr Example — edit this file and run: npm run example
+import * as fs from 'fs';
 
 const greet = "Hello from TypeScript on .NET!";
 console.log(greet);
@@ -27,3 +28,8 @@ console.log("People 30+: " + names.join(", "));
 const response = await fetch("https://jsonplaceholder.typicode.com/todos/1");
 const data = await response.text();
 console.log("Fetched data:", data);
+
+const fileContents = fs.readFileSync("example.ts", "utf-8");
+console.log("File contents of example.ts:\n" + fileContents);
+
+export {};

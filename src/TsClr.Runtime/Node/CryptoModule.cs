@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using TsClr.Runtime;
 using TsClr.Runtime.Environment;
 
-namespace TsClr.Node.Modules;
+namespace TsClr.Runtime.Node;
 
 public static class CryptoModule
 {

@@ -1,7 +1,7 @@
 using TsClr.Runtime;
 using TsClr.Runtime.Environment;
 
-namespace TsClr.Node.Globals;
+namespace TsClr.Runtime.Node;
 
 /// <summary>
 /// Node.js global `Buffer` class.

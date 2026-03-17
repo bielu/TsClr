@@ -1,7 +1,7 @@
 using TsClr.Runtime;
 using TsClr.Runtime.Environment;
 
-namespace TsClr.Node.Globals;
+namespace TsClr.Runtime.Node;
 
 /// <summary>
 /// Node.js global `process` object.
@@ -14,7 +14,7 @@ public static class ProcessGlobal
 
         // process.env
         var env = realm.CreateObject();
-        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
             env.Set(new JSString(entry.Key?.ToString() ?? ""), new JSString(entry.Value?.ToString() ?? ""));
         process.Set(new JSString("env"), env);
 
@@ -22,7 +22,7 @@ public static class ProcessGlobal
         var argv = realm.CreateArray();
         argv.Push(new JSString("dotnet")); // argv[0] = executable
         argv.Push(new JSString("script.ts")); // argv[1] = script
-        foreach (var arg in Environment.GetCommandLineArgs().Skip(1))
+        foreach (var arg in System.Environment.GetCommandLineArgs().Skip(1))
             argv.Push(new JSString(arg));
         process.Set(new JSString("argv"), argv);
 
@@ -41,12 +41,12 @@ public static class ProcessGlobal
         process.DefineMethod("exit", (_, args) =>
         {
             var code = args.Length > 0 ? (int)args[0].ToNumber() : 0;
-            Environment.Exit(code);
+            System.Environment.Exit(code);
             return JSValue.Undefined;
         }, 0);
 
         // process.pid
-        process.Set(new JSString("pid"), new JSNumber(Environment.ProcessId));
+        process.Set(new JSString("pid"), new JSNumber(System.Environment.ProcessId));
 
         // process.platform
         process.Set(new JSString("platform"), new JSString(
@@ -63,7 +63,7 @@ public static class ProcessGlobal
         // process.versions
         var versions = realm.CreateObject();
         versions.Set(new JSString("node"), new JSString("20.0.0"));
-        versions.Set(new JSString("clr"), new JSString(Environment.Version.ToString()));
+        versions.Set(new JSString("clr"), new JSString(System.Environment.Version.ToString()));
         versions.Set(new JSString("tsclr"), new JSString("1.0.0"));
         process.Set(new JSString("versions"), versions);
 
@@ -125,7 +125,7 @@ public static class ProcessGlobal
             var mem = realm.CreateObject();
             mem.Set(new JSString("heapUsed"), new JSNumber(GC.GetTotalMemory(false)));
             mem.Set(new JSString("heapTotal"), new JSNumber(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes));
-            mem.Set(new JSString("rss"), new JSNumber(Environment.WorkingSet));
+            mem.Set(new JSString("rss"), new JSNumber(System.Environment.WorkingSet));
             return mem;
         });
 

@@ -15,7 +15,7 @@ export class EmitState {
   // Current module context
   currentModuleClass = "";
   moduleVarNames = new Set<string>();
-  importBindings = new Map<string, { moduleClass: string; exportName: string }>();
+  importBindings = new Map<string, { moduleClass: string; exportName: string; isNative?: boolean; source?: string }>();
   isInModuleInit = false;
 
   // Local variable tracking

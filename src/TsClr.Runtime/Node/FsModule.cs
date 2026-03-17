@@ -2,7 +2,7 @@ using TsClr.Runtime;
 using TsClr.Runtime.Async;
 using TsClr.Runtime.Environment;
 
-namespace TsClr.Node.Modules;
+namespace TsClr.Runtime.Node;
 
 /// <summary>
 /// Node.js 'fs' module — file system operations.

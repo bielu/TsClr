@@ -1,27 +1,16 @@
-using TsClr.Runtime;
 using TsClr.Runtime.Environment;
 using TsClr.Runtime.Modules;
-using TsClr.Node.Modules;
-using TsClr.Node.Globals;
 
-namespace TsClr.Node;
+namespace TsClr.Runtime.Node;
 
 /// <summary>
-/// Node.js compatibility binding provider.
-/// Registers all Node.js built-in modules and globals.
-///
-/// Usage:
-///   bootstrapper.Use(new NodeBindingProvider());
-///
-/// Or in tsclr.config.json:
-///   { "bindingProviders": ["TsClr.Node"] }
+/// Installs Node.js built-in modules and globals into the runtime.
+/// Called automatically by the Bootstrapper so Node APIs are always available.
 /// </summary>
-public class NodeBindingProvider : IBootstrapPlugin
+public static class NodeInstaller
 {
-    public void OnRealmCreated(Realm realm, Bootstrapper bootstrapper)
+    public static void Install(Realm realm, ModuleResolver resolver)
     {
-        var resolver = bootstrapper.ModuleResolver!;
-
         // Register Node.js built-in modules
         resolver.RegisterNativeModule("fs", FsModule.Create(realm));
         resolver.RegisterNativeModule("node:fs", FsModule.Create(realm));

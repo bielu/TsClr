@@ -40,7 +40,10 @@ public class Bootstrapper
         config ??= TsClrConfig.Load();
         ModuleResolver.LoadImportMap(config);
 
-        // 5. Notify plugins: Realm created
+        // 5. Install Node.js built-in modules and globals
+        Node.NodeInstaller.Install(Realm, ModuleResolver);
+
+        // 6. Notify plugins: Realm created
         foreach (var plugin in Plugins)
             plugin.OnRealmCreated(Realm, this);
 
