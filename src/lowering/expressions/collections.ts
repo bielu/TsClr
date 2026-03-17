@@ -18,19 +18,22 @@ export const objectLiteralLowerer: ExpressionLowerer = {
       } else if (ts.isShorthandPropertyAssignment(prop)) {
         properties.push({ key: prop.name.text, value: { kind: "Identifier", name: prop.name.text, binding: "local", strategy: DYNAMIC }, isComputed: false, isSpread: false });
       } else if (ts.isMethodDeclaration(prop)) {
+        const isComputed = ts.isComputedPropertyName(prop.name);
         const name = prop.name.getText();
+        const key: string | IRExpression = isComputed
+          ? ctx.lowerExpression((prop.name as ts.ComputedPropertyName).expression) : name;
         let body = prop.body ? ctx.lowerStatements(prop.body.statements) : [];
         body = ctx.injectParamDestructuring(prop.parameters, body);
         properties.push({
-          key: name,
+          key,
           value: {
-            kind: "Function", name,
+            kind: "Function", name: isComputed ? "<computed>" : name,
             params: ctx.lowerParams(prop.parameters), body,
             isArrow: false, isGenerator: !!prop.asteriskToken,
             isAsync: !!prop.modifiers?.some((m: ts.ModifierLike) => m.kind === ts.SyntaxKind.AsyncKeyword),
             closureCaptures: [], strategy: DYNAMIC,
           },
-          isComputed: ts.isComputedPropertyName(prop.name), isSpread: false,
+          isComputed, isSpread: false,
         });
       } else if (ts.isGetAccessorDeclaration(prop) || ts.isSetAccessorDeclaration(prop)) {
         const isGetter = ts.isGetAccessorDeclaration(prop);

@@ -277,6 +277,13 @@ public static class JSRuntime
     // === Iterator protocol for for-of ===
     public static JSValue GetIterator(JSValue iterable)
     {
+        // Check for Symbol.iterator method first
+        var symbolIteratorMethod = iterable.Get(JSSymbol.Iterator);
+        if (symbolIteratorMethod.IsCallable)
+        {
+            return symbolIteratorMethod.Call(iterable, []);
+        }
+
         var nextMethod = iterable.Get(new JSString("next"));
         if (nextMethod.IsCallable) return iterable;
 

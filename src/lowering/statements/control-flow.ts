@@ -210,9 +210,92 @@ export const forInStatementLowerer: StatementLowerer = {
 export const blockStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isBlock(node),
   lower: (node, ctx) => {
-    return { kind: "Block", body: ctx.lowerStatements((node as ts.Block).statements) };
+    const block = node as ts.Block;
+    return lowerBlockWithUsing(block.statements, ctx);
   },
 };
+
+/** Lower a block of statements, handling `using` declarations by wrapping in try/finally */
+function lowerBlockWithUsing(statements: ts.NodeArray<ts.Statement> | readonly ts.Statement[], ctx: LoweringContext): IRStatement {
+  // Find the first `using` declaration
+  let usingIndex = -1;
+  for (let i = 0; i < statements.length; i++) {
+    const stmt = statements[i];
+    if (ts.isVariableStatement(stmt) && (stmt.declarationList.flags & ts.NodeFlags.Using)) {
+      usingIndex = i;
+      break;
+    }
+  }
+
+  if (usingIndex === -1) {
+    // No using declarations - lower normally
+    const body: IRStatement[] = [];
+    for (const s of statements) {
+      const ir = ctx.lowerStatement(s);
+      if (ir) body.push(ir);
+    }
+    return { kind: "Block", body };
+  }
+
+  // Found a using declaration at usingIndex
+  const stmts: IRStatement[] = [];
+
+  // Lower statements before the using decl
+  for (let i = 0; i < usingIndex; i++) {
+    const ir = ctx.lowerStatement(statements[i]);
+    if (ir) stmts.push(ir);
+  }
+
+  // Lower the using declaration as a const
+  const usingStmt = statements[usingIndex] as ts.VariableStatement;
+  const usingNames: string[] = [];
+  for (const decl of usingStmt.declarationList.declarations) {
+    if (ts.isIdentifier(decl.name)) {
+      const name = decl.name.text;
+      usingNames.push(name);
+      stmts.push({
+        kind: "VarDecl", name, declKind: "const", strategy: DYNAMIC,
+        init: decl.initializer ? ctx.lowerExpression(decl.initializer) : null,
+      });
+    }
+  }
+
+  // Remaining statements go into try block, recursively handling more using decls
+  const remaining = statements.slice(usingIndex + 1);
+  const tryBody = lowerBlockWithUsing(remaining as unknown as ts.NodeArray<ts.Statement>, ctx);
+
+  // Build finally block: call [Symbol.dispose]() on each using variable (in reverse order)
+  const finallyStmts: IRStatement[] = [];
+  for (let i = usingNames.length - 1; i >= 0; i--) {
+    finallyStmts.push({
+      kind: "ExpressionStmt",
+      expression: {
+        kind: "Call", strategy: DYNAMIC,
+        thisArg: { kind: "Identifier", name: usingNames[i], binding: "local", strategy: DYNAMIC },
+        callee: {
+          kind: "ElementAccess", strategy: DYNAMIC,
+          object: { kind: "Identifier", name: usingNames[i], binding: "local", strategy: DYNAMIC },
+          index: {
+            kind: "PropertyAccess", strategy: DYNAMIC,
+            object: { kind: "Identifier", name: "Symbol", binding: "global", strategy: DYNAMIC },
+            property: "dispose",
+          },
+        },
+        args: [],
+      },
+    });
+  }
+
+  stmts.push({
+    kind: "TryCatchFinally",
+    tryBlock: tryBody.kind === "Block" ? (tryBody as any).body : [tryBody],
+    catchParam: null,
+    catchBlock: null,
+    finallyBlock: finallyStmts,
+  });
+
+  return { kind: "Block", body: stmts };
+}
 
 export const returnStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isReturnStatement(node),
@@ -247,7 +330,39 @@ export const tryStatementLowerer: StatementLowerer = {
 export const expressionStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isExpressionStatement(node),
   lower: (node, ctx) => {
-    return { kind: "ExpressionStmt", expression: ctx.lowerExpression((node as ts.ExpressionStatement).expression) };
+    const expr = (node as ts.ExpressionStatement).expression;
+
+    // Destructuring assignment: [a, b] = [b, a]
+    if (ts.isBinaryExpression(expr)
+        && expr.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        && ts.isArrayLiteralExpression(expr.left)) {
+      const stmts: IRStatement[] = [];
+      const tmp = ctx.tmpName("da");
+      stmts.push({
+        kind: "VarDecl", name: tmp, declKind: "const", strategy: DYNAMIC,
+        init: ctx.lowerExpression(expr.right),
+      });
+      const elements = expr.left.elements;
+      for (let i = 0; i < elements.length; i++) {
+        const el = elements[i];
+        if (ts.isOmittedExpression(el)) continue;
+        stmts.push({
+          kind: "ExpressionStmt",
+          expression: {
+            kind: "Assignment", op: "=", strategy: DYNAMIC,
+            target: ctx.lowerExpression(el),
+            value: {
+              kind: "ElementAccess", strategy: DYNAMIC,
+              object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
+              index: { kind: "Literal", value: i, strategy: DYNAMIC },
+            },
+          },
+        });
+      }
+      return { kind: "Block", body: stmts };
+    }
+
+    return { kind: "ExpressionStmt", expression: ctx.lowerExpression(expr) };
   },
 };
 

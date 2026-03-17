@@ -163,6 +163,19 @@ export class AssemblyWriter {
     this.s.w.emit(`stsfld bool ${sanitizeName(className)}::'$initialized'`);
     this.s.w.emitBlank();
 
+    // Register function declarations as module-level variables (before classes, for decorators)
+    for (const stmt of mod.body) {
+      if (stmt.kind === "FunctionDecl") {
+        this.s.w.emit(`ldnull`);
+        this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}(${JSV}, ${JSV}[])`);
+        this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+        this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
+        this.s.w.emit(`ldc.i4 ${stmt.params.length}`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+      }
+    }
+
     // Register class constructors as module-level variables
     for (const stmt of mod.body) {
       if (stmt.kind === "ClassDecl") {
@@ -223,19 +236,72 @@ export class AssemblyWriter {
         this.s.w.emit(`pop`);
 
         this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
-      }
-    }
 
-    // Register function declarations as module-level variables
-    for (const stmt of mod.body) {
-      if (stmt.kind === "FunctionDecl") {
-        this.s.w.emit(`ldnull`);
-        this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}(${JSV}, ${JSV}[])`);
-        this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
-        this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
-        this.s.w.emit(`ldc.i4 ${stmt.params.length}`);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
-        this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+        // Apply decorators (TC39 stage 3)
+        if (stmt.decorators && stmt.decorators.length > 0) {
+          for (const dec of stmt.decorators) {
+            // Call decorator(classValue, { kind: "class", name: "ClassName" })
+            // If it returns non-undefined, replace the class
+            this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`); // thisArg
+            this.s.expressions.emit(dec); // decorator function
+
+            // Build args: [classValue, context]
+            this.s.w.emit(`ldc.i4.2`);
+            this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
+            this.s.w.emit(`dup`);
+            this.s.w.emit(`ldc.i4.0`);
+            this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+            this.s.w.emit(`stelem.ref`);
+            this.s.w.emit(`dup`);
+            this.s.w.emit(`ldc.i4.1`);
+            // Create context object: { kind: "class", name: "Foo" }
+            this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
+            this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
+            this.s.w.emit(`dup`);
+            this.s.w.emit(`ldstr "kind"`);
+            this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+            this.s.w.emit(`ldstr "class"`);
+            this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+            this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+            this.s.w.emit(`pop`);
+            this.s.w.emit(`dup`);
+            this.s.w.emit(`ldstr "name"`);
+            this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+            this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
+            this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+            this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+            this.s.w.emit(`pop`);
+            this.s.w.emit(`stelem.ref`);
+
+            // Stack: [thisArg, func, args]
+            const tmpArgs = "$dec_args_" + this.s.w.newLabel("");
+            const tmpFunc = "$dec_func_" + this.s.w.newLabel("");
+            const tmpThis = "$dec_this_" + this.s.w.newLabel("");
+            if (!this.s.locals.has(tmpArgs)) this.s.addLocal(tmpArgs, `${JSV}[]`);
+            if (!this.s.locals.has(tmpFunc)) this.s.addLocal(tmpFunc, JSV);
+            if (!this.s.locals.has(tmpThis)) this.s.addLocal(tmpThis, JSV);
+            this.s.storeLocal(tmpArgs);
+            this.s.storeLocal(tmpFunc);
+            this.s.storeLocal(tmpThis);
+            this.s.loadLocal(tmpFunc);
+            this.s.loadLocal(tmpThis);
+            this.s.loadLocal(tmpArgs);
+            this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Call(${JSV}, ${JSV}[])`);
+
+            // If the result is not undefined, replace the class
+            const skipReplace = this.s.w.newLabel("SKIP_DEC");
+            this.s.w.emit(`dup`);
+            this.s.w.emit(`callvirt instance valuetype [TsClr.Runtime]TsClr.Runtime.JSType ${JSV}::get_Type()`);
+            this.s.w.emit(`ldc.i4.0`); // JSType.Undefined = 0
+            this.s.w.emit(`beq ${skipReplace}`);
+            this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+            const endDec = this.s.w.newLabel("END_DEC");
+            this.s.w.emit(`br ${endDec}`);
+            this.s.w.emit(`${skipReplace}:`);
+            this.s.w.emit(`pop`);
+            this.s.w.emit(`${endDec}:`);
+          }
+        }
       }
     }
 

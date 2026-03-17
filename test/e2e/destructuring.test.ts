@@ -85,7 +85,7 @@ describe("Array destructuring", () => {
     expect(output.trim()).toBe("1\n4\n2");
   });
 
-  it.skip("swap via destructuring (needs destructuring assignment)", async () => {
+  it("swap via destructuring (needs destructuring assignment)", async () => {
     const output = await compileAndRun(`
       let a = 1;
       let b = 2;

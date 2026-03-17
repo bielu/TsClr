@@ -16,7 +16,7 @@ const GLOBAL_NAMES = new Set([
   "Object", "Array", "Function", "String", "Number", "Boolean",
   "Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError",
   "JSON", "Date", "RegExp", "Map", "Set", "WeakMap", "WeakSet",
-  "Promise", "Symbol", "Proxy", "Reflect",
+  "Promise", "Symbol", "Proxy", "Reflect", "WeakRef",
 ]);
 
 export class ExpressionWriter implements ExpressionHandler {

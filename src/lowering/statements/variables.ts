@@ -9,8 +9,10 @@ export const variableStatementLowerer: StatementLowerer = {
   lower: (node, ctx) => {
     const stmt = node as ts.VariableStatement;
     const stmts: IRStatement[] = [];
-    const declKind = stmt.declarationList.flags & ts.NodeFlags.Let ? "let"
-      : stmt.declarationList.flags & ts.NodeFlags.Const ? "const" : "var";
+    const flags = stmt.declarationList.flags;
+    const declKind = flags & ts.NodeFlags.Using ? "const" as const
+      : flags & ts.NodeFlags.Let ? "let" as const
+      : flags & ts.NodeFlags.Const ? "const" as const : "var" as const;
 
     for (const decl of stmt.declarationList.declarations) {
       if (ts.isObjectBindingPattern(decl.name)) {

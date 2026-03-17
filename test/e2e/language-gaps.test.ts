@@ -154,7 +154,7 @@ describe("Symbol", () => {
     expect(output.trim()).toBe("symbol");
   });
 
-  it.skip("Symbol.iterator protocol (needs computed property with Symbol)", async () => {
+  it("Symbol.iterator protocol (needs computed property with Symbol)", async () => {
     const output = await compileAndRun(`
       const iterable = {
         [Symbol.iterator]() {
@@ -453,7 +453,7 @@ describe("JSON", () => {
 // ═══════════════════════════════════════════════════════
 
 describe("Explicit Resource Management", () => {
-  it.skip("using declaration", async () => {
+  it("using declaration", async () => {
     const output = await compileAndRun(`
       class Resource {
         constructor(public name: string) { console.log("open " + name); }

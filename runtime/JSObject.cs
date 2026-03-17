@@ -59,10 +59,20 @@ public class JSObject : JSValue
         throw new JSTypeError("Cannot convert object to primitive value");
     }
 
+    /// <summary>
+    /// Convert a property key to a string, using a unique internal key for symbols.
+    /// </summary>
+    internal static string ToPropertyKey(JSValue propertyKey)
+    {
+        if (propertyKey is JSSymbol sym)
+            return "@@sym:" + sym.SymbolId;
+        return propertyKey.ToStringJS();
+    }
+
     // === Property access with prototype chain ===
     public override JSValue Get(JSValue propertyKey)
     {
-        var key = propertyKey.ToStringJS();
+        var key = ToPropertyKey(propertyKey);
         var desc = GetOwnPropertyDescriptor(key);
         if (desc != null)
         {
@@ -80,7 +90,7 @@ public class JSObject : JSValue
 
     public override bool Set(JSValue propertyKey, JSValue value)
     {
-        var key = propertyKey.ToStringJS();
+        var key = ToPropertyKey(propertyKey);
         var ownDesc = GetOwnPropertyDescriptor(key);
 
         if (ownDesc != null)
@@ -102,7 +112,7 @@ public class JSObject : JSValue
 
     public override bool Delete(JSValue propertyKey)
     {
-        var key = propertyKey.ToStringJS();
+        var key = ToPropertyKey(propertyKey);
         if (!Properties.TryGetValue(key, out var desc)) return true;
         if (!desc.Configurable) return false;
         Properties.Remove(key);
@@ -111,7 +121,7 @@ public class JSObject : JSValue
 
     public override bool Has(JSValue propertyKey)
     {
-        var key = propertyKey.ToStringJS();
+        var key = ToPropertyKey(propertyKey);
         if (Properties.ContainsKey(key)) return true;
         if (Prototype != null && !Prototype.IsNullOrUndefined)
             return Prototype.Has(propertyKey);

@@ -58,11 +58,13 @@ export const classDeclarationLowerer: StatementLowerer = {
           closureCaptures: [], strategy: DYNAMIC,
         };
       } else if (ts.isMethodDeclaration(member)) {
+        const isComp = ts.isComputedPropertyName(member.name);
         const method: IRClassMethod = {
           name: member.name.getText(),
           params: ctx.lowerParams(member.parameters),
           body: member.body ? ctx.lowerStatements(member.body.statements) : [],
-          isComputed: ts.isComputedPropertyName(member.name),
+          isComputed: isComp,
+          computedKey: isComp ? ctx.lowerExpression((member.name as ts.ComputedPropertyName).expression) : null,
         };
         if (isStatic) staticMethods.push(method); else methods.push(method);
       } else if (ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)) {
@@ -84,9 +86,19 @@ export const classDeclarationLowerer: StatementLowerer = {
       }
     }
 
+    // Collect decorators
+    const decorators: IRExpression[] = [];
+    const decs = ts.canHaveDecorators(cls) ? ts.getDecorators(cls) : undefined;
+    if (decs) {
+      for (const d of decs) {
+        decorators.push(ctx.lowerExpression(d.expression));
+      }
+    }
+
     return {
       kind: "ClassDecl", name, superClass, constructor: ctor,
       methods, properties, staticMethods, staticProperties,
+      decorators: decorators.length > 0 ? decorators : undefined,
     };
   },
 };

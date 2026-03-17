@@ -9,6 +9,7 @@ public class JSSymbol : JSValue
     private static long _nextId;
     private readonly long _id;
     public string? Description { get; }
+    public long SymbolId => _id;
 
     public JSSymbol(string? description = null)
     {

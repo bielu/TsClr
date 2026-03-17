@@ -28,7 +28,7 @@ describe("SKIP: Generators (needs state machine)", () => {
 });
 
 describe("SKIP: Symbol.iterator (needs computed property with Symbol)", () => {
-  it.skip("custom iterator", async () => {
+  it("custom iterator", async () => {
     const o = await compileAndRun(`const obj = { [Symbol.iterator]() { let i=0; return { next() { return i<3?{value:i++,done:false}:{value:undefined,done:true}; } }; } }; for(const v of obj) console.log(v);`);
     expect(o.trim()).toBe("0\n1\n2");
   });
@@ -173,7 +173,7 @@ describe("ES: for-in with prototype chain", () => {
 });
 
 describe("ES: typeof on undeclared", () => {
-  it.skip("typeof on undefined variable (needs safe global lookup)", async () => {
+  it("typeof on undefined variable (needs safe global lookup)", async () => {
     const o = await compileAndRun(`console.log(typeof undeclaredVar);`);
     expect(o.trim()).toBe("undefined");
   });
@@ -249,7 +249,7 @@ describe("ES: Spread in more contexts", () => {
 });
 
 describe("ES: WeakRef", () => {
-  it.skip("WeakRef basic (needs WeakRef built-in)", async () => {
+  it("WeakRef basic (needs WeakRef built-in)", async () => {
     const o = await compileAndRun(`const obj = {}; const ref = new WeakRef(obj); console.log(ref.deref() !== undefined);`);
     expect(o.trim()).toBe("true");
   });
@@ -263,7 +263,7 @@ describe("ES: Logical assignment", () => {
 });
 
 describe("TS: Decorators", () => {
-  it.skip("class decorator (needs TC39 decorator lowering)", async () => {
+  it("class decorator (needs TC39 decorator lowering)", async () => {
     const o = await compileAndRun(`
       function log(target: any, ctx: any) { console.log("decorated " + ctx.name); }
       @log class Foo {}
@@ -274,7 +274,7 @@ describe("TS: Decorators", () => {
 });
 
 describe("TS: using declaration", () => {
-  it.skip("using with Symbol.dispose (needs computed property Symbol + using keyword)", async () => {
+  it("using with Symbol.dispose (needs computed property Symbol + using keyword)", async () => {
     const o = await compileAndRun(`
       class R { constructor() { console.log("open"); } [Symbol.dispose]() { console.log("close"); } }
       { using r = new R(); console.log("use"); }

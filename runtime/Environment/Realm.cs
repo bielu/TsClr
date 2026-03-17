@@ -85,6 +85,9 @@ public class Realm
         // Error constructors
         ErrorConstructor.Install(this);
 
+        // WeakRef
+        WeakRefConstructor.Install(this);
+
         // Global functions
         GlobalObject.DefineMethod("isNaN", (_, args) =>
             JSValue.FromBool(double.IsNaN(args.Length > 0 ? args[0].ToNumber() : double.NaN)), 1);

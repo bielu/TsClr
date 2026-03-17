@@ -107,6 +107,7 @@ export interface IRClassDecl {
   properties: IRClassProperty[];
   staticMethods: IRClassMethod[];
   staticProperties: IRClassProperty[];
+  decorators?: IRExpression[];
 }
 
 export interface IRClassMethod {
@@ -114,12 +115,14 @@ export interface IRClassMethod {
   params: IRParam[];
   body: IRStatement[];
   isComputed: boolean;
+  computedKey?: IRExpression | null;
 }
 
 export interface IRClassProperty {
   name: string;
   init: IRExpression | null;
   isComputed: boolean;
+  computedKey?: IRExpression | null;
 }
 
 export interface IRExpressionStmt {

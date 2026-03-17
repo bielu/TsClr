@@ -382,7 +382,8 @@ export class FunctionWriter implements FunctionHandler {
     }
 
     for (const method of normalMethods) {
-      const lambdaName = `$method_${cls.name}_${method.name}_${this.s.functionCounter++}`;
+      const safeName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
+      const lambdaName = `$method_${cls.name}_${safeName}_${this.s.functionCounter++}`;
       this.s.pendingFunctions.push({
         name: lambdaName,
         decl: {
@@ -395,8 +396,12 @@ export class FunctionWriter implements FunctionHandler {
       });
 
       this.s.loadLocal("$obj");
-      this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
-      this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+      if (method.isComputed && method.computedKey) {
+        this.s.expressions.emit(method.computedKey);
+      } else {
+        this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+        this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+      }
       this.s.w.emit(`ldnull`);
       this.s.w.emit(`ldftn ${JSV} ${this.s.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
       this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
