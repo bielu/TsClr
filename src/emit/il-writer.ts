@@ -1,0 +1,64 @@
+/**
+ * Low-level .il text builder.
+ * Produces valid CIL assembly text for ilasm.
+ * Spec reference: 05-code-generation.md
+ */
+
+export class ILWriter {
+  private lines: string[] = [];
+  private indentLevel = 0;
+  private labelCounter = 0;
+
+  emit(line: string): void {
+    const indent = "  ".repeat(this.indentLevel);
+    this.lines.push(indent + line);
+  }
+
+  emitBlank(): void {
+    this.lines.push("");
+  }
+
+  indent(): void { this.indentLevel++; }
+  dedent(): void { this.indentLevel = Math.max(0, this.indentLevel - 1); }
+
+  newLabel(prefix: string): string {
+    return `${prefix}_${this.labelCounter++}`;
+  }
+
+  toString(): string {
+    return this.lines.join("\n") + "\n";
+  }
+}
+
+/** Escape a string for CIL string literals */
+export function escapeILString(s: string): string {
+  return s
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\t/g, "\\t")
+    .replace(/\0/g, "\\0");
+}
+
+// CIL keywords/opcodes that need quoting when used as identifiers
+const CIL_RESERVED = new Set([
+  "add", "sub", "mul", "div", "rem", "and", "or", "xor", "not",
+  "neg", "shl", "shr", "ret", "call", "pop", "dup", "nop",
+  "throw", "catch", "finally", "try", "filter", "fault",
+  "leave", "br", "switch", "break", "continue",
+  "abstract", "class", "extends", "implements", "interface",
+  "void", "bool", "int", "float", "string", "object", "value",
+  "field", "method", "property", "event", "module", "assembly",
+  "public", "private", "static", "instance", "virtual", "final",
+  "new", "init", "default", "null", "true", "false",
+]);
+
+/** Sanitize a name for use as a CIL identifier */
+export function sanitizeName(name: string): string {
+  // Always quote names that are CIL keywords
+  if (CIL_RESERVED.has(name)) return `'${name}'`;
+  // If name contains special chars, quote it
+  if (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(name)) return name;
+  return `'${name.replace(/'/g, "\\'")}'`;
+}

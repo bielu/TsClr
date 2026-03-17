@@ -1,0 +1,131 @@
+namespace TsClr.Runtime.Environment;
+
+using TsClr.Runtime.Builtins;
+
+/// <summary>
+/// ES Realm (isolated global environment).
+/// Spec reference: 03-runtime-library.md §3
+/// </summary>
+public class Realm
+{
+    public JSObject GlobalObject { get; }
+    public JSObject ArrayPrototype { get; }
+    public JSObject ObjectPrototype { get; }
+    public JSObject StringPrototype { get; }
+
+    private static Realm? _current;
+    public static Realm Current => _current ?? throw new InvalidOperationException("No realm initialized");
+
+    private Realm()
+    {
+        // 1. Create prototypes
+        ObjectPrototype = new JSObject();
+        ObjectPrototype.DefineMethod("toString", (thisArg, _) =>
+            new JSString("[object Object]"));
+        ObjectPrototype.DefineMethod("valueOf", (thisArg, _) => thisArg);
+        ObjectPrototype.DefineMethod("hasOwnProperty", (thisArg, args) =>
+        {
+            if (thisArg is JSObject obj)
+            {
+                var key = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+                return JSValue.FromBool(obj.GetOwnPropertyDescriptor(key) != null);
+            }
+            return JSValue.False;
+        }, 1);
+
+        ArrayPrototype = Builtins.ArrayPrototype.Create();
+        ArrayPrototype.Prototype = ObjectPrototype;
+
+        StringPrototype = Builtins.StringPrototype.Create();
+        StringPrototype.Prototype = ObjectPrototype;
+
+        // 2. Create global object
+        GlobalObject = new JSObject();
+        GlobalObject.Prototype = ObjectPrototype;
+
+        // 3. Install globals
+        GlobalObject.Set(new JSString("undefined"), JSValue.Undefined);
+        GlobalObject.Set(new JSString("NaN"), JSNumber.NaN);
+        GlobalObject.Set(new JSString("Infinity"), JSNumber.PositiveInfinity);
+        GlobalObject.Set(new JSString("globalThis"), GlobalObject);
+
+        // console
+        GlobalObject.Set(new JSString("console"), ConsoleObject.Create());
+
+        // Math
+        GlobalObject.Set(new JSString("Math"), MathObject.Create());
+
+        // Error constructors
+        ErrorConstructor.Install(this);
+
+        // Global functions
+        GlobalObject.DefineMethod("isNaN", (_, args) =>
+            JSValue.FromBool(double.IsNaN(args.Length > 0 ? args[0].ToNumber() : double.NaN)), 1);
+
+        GlobalObject.DefineMethod("isFinite", (_, args) =>
+        {
+            var n = args.Length > 0 ? args[0].ToNumber() : double.NaN;
+            return JSValue.FromBool(!double.IsNaN(n) && !double.IsInfinity(n));
+        }, 1);
+
+        GlobalObject.DefineMethod("parseInt", (_, args) =>
+        {
+            var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
+            var radix = args.Length > 1 ? (int)args[1].ToNumber() : 0;
+            if (radix == 0) radix = 10;
+            if (radix < 2 || radix > 36) return JSNumber.NaN;
+
+            try
+            {
+                return new JSNumber(Convert.ToInt64(str, radix));
+            }
+            catch
+            {
+                return JSNumber.NaN;
+            }
+        }, 2);
+
+        GlobalObject.DefineMethod("parseFloat", (_, args) =>
+        {
+            var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
+            if (double.TryParse(str, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var result))
+                return new JSNumber(result);
+            return JSNumber.NaN;
+        }, 1);
+    }
+
+    public static Realm CreateDefault()
+    {
+        var realm = new Realm();
+        _current = realm;
+        return realm;
+    }
+
+    /// <summary>
+    /// Create a new JSObject with the standard Object.prototype.
+    /// </summary>
+    public JSObject CreateObject()
+    {
+        var obj = new JSObject();
+        obj.Prototype = ObjectPrototype;
+        return obj;
+    }
+
+    /// <summary>
+    /// Create a new JSArray with the standard Array.prototype.
+    /// </summary>
+    public JSArray CreateArray()
+    {
+        var arr = new JSArray();
+        arr.Prototype = ArrayPrototype;
+        return arr;
+    }
+
+    public JSArray CreateArray(IEnumerable<JSValue> elements)
+    {
+        var arr = new JSArray(elements);
+        arr.Prototype = ArrayPrototype;
+        return arr;
+    }
+}
