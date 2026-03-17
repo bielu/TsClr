@@ -57,6 +57,11 @@ export class CILEmitter {
 
   /** Map from local import name → { moduleClass, exportName } for cross-module resolution */
   private importBindings: Map<string, { moduleClass: string; exportName: string }> = new Map();
+  /** Stack of labeled loop targets: label name → { breakLabel, continueLabel } */
+  private labeledLoops: Map<string, { breakLabel: string; continueLabel: string }> = new Map();
+  /** Stack of anonymous (unlabeled) loop break/continue targets */
+  private loopBreakStack: string[] = [];
+  private loopContinueStack: string[] = [];
 
   constructor(assemblyName: string, modules: IRModule[]) {
     this.assemblyName = assemblyName;
@@ -930,11 +935,22 @@ export class CILEmitter {
         this.emitLocalFunctionDecl(stmt);
         break;
       case "Break":
-        // TODO: labeled break
-        this.w.emit(`br BREAK_TARGET`);
+        if (stmt.label && this.labeledLoops.has(stmt.label)) {
+          this.w.emit(`br ${this.labeledLoops.get(stmt.label)!.breakLabel}`);
+        } else if (this.loopBreakStack.length > 0) {
+          this.w.emit(`br ${this.loopBreakStack[this.loopBreakStack.length - 1]}`);
+        } else {
+          this.w.emit(`br BREAK_TARGET`);
+        }
         break;
       case "Continue":
-        this.w.emit(`br CONTINUE_TARGET`);
+        if (stmt.label && this.labeledLoops.has(stmt.label)) {
+          this.w.emit(`br ${this.labeledLoops.get(stmt.label)!.continueLabel}`);
+        } else if (this.loopContinueStack.length > 0) {
+          this.w.emit(`br ${this.loopContinueStack[this.loopContinueStack.length - 1]}`);
+        } else {
+          this.w.emit(`br CONTINUE_TARGET`);
+        }
         break;
       default:
         this.w.emit(`// TODO: ${(stmt as any).kind}`);
@@ -993,9 +1009,16 @@ export class CILEmitter {
     }
   }
 
-  private emitWhile(stmt: { condition: IRExpression; body: IRStatement }): void {
+  private emitWhile(stmt: { condition: IRExpression; body: IRStatement; label?: string }): void {
     const condLabel = this.w.newLabel("WHILE_COND");
     const bodyLabel = this.w.newLabel("WHILE_BODY");
+    const endLabel = this.w.newLabel("WHILE_END");
+
+    this.loopBreakStack.push(endLabel);
+    this.loopContinueStack.push(condLabel);
+    if (stmt.label) {
+      this.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
+    }
 
     this.w.emit(`br ${condLabel}`);
     this.w.emit(`${bodyLabel}:`);
@@ -1004,20 +1027,52 @@ export class CILEmitter {
     this.emitExpression(stmt.condition);
     this.emitToBoolean();
     this.w.emit(`brtrue ${bodyLabel}`);
+    this.w.emit(`${endLabel}:`);
+
+    this.loopBreakStack.pop();
+    this.loopContinueStack.pop();
+    if (stmt.label) {
+      this.labeledLoops.delete(stmt.label);
+    }
   }
 
-  private emitDoWhile(stmt: { condition: IRExpression; body: IRStatement }): void {
+  private emitDoWhile(stmt: { condition: IRExpression; body: IRStatement; label?: string }): void {
     const bodyLabel = this.w.newLabel("DO_BODY");
+    const condLabel = this.w.newLabel("DO_COND");
+    const endLabel = this.w.newLabel("DO_END");
+
+    this.loopBreakStack.push(endLabel);
+    this.loopContinueStack.push(condLabel);
+    if (stmt.label) {
+      this.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
+    }
+
     this.w.emit(`${bodyLabel}:`);
     this.emitStatement(stmt.body);
+    this.w.emit(`${condLabel}:`);
     this.emitExpression(stmt.condition);
     this.emitToBoolean();
     this.w.emit(`brtrue ${bodyLabel}`);
+    this.w.emit(`${endLabel}:`);
+
+    this.loopBreakStack.pop();
+    this.loopContinueStack.pop();
+    if (stmt.label) {
+      this.labeledLoops.delete(stmt.label);
+    }
   }
 
-  private emitFor(stmt: { init: IRStatement | null; condition: IRExpression | null; update: IRExpression | null; body: IRStatement }): void {
+  private emitFor(stmt: { init: IRStatement | null; condition: IRExpression | null; update: IRExpression | null; body: IRStatement; label?: string }): void {
     const condLabel = this.w.newLabel("FOR_COND");
     const bodyLabel = this.w.newLabel("FOR_BODY");
+    const endLabel = this.w.newLabel("FOR_END");
+
+    // Register break/continue targets
+    this.loopBreakStack.push(endLabel);
+    this.loopContinueStack.push(condLabel);
+    if (stmt.label) {
+      this.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
+    }
 
     // Detect per-iteration let scoping: is the init a let/const VarDecl that's captured?
     const perIterationVars = this.getPerIterationVars(stmt.init);
@@ -1072,6 +1127,14 @@ export class CILEmitter {
     } else {
       this.w.emit(`br ${bodyLabel}`); // infinite loop
     }
+    this.w.emit(`${endLabel}:`);
+
+    // Unregister break/continue targets
+    this.loopBreakStack.pop();
+    this.loopContinueStack.pop();
+    if (stmt.label) {
+      this.labeledLoops.delete(stmt.label);
+    }
   }
 
   /** Find variables declared in a for-init that are captured by closures in the body */
@@ -1090,7 +1153,7 @@ export class CILEmitter {
     return vars;
   }
 
-  private emitForOf(stmt: { variable: string; iterable: IRExpression; body: IRStatement }): void {
+  private emitForOf(stmt: { variable: string; iterable: IRExpression; body: IRStatement; label?: string }): void {
     // For MVP: assume iterable is a JSArray and loop by index
     if (!this.locals.has(stmt.variable)) {
       this.addLocal(stmt.variable, JSV);
@@ -1110,6 +1173,14 @@ export class CILEmitter {
 
     const condLabel = this.w.newLabel("FOROF_COND");
     const bodyLabel = this.w.newLabel("FOROF_BODY");
+    const endLabel = this.w.newLabel("FOROF_END");
+
+    // Register break/continue targets
+    this.loopBreakStack.push(endLabel);
+    this.loopContinueStack.push(condLabel);
+    if (stmt.label) {
+      this.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
+    }
 
     this.w.emit(`br ${condLabel}`);
     this.w.emit(`${bodyLabel}:`);
@@ -1141,6 +1212,14 @@ export class CILEmitter {
     this.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
     this.w.emit(`clt`);
     this.w.emit(`brtrue ${bodyLabel}`);
+    this.w.emit(`${endLabel}:`);
+
+    // Unregister break/continue targets
+    this.loopBreakStack.pop();
+    this.loopContinueStack.pop();
+    if (stmt.label) {
+      this.labeledLoops.delete(stmt.label);
+    }
   }
 
   private emitTryCatch(stmt: { tryBlock: IRStatement[]; catchParam: string | null; catchBlock: IRStatement[] | null; finallyBlock: IRStatement[] | null }): void {
@@ -1447,6 +1526,17 @@ export class CILEmitter {
       this.w.emit(`ldc.i4.0`);
       this.w.emit(`ceq`);
       this.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+    } else if (expr.op === ",") {
+      // Comma operator: evaluate left, discard, evaluate right
+      // Left is already on stack, right is already on stack
+      // Need to: pop the right, pop the left's result, push right's result
+      // Actually both are already evaluated and on stack. We need:
+      // Discard left result, keep right result
+      const tmpR = "$comma_r_" + this.w.newLabel("");
+      if (!this.locals.has(tmpR)) this.addLocal(tmpR, JSV);
+      this.emitStoreLocal(tmpR); // store right
+      this.w.emit(`pop`);        // discard left
+      this.emitLoadLocal(tmpR);  // push right back
     } else if (expr.op === "in") {
       // "key" in obj → obj.Has(key) — args are already on stack as [left=key, right=obj]
       // Need to swap: obj.Has(key)
@@ -1524,6 +1614,14 @@ export class CILEmitter {
     if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_keys") {
       this.emitExpression(call.args[0]);
       this.w.emit(`call ${JSV} ${JSRT}::GetOwnKeys(${JSV})`);
+      return;
+    }
+
+    // Special: $runtime_objectRest(source, excludeKeysArray) → create object with remaining properties
+    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_objectRest") {
+      this.emitExpression(call.args[0]);
+      this.emitExpression(call.args[1]);
+      this.w.emit(`call ${JSV} ${JSRT}::ObjectRest(${JSV}, ${JSV})`);
       return;
     }
 
@@ -1621,6 +1719,21 @@ export class CILEmitter {
   }
 
   private emitNew(expr: { callee: IRExpression; args: IRExpression[] }): void {
+    // Special: $runtime_regex → create JSRegExp directly
+    if (expr.callee.kind === "Identifier" && expr.callee.name === "$runtime_regex") {
+      // args[0] = pattern, args[1] = flags — both are string literals
+      this.emitExpression(expr.args[0]);
+      this.w.emit(`callvirt instance string ${JSV}::ToStringJS()`);
+      if (expr.args.length > 1) {
+        this.emitExpression(expr.args[1]);
+        this.w.emit(`callvirt instance string ${JSV}::ToStringJS()`);
+      } else {
+        this.w.emit(`ldstr ""`);
+      }
+      this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSRegExp::.ctor(string, string)`);
+      return;
+    }
+
     this.emitExpression(expr.callee);
 
     // Build args array
@@ -1766,7 +1879,13 @@ export class CILEmitter {
     }
 
     for (const prop of normalProps) {
-      if (prop.isSpread) continue;
+      if (prop.isSpread) {
+        // Object spread: {...obj} → copy all properties from source to target
+        this.w.emit(`dup`);
+        this.emitExpression(prop.value);
+        this.w.emit(`call void ${JSRT}::CopyProperties(${JSOBJ}, ${JSV})`);
+        continue;
+      }
       this.w.emit(`dup`);
       if (typeof prop.key === "string") {
         this.w.emit(`ldstr "${escapeILString(prop.key)}"`);
@@ -1803,12 +1922,17 @@ export class CILEmitter {
 
     for (const elem of expr.elements) {
       this.w.emit(`dup`);
-      if (elem) {
+      if (elem && elem.kind === "Spread") {
+        // Spread: concat all elements from the source array
+        this.emitExpression(elem.argument);
+        this.w.emit(`call void ${JSRT}::SpreadIntoArray(${JSARR}, ${JSV})`);
+      } else if (elem) {
         this.emitExpression(elem);
+        this.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSArray::Push(${JSV})`);
       } else {
         this.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+        this.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSArray::Push(${JSV})`);
       }
-      this.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSArray::Push(${JSV})`);
     }
   }
 

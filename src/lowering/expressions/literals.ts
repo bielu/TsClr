@@ -56,3 +56,42 @@ export const templateExpressionLowerer: ExpressionLowerer = {
     return { kind: "TemplateLiteral", quasis, expressions, strategy: DYNAMIC };
   },
 };
+
+export const taggedTemplateExpressionLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isTaggedTemplateExpression(node),
+  lower: (node, ctx) => {
+    const tagged = node as ts.TaggedTemplateExpression;
+    const tagExpr = ctx.lowerExpression(tagged.tag);
+
+    // Build the strings array (quasis) and values array
+    let quasis: string[];
+    const valueExprs: IRExpression[] = [];
+
+    if (ts.isNoSubstitutionTemplateLiteral(tagged.template)) {
+      // No interpolations: tag`hello`
+      quasis = [tagged.template.text];
+    } else {
+      // Template with expressions: tag`hello ${x}!`
+      const tmpl = tagged.template as ts.TemplateExpression;
+      quasis = [tmpl.head.text];
+      for (const span of tmpl.templateSpans) {
+        valueExprs.push(ctx.lowerExpression(span.expression));
+        quasis.push(span.literal.text);
+      }
+    }
+
+    // First arg: array of static string parts
+    const stringsArray: IRExpression = {
+      kind: "ArrayLiteral", strategy: DYNAMIC,
+      elements: quasis.map(q => ({ kind: "Literal" as const, value: q, strategy: DYNAMIC })),
+    };
+
+    // Call: tag(strings, ...values)
+    return {
+      kind: "Call", strategy: DYNAMIC,
+      callee: tagExpr,
+      thisArg: null,
+      args: [stringsArray, ...valueExprs],
+    };
+  },
+};

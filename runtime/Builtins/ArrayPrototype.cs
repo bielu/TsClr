@@ -189,7 +189,126 @@ public static class ArrayPrototype
             return JSValue.True;
         }, 1);
 
+        proto.DefineMethod("sort", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var compareFn = args.Length > 0 && args[0].IsCallable ? args[0] : null;
+            var elements = new List<JSValue>();
+            for (int i = 0; i < arr.ArrayLength; i++)
+                elements.Add(arr.GetIndex(i));
+
+            elements.Sort((a, b) =>
+            {
+                if (a.IsNullOrUndefined && b.IsNullOrUndefined) return 0;
+                if (a.IsNullOrUndefined) return 1;
+                if (b.IsNullOrUndefined) return -1;
+
+                if (compareFn != null)
+                {
+                    var result = compareFn.Call(JSValue.Undefined, [a, b]).ToNumber();
+                    if (double.IsNaN(result)) return 0;
+                    return result < 0 ? -1 : result > 0 ? 1 : 0;
+                }
+
+                // Default: compare as strings
+                return string.Compare(a.ToStringJS(), b.ToStringJS(), StringComparison.Ordinal);
+            });
+
+            for (int i = 0; i < elements.Count; i++)
+                arr.SetIndex(i, elements[i]);
+            return arr;
+        }, 1);
+
+        proto.DefineMethod("flat", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var depth = args.Length > 0 && !args[0].IsNullOrUndefined ? (int)args[0].ToNumber() : 1;
+            var result = Environment.Realm.Current.CreateArray();
+            FlattenArray(arr, result, depth);
+            return result;
+        }, 0);
+
+        proto.DefineMethod("findIndex", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+            for (int i = 0; i < arr.ArrayLength; i++)
+            {
+                var elem = arr.GetIndex(i);
+                if (callback.Call(JSValue.Undefined, [elem, new JSNumber(i), arr]).ToBoolean())
+                    return new JSNumber(i);
+            }
+            return new JSNumber(-1);
+        }, 1);
+
+        proto.DefineMethod("fill", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var value = args.Length > 0 ? args[0] : JSValue.Undefined;
+            var len = arr.ArrayLength;
+            var start = args.Length > 1 ? NormalizeIndex((int)args[1].ToNumber(), len) : 0;
+            var end = args.Length > 2 ? NormalizeIndex((int)args[2].ToNumber(), len) : len;
+            for (int i = start; i < end; i++)
+                arr.SetIndex(i, value);
+            return arr;
+        }, 1);
+
         return proto;
+    }
+
+    public static JSObject CreateConstructor()
+    {
+        var arrayCtor = new JSFunction(
+            callTarget: (_, args) =>
+            {
+                var realm = Environment.Realm.Current;
+                if (args.Length == 1 && args[0] is JSNumber num)
+                {
+                    var arr = realm.CreateArray();
+                    var len = (int)num.Value;
+                    for (int i = 0; i < len; i++)
+                        arr.Push(JSValue.Undefined);
+                    return arr;
+                }
+                return realm.CreateArray(args);
+            },
+            constructTarget: (args, _) =>
+            {
+                var realm = Environment.Realm.Current;
+                if (args.Length == 1 && args[0] is JSNumber num)
+                {
+                    var arr = realm.CreateArray();
+                    var len = (int)num.Value;
+                    for (int i = 0; i < len; i++)
+                        arr.Push(JSValue.Undefined);
+                    return arr;
+                }
+                return realm.CreateArray(args);
+            },
+            name: "Array",
+            length: 0
+        );
+
+        // Array.isArray(value)
+        arrayCtor.DefineMethod("isArray", (_, args) =>
+        {
+            if (args.Length == 0) return JSValue.False;
+            return JSValue.FromBool(args[0] is JSArray);
+        }, 1);
+
+        return arrayCtor;
+    }
+
+    private static void FlattenArray(JSArray source, JSArray target, int depth)
+    {
+        for (int i = 0; i < source.ArrayLength; i++)
+        {
+            var elem = source.GetIndex(i);
+            if (depth > 0 && elem is JSArray innerArr)
+                FlattenArray(innerArr, target, depth - 1);
+            else
+                target.Push(elem);
+        }
     }
 
     private static JSArray AsArray(JSValue val)

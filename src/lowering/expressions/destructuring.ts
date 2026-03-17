@@ -27,16 +27,66 @@ export function lowerObjectDestructuringFromIdent(
   stmts: IRStatement[],
   ctx: LoweringContext,
 ): void {
+  // Collect the names of non-rest properties (for building rest objects)
+  const namedKeys: string[] = [];
   for (const el of pattern.elements) {
     if (ts.isOmittedExpression(el)) continue;
+    if (el.dotDotDotToken) continue;
     const propName = el.propertyName
       ? (ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.propertyName.getText())
       : (ts.isIdentifier(el.name) ? el.name.text : el.name.getText());
+    namedKeys.push(propName);
+  }
 
-    const access: IRExpression = {
-      kind: "PropertyAccess", property: propName, strategy: DYNAMIC,
-      object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
-    };
+  for (const el of pattern.elements) {
+    if (ts.isOmittedExpression(el)) continue;
+
+    // Fix 2: Rest in object destructuring
+    if (el.dotDotDotToken) {
+      if (ts.isIdentifier(el.name)) {
+        // Build: $runtime_objectRest(source, ["a", "b", ...])
+        // We lower this as a call expression
+        const excludeArray: IRExpression = {
+          kind: "ArrayLiteral", strategy: DYNAMIC,
+          elements: namedKeys.map(k => ({ kind: "Literal" as const, value: k, strategy: DYNAMIC })),
+        };
+        stmts.push({
+          kind: "VarDecl", name: el.name.text, declKind, strategy: DYNAMIC,
+          init: {
+            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            callee: { kind: "Identifier", name: "$runtime_objectRest", binding: "global", strategy: DYNAMIC },
+            args: [
+              { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
+              excludeArray,
+            ],
+          },
+        });
+      }
+      continue;
+    }
+
+    // Fix 3: Computed destructuring key
+    const isComputed = el.propertyName && ts.isComputedPropertyName(el.propertyName);
+
+    let access: IRExpression;
+    if (isComputed) {
+      // Use element access for computed property names: source[expr]
+      const computedExpr = ctx.lowerExpression((el.propertyName as ts.ComputedPropertyName).expression);
+      access = {
+        kind: "ElementAccess", strategy: DYNAMIC,
+        object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
+        index: computedExpr,
+      };
+    } else {
+      const propName = el.propertyName
+        ? (ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.propertyName.getText())
+        : (ts.isIdentifier(el.name) ? el.name.text : el.name.getText());
+
+      access = {
+        kind: "PropertyAccess", property: propName, strategy: DYNAMIC,
+        object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
+      };
+    }
 
     let value = access;
     if (el.initializer) {
@@ -48,10 +98,7 @@ export function lowerObjectDestructuringFromIdent(
           right: { kind: "Literal", value: undefined, strategy: DYNAMIC },
         },
         consequent: ctx.lowerExpression(el.initializer),
-        alternate: {
-          kind: "PropertyAccess", property: propName, strategy: DYNAMIC,
-          object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
-        },
+        alternate: access,
       };
     }
 
@@ -61,6 +108,47 @@ export function lowerObjectDestructuringFromIdent(
       const nestedTmp = ctx.tmpName("nest");
       stmts.push({ kind: "VarDecl", name: nestedTmp, declKind, init: value, strategy: DYNAMIC });
       lowerObjectDestructuringFromIdent(el.name, nestedTmp, declKind, stmts, ctx);
+    }
+  }
+}
+
+/** Lower array destructuring when the source is already in a named variable */
+export function lowerArrayDestructuringFromIdent(
+  pattern: ts.ArrayBindingPattern,
+  sourceName: string,
+  declKind: "let" | "const" | "var",
+  stmts: IRStatement[],
+  ctx: LoweringContext,
+): void {
+  for (let i = 0; i < pattern.elements.length; i++) {
+    const el = pattern.elements[i];
+    if (ts.isOmittedExpression(el)) continue;
+    const bindEl = el as ts.BindingElement;
+
+    if (bindEl.dotDotDotToken) {
+      if (ts.isIdentifier(bindEl.name)) {
+        stmts.push({
+          kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC,
+          init: {
+            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            callee: {
+              kind: "PropertyAccess", strategy: DYNAMIC,
+              object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
+              property: "slice",
+            },
+            args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
+          },
+        });
+      }
+    } else {
+      const elemAccess: IRExpression = {
+        kind: "ElementAccess", strategy: DYNAMIC,
+        object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
+        index: { kind: "Literal", value: i, strategy: DYNAMIC },
+      };
+      if (ts.isIdentifier(bindEl.name)) {
+        stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: elemAccess, strategy: DYNAMIC });
+      }
     }
   }
 }

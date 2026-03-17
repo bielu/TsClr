@@ -23,13 +23,14 @@ import {
   switchStatementLowerer, blockStatementLowerer,
   returnStatementLowerer, throwStatementLowerer, tryStatementLowerer,
   expressionStatementLowerer, breakStatementLowerer, continueStatementLowerer,
+  labeledStatementLowerer,
 } from "./statements/control-flow";
 
 // Expression lowerers
 import {
   stringLiteralLowerer, numericLiteralLowerer, booleanLiteralLowerer,
   nullLiteralLowerer, undefinedLowerer, identifierLowerer,
-  thisLowerer, superLowerer, templateExpressionLowerer,
+  thisLowerer, superLowerer, templateExpressionLowerer, taggedTemplateExpressionLowerer,
 } from "./expressions/literals";
 import {
   binaryExpressionLowerer, prefixUnaryLowerer, postfixUnaryLowerer,
@@ -45,6 +46,7 @@ import {
 import {
   asExpressionLowerer, nonNullLowerer, satisfiesLowerer, parenthesizedLowerer,
 } from "./expressions/type-erasure";
+import { regexLiteralLowerer } from "./expressions/regex";
 
 // === Statement lowerers registry (order matters — first match wins) ===
 const STATEMENT_LOWERERS: StatementLowerer[] = [
@@ -52,6 +54,7 @@ const STATEMENT_LOWERERS: StatementLowerer[] = [
   functionDeclarationLowerer,
   classDeclarationLowerer,
   enumDeclarationLowerer,
+  labeledStatementLowerer,
   ifStatementLowerer,
   whileStatementLowerer,
   doWhileStatementLowerer,
@@ -102,7 +105,11 @@ const EXPRESSION_LOWERERS: ExpressionLowerer[] = [
   objectLiteralLowerer,
   arrayLiteralLowerer,
   functionExpressionLowerer,
+  taggedTemplateExpressionLowerer,
   templateExpressionLowerer,
+
+  // Regex
+  regexLiteralLowerer,
 
   // Type erasure (pass-through)
   parenthesizedLowerer,

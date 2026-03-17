@@ -27,6 +27,29 @@ export const classDeclarationLowerer: StatementLowerer = {
       if (ts.isConstructorDeclaration(member)) {
         let body = member.body ? ctx.lowerStatements(member.body.statements) : [];
         body = ctx.injectParamDestructuring(member.parameters, body);
+        // Inject parameter property assignments: constructor(public x) → this.x = x
+        const paramPropAssignments: IRStatement[] = [];
+        for (const param of member.parameters) {
+          const mods = ts.canHaveModifiers(param) ? ts.getModifiers(param) : undefined;
+          const isParamProp = mods?.some((m: ts.Modifier) =>
+            m.kind === ts.SyntaxKind.PublicKeyword || m.kind === ts.SyntaxKind.PrivateKeyword ||
+            m.kind === ts.SyntaxKind.ProtectedKeyword || m.kind === ts.SyntaxKind.ReadonlyKeyword
+          );
+          if (isParamProp && ts.isIdentifier(param.name)) {
+            paramPropAssignments.push({
+              kind: "ExpressionStmt",
+              expression: {
+                kind: "Assignment", op: "=", strategy: DYNAMIC,
+                target: {
+                  kind: "PropertyAccess", property: param.name.text, strategy: DYNAMIC,
+                  object: { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC },
+                },
+                value: { kind: "Identifier", name: param.name.text, binding: "local", strategy: DYNAMIC },
+              },
+            });
+          }
+        }
+        body = [...paramPropAssignments, ...body];
         ctor = {
           kind: "FunctionDecl", name: "constructor",
           params: ctx.lowerParams(member.parameters),

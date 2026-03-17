@@ -245,6 +245,35 @@ public static class JSRuntime
         return arr;
     }
 
+    // === Object rest destructuring: copy all properties except excluded keys ===
+    public static JSValue ObjectRest(JSValue source, JSValue excludeKeys)
+    {
+        var realm = Environment.Realm.Current;
+        var result = realm.CreateObject();
+        if (source is JSObject sourceObj)
+        {
+            // Build a set of keys to exclude
+            var exclude = new System.Collections.Generic.HashSet<string>();
+            if (excludeKeys is JSArray exArr)
+            {
+                for (int i = 0; i < (int)exArr.Get(new JSString("length")).ToNumber(); i++)
+                {
+                    var key = exArr.Get(new JSNumber(i));
+                    exclude.Add(key.ToStringJS());
+                }
+            }
+
+            foreach (var key in sourceObj.OwnPropertyKeys())
+            {
+                if (exclude.Contains(key)) continue;
+                var desc = sourceObj.GetOwnPropertyDescriptor(key);
+                if (desc != null && desc.Enumerable)
+                    result.Set(new JSString(key), desc.Value ?? JSValue.Undefined);
+            }
+        }
+        return result;
+    }
+
     // === Object property copying (for class inheritance super() calls) ===
     public static void CopyProperties(JSObject target, JSValue source)
     {

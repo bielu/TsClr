@@ -2,6 +2,8 @@ import * as ts from "typescript";
 import type { IRStatement, IRExpression } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
+import { lowerObjectDestructuringFromIdent } from "../expressions/destructuring";
+import { lowerArrayDestructuringFromIdent } from "../expressions/destructuring";
 
 export const ifStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isIfStatement(node),
@@ -58,13 +60,50 @@ export const forOfStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isForOfStatement(node),
   lower: (node, ctx) => {
     const s = node as ts.ForOfStatement;
-    let varName = "<forof>";
+
     if (ts.isVariableDeclarationList(s.initializer)) {
       const decl = s.initializer.declarations[0];
-      if (ts.isIdentifier(decl.name)) varName = decl.name.text;
+      const declKind = s.initializer.flags & ts.NodeFlags.Let ? "let"
+        : s.initializer.flags & ts.NodeFlags.Const ? "const" : "var";
+
+      // Handle destructuring patterns in for-of: for (const [a, b] of ...) or for (const {a, b} of ...)
+      if (ts.isArrayBindingPattern(decl.name) || ts.isObjectBindingPattern(decl.name)) {
+        const tmpVar = ctx.tmpName("forof_item");
+        const body = ctx.lowerStatement(s.statement)!;
+
+        // Build destructuring statements from the temp variable
+        const destructStmts: IRStatement[] = [];
+        if (ts.isArrayBindingPattern(decl.name)) {
+          lowerArrayDestructuringFromIdent(decl.name, tmpVar, declKind, destructStmts, ctx);
+        } else {
+          lowerObjectDestructuringFromIdent(decl.name, tmpVar, declKind, destructStmts, ctx);
+        }
+
+        // Wrap: { destructure from tmpVar; original body }
+        const wrappedBody: IRStatement = {
+          kind: "Block",
+          body: [...destructStmts, body],
+        };
+
+        return {
+          kind: "ForOf", variable: tmpVar,
+          iterable: ctx.lowerExpression(s.expression),
+          body: wrappedBody,
+        };
+      }
+
+      // Simple identifier case
+      if (ts.isIdentifier(decl.name)) {
+        return {
+          kind: "ForOf", variable: decl.name.text,
+          iterable: ctx.lowerExpression(s.expression),
+          body: ctx.lowerStatement(s.statement)!,
+        };
+      }
     }
+
     return {
-      kind: "ForOf", variable: varName,
+      kind: "ForOf", variable: "<forof>",
       iterable: ctx.lowerExpression(s.expression),
       body: ctx.lowerStatement(s.statement)!,
     };
@@ -209,6 +248,19 @@ export const expressionStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isExpressionStatement(node),
   lower: (node, ctx) => {
     return { kind: "ExpressionStmt", expression: ctx.lowerExpression((node as ts.ExpressionStatement).expression) };
+  },
+};
+
+export const labeledStatementLowerer: StatementLowerer = {
+  isMatch: (node) => ts.isLabeledStatement(node),
+  lower: (node, ctx) => {
+    const s = node as ts.LabeledStatement;
+    const label = s.label.text;
+    const inner = ctx.lowerStatement(s.statement);
+    if (inner && (inner.kind === "For" || inner.kind === "ForOf" || inner.kind === "While" || inner.kind === "DoWhile")) {
+      (inner as any).label = label;
+    }
+    return inner;
   },
 };
 

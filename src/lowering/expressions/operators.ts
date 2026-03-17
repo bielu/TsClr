@@ -106,6 +106,10 @@ function lowerBinaryExpression(node: ts.BinaryExpression, ctx: LoweringContext):
   if (op.kind === ts.SyntaxKind.InKeyword)
     return { kind: "BinaryOp", op: "in", left: ctx.lowerExpression(node.left), right: ctx.lowerExpression(node.right), strategy: DYNAMIC };
 
+  // Comma operator: (a, b, c) → evaluate all, return last
+  if (op.kind === ts.SyntaxKind.CommaToken)
+    return { kind: "BinaryOp", op: ",", left: ctx.lowerExpression(node.left), right: ctx.lowerExpression(node.right), strategy: DYNAMIC };
+
   // All other binary ops
   const binaryOps: Record<number, string> = {
     [ts.SyntaxKind.PlusToken]: "+", [ts.SyntaxKind.MinusToken]: "-",

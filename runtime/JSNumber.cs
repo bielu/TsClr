@@ -33,6 +33,20 @@ public sealed class JSNumber : JSValue
         return Value.ToString("G");
     }
 
+    public override JSValue Get(JSValue propertyKey)
+    {
+        // Delegate to Number.prototype from the current Realm
+        var realm = Environment.Realm.Current;
+        var protoMethod = realm.NumberPrototype.Get(propertyKey);
+        if (protoMethod != Undefined && protoMethod.IsCallable)
+        {
+            var thisNum = this;
+            return new JSFunction((_, args) => protoMethod.Call(thisNum, args),
+                propertyKey.ToStringJS(), protoMethod is JSFunction fn ? fn.Length : 0);
+        }
+        return Undefined;
+    }
+
     public static JSNumber From(double value) => new(value);
     public static JSNumber From(int value) => new(value);
 }

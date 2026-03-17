@@ -12,6 +12,7 @@ public class Realm
     public JSObject ArrayPrototype { get; }
     public JSObject ObjectPrototype { get; }
     public JSObject StringPrototype { get; }
+    public JSObject NumberPrototype { get; }
 
     private static Realm? _current;
     public static Realm Current => _current ?? throw new InvalidOperationException("No realm initialized");
@@ -39,6 +40,9 @@ public class Realm
         StringPrototype = Builtins.StringPrototype.Create();
         StringPrototype.Prototype = ObjectPrototype;
 
+        NumberPrototype = Builtins.NumberPrototype.CreatePrototype();
+        NumberPrototype.Prototype = ObjectPrototype;
+
         // 2. Create global object
         GlobalObject = new JSObject();
         GlobalObject.Prototype = ObjectPrototype;
@@ -54,6 +58,24 @@ public class Realm
 
         // Math
         GlobalObject.Set(new JSString("Math"), MathObject.Create());
+
+        // Object constructor
+        GlobalObject.Set(new JSString("Object"), ObjectStatics.Create());
+
+        // Array constructor
+        GlobalObject.Set(new JSString("Array"), Builtins.ArrayPrototype.CreateConstructor());
+
+        // Number constructor
+        GlobalObject.Set(new JSString("Number"), Builtins.NumberPrototype.CreateConstructor(NumberPrototype));
+
+        // JSON
+        GlobalObject.Set(new JSString("JSON"), JSONObject.Create());
+
+        // Map, Set, Symbol, Promise
+        MapConstructor.Install(this);
+        SetConstructor.Install(this);
+        SymbolConstructor.Install(this);
+        PromiseConstructor.Install(this);
 
         // Error constructors
         ErrorConstructor.Install(this);

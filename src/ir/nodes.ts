@@ -142,12 +142,14 @@ export interface IRWhile {
   kind: "While";
   condition: IRExpression;
   body: IRStatement;
+  label?: string;
 }
 
 export interface IRDoWhile {
   kind: "DoWhile";
   condition: IRExpression;
   body: IRStatement;
+  label?: string;
 }
 
 export interface IRFor {
@@ -156,6 +158,7 @@ export interface IRFor {
   condition: IRExpression | null;
   update: IRExpression | null;
   body: IRStatement;
+  label?: string;
 }
 
 export interface IRForOf {
@@ -163,6 +166,7 @@ export interface IRForOf {
   variable: string;
   iterable: IRExpression;
   body: IRStatement;
+  label?: string;
 }
 
 export interface IRBlock {

@@ -185,6 +185,34 @@ public static class StringPrototype
         proto.DefineMethod("toString", (thisArg, _) => new JSString(thisArg.ToStringJS()));
         proto.DefineMethod("valueOf", (thisArg, _) => thisArg);
 
+        proto.DefineMethod("match", (thisArg, args) =>
+        {
+            var s = thisArg.ToStringJS();
+            if (args.Length == 0) return JSValue.Null;
+            if (args[0] is JSRegExp regex)
+            {
+                return regex.Get(new JSString("exec")).Call(regex, [new JSString(s)]);
+            }
+            // If arg is a string, create a regex from it
+            var pattern = args[0].ToStringJS();
+            var re = new JSRegExp(pattern);
+            return re.Get(new JSString("exec")).Call(re, [new JSString(s)]);
+        }, 1);
+
+        proto.DefineMethod("search", (thisArg, args) =>
+        {
+            var s = thisArg.ToStringJS();
+            if (args.Length == 0) return new JSNumber(-1);
+            if (args[0] is JSRegExp regex)
+            {
+                var match = regex.DotNetRegex.Match(s);
+                return new JSNumber(match.Success ? match.Index : -1);
+            }
+            var pattern = args[0].ToStringJS();
+            var idx = s.IndexOf(pattern, StringComparison.Ordinal);
+            return new JSNumber(idx);
+        }, 1);
+
         return proto;
     }
 }
