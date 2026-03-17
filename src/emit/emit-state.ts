@@ -1,0 +1,179 @@
+/**
+ * Shared mutable state for all emitter handlers.
+ * This is the single source of truth for locals, closures, flags, and the IL writer.
+ */
+
+import { ILWriter } from "./il-writer";
+import { JSV, CLOSURE_ENV } from "./constants";
+import type { IRExpression, IRFunctionDecl, IRStatement } from "../ir/nodes";
+
+export class EmitState {
+  w: ILWriter = new ILWriter();
+  assemblyName: string;
+  modules: any[] = []; // IRModule[]
+
+  // Current module context
+  currentModuleClass = "";
+  moduleVarNames = new Set<string>();
+  importBindings = new Map<string, { moduleClass: string; exportName: string }>();
+  isInModuleInit = false;
+
+  // Local variable tracking
+  locals = new Map<string, number>();
+  localCount = 0;
+  currentLocals: string[] = [];
+  currentMaxStack = 16;
+
+  // Function management
+  functionCounter = 0;
+  pendingFunctions: { name: string; decl: IRFunctionDecl; closureSlotMap?: Map<string, number> }[] = [];
+  currentFunctionName: string | null = null;
+  currentFastVariant = false;
+  allowFloat64Promotion = false;
+
+  // Closure state
+  capturedVars = new Map<string, number>();
+  readsClosure: string[] = [];
+  closureSlotMap = new Map<string, number>();
+  pendingClosureSlotMap: Map<string, number> | undefined;
+
+  // Class state
+  currentSuperClassName: string | null = null;
+
+  // Static path
+  staticNumberLocals = new Set<string>();
+
+  // Loop stacks
+  loopBreakStack: string[] = [];
+  loopContinueStack: string[] = [];
+  labeledLoops = new Map<string, { breakLabel: string; continueLabel: string }>();
+
+  // Cross-handler references (set by orchestrator after construction)
+  statements!: StatementHandler;
+  expressions!: ExpressionHandler;
+  functions!: FunctionHandler;
+
+  constructor(assemblyName: string) {
+    this.assemblyName = assemblyName;
+  }
+
+  // === Local management ===
+
+  addLocal(name: string, type: string): number {
+    const idx = this.localCount++;
+    this.locals.set(name, idx);
+    this.currentLocals.push(type);
+    return idx;
+  }
+
+  loadLocal(name: string): void {
+    const idx = this.locals.get(name);
+    if (idx === undefined) throw new Error(`Unknown local: ${name}`);
+    this.w.emit(`ldloc ${idx}`);
+  }
+
+  storeLocal(name: string): void {
+    const idx = this.locals.get(name);
+    if (idx === undefined) throw new Error(`Unknown local: ${name}`);
+    this.w.emit(`stloc ${idx}`);
+  }
+
+  resetLocals(): void {
+    this.locals = new Map();
+    this.localCount = 0;
+    this.currentLocals = [];
+    this.staticNumberLocals = new Set();
+  }
+
+  emitToBoolean(): void {
+    this.w.emit(`callvirt instance bool ${JSV}::ToBoolean()`);
+  }
+
+  syncVarToEnv(name: string): void {
+    this.loadLocal("$env");
+    this.w.emit(`ldc.i4 ${this.capturedVars.get(name)}`);
+    this.loadLocal(name);
+    this.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
+  }
+
+  canPromoteToFloat64(name: string, strategy: any): boolean {
+    return this.allowFloat64Promotion
+      && strategy?.mode === "static"
+      && strategy?.clrType === "float64"
+      && !this.moduleVarNames.has(name)
+      && !this.capturedVars.has(name)
+      && !this.locals.has(name);
+  }
+
+  isEffectivelyFloat64(expr: IRExpression): boolean {
+    if (expr.kind === "Literal" && expr.strategy?.mode === "static" && expr.strategy.clrType === "float64") return true;
+    if (expr.kind === "BinaryOp" && expr.strategy?.mode === "static" && expr.strategy.clrType === "float64") return true;
+    if (expr.kind === "Identifier" && this.staticNumberLocals.has((expr as any).name)) return true;
+    return false;
+  }
+
+  prescanLocals(stmts: IRStatement[]): void {
+    for (const stmt of stmts) {
+      if (stmt.kind === "VarDecl") {
+        if (this.moduleVarNames.has(stmt.name)) continue;
+        if (this.canPromoteToFloat64(stmt.name, stmt.strategy) && stmt.init) continue;
+        if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
+      } else if (stmt.kind === "Block") {
+        this.prescanLocals(stmt.body);
+      } else if (stmt.kind === "For" && stmt.init) {
+        this.prescanLocals([stmt.init]);
+      } else if (stmt.kind === "ForOf" && stmt.variable) {
+        if (!this.locals.has(stmt.variable)) this.addLocal(stmt.variable, JSV);
+      } else if (stmt.kind === "TryCatchFinally" && stmt.catchParam) {
+        if (!this.locals.has(stmt.catchParam)) this.addLocal(stmt.catchParam, JSV);
+      } else if (stmt.kind === "FunctionDecl") {
+        if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
+      }
+    }
+  }
+
+  isPureNumericBody(body: IRStatement[], funcName: string): boolean {
+    return body.every(s => this.isPureNumericStmt(s, funcName));
+  }
+
+  private isPureNumericStmt(stmt: IRStatement, fn: string): boolean {
+    switch (stmt.kind) {
+      case "Return": return !stmt.value || this.isPureNumericExpr(stmt.value, fn);
+      case "If": return this.isPureNumericExpr(stmt.condition, fn)
+        && this.isPureNumericStmt(stmt.then, fn) && (!stmt.else_ || this.isPureNumericStmt(stmt.else_, fn));
+      case "Block": return stmt.body.every(s => this.isPureNumericStmt(s, fn));
+      case "VarDecl": return !stmt.init || this.isPureNumericExpr(stmt.init, fn);
+      default: return false;
+    }
+  }
+
+  private isPureNumericExpr(expr: IRExpression, fn: string): boolean {
+    switch (expr.kind) {
+      case "Literal": return typeof expr.value === "number" || typeof expr.value === "boolean";
+      case "Identifier": return true;
+      case "BinaryOp": return this.isPureNumericExpr(expr.left, fn) && this.isPureNumericExpr(expr.right, fn);
+      case "UnaryOp": return this.isPureNumericExpr(expr.operand, fn);
+      case "Conditional": return this.isPureNumericExpr(expr.condition, fn)
+        && this.isPureNumericExpr(expr.consequent, fn) && this.isPureNumericExpr(expr.alternate, fn);
+      case "Call": return expr.callee.kind === "Identifier" && (expr.callee as any).name === fn
+        && expr.args.every(a => this.isPureNumericExpr(a, fn));
+      default: return false;
+    }
+  }
+}
+
+// Forward-declared handler types to avoid circular imports
+export interface StatementHandler {
+  emit(stmt: IRStatement): void;
+}
+export interface ExpressionHandler {
+  emit(expr: IRExpression): void;
+  emitRaw(expr: IRExpression): void;
+  emitAsFloat64(expr: IRExpression): void;
+  emitAsString(expr: IRExpression): void;
+  emitAsJSValue(expr: IRExpression): void;
+  emitStoreTarget(target: IRExpression): void;
+}
+export interface FunctionHandler {
+  emitModuleFunction(fn: IRFunctionDecl): void;
+}

@@ -20,6 +20,8 @@ export interface LoweringContext {
   injectParamDestructuring(params: ts.NodeArray<ts.ParameterDeclaration>, body: IRStatement[]): IRStatement[];
   tmpName(prefix: string): string;
   checker: ts.TypeChecker | null;
+  /** Get the emission strategy for a TS AST node (uses TypeChecker) */
+  getStrategy(node: ts.Node): EmissionStrategy;
 }
 
 /** Lowers a TypeScript statement AST node to IR */

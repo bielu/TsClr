@@ -1,7 +1,40 @@
 import * as ts from "typescript";
-import type { IRExpression } from "../../ir/nodes";
+import type { IRExpression, EmissionStrategy } from "../../ir/nodes";
+import { STATIC_NUMBER, STATIC_STRING, STATIC_BOOL, DYNAMIC } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
-import { DYNAMIC } from "../lowerer";
+
+/** Compute the output strategy for a binary operation given operand strategies */
+function binaryStrategy(op: string, left: EmissionStrategy, right: EmissionStrategy): EmissionStrategy {
+  const ln = left.mode === "static" && left.clrType === "float64";
+  const rn = right.mode === "static" && right.clrType === "float64";
+  const ls = left.mode === "static" && left.clrType === "string";
+  const rs = right.mode === "static" && right.clrType === "string";
+
+  // Arithmetic on two numbers → number
+  if (ln && rn) {
+    switch (op) {
+      case "+": case "-": case "*": case "/": case "%": case "**":
+        return STATIC_NUMBER;
+      case "<": case ">": case "<=": case ">=": case "===": case "!==":
+        return STATIC_BOOL;
+    }
+  }
+
+  // String + string → string
+  if (ls && rs && op === "+") return STATIC_STRING;
+
+  // String + number or number + string → string (concatenation)
+  if ((ls || rs) && op === "+") return STATIC_STRING;
+
+  // Comparison always returns bool on static paths
+  if ((ln && rn) || (ls && rs)) {
+    if (op === "===" || op === "!==" || op === "<" || op === ">" || op === "<=" || op === ">=") {
+      return STATIC_BOOL;
+    }
+  }
+
+  return DYNAMIC;
+}
 
 export const binaryExpressionLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isBinaryExpression(node),
@@ -124,5 +157,8 @@ function lowerBinaryExpression(node: ts.BinaryExpression, ctx: LoweringContext):
     [ts.SyntaxKind.LessThanEqualsToken]: "<=", [ts.SyntaxKind.GreaterThanEqualsToken]: ">=",
   };
 
-  return { kind: "BinaryOp", op: binaryOps[op.kind] ?? op.getText(), left: ctx.lowerExpression(node.left), right: ctx.lowerExpression(node.right), strategy: DYNAMIC };
+  const left = ctx.lowerExpression(node.left);
+  const right = ctx.lowerExpression(node.right);
+  const opStr = binaryOps[op.kind] ?? op.getText();
+  return { kind: "BinaryOp", op: opStr, left, right, strategy: binaryStrategy(opStr, left.strategy, right.strategy) };
 }

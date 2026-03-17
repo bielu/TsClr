@@ -71,6 +71,11 @@ public class Realm
         // JSON
         GlobalObject.Set(new JSString("JSON"), JSONObject.Create());
 
+        // Date (minimal — Date.now())
+        var dateCtor = new JSFunction((_, __) => new JSNumber(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), "Date", 0);
+        dateCtor.DefineMethod("now", (_, __) => new JSNumber(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), 0);
+        GlobalObject.Set(new JSString("Date"), dateCtor);
+
         // Map, Set, Symbol, Promise
         MapConstructor.Install(this);
         SetConstructor.Install(this);

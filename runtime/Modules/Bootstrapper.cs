@@ -33,8 +33,6 @@ public class Bootstrapper
     /// </param>
     public void Main(string[] args, Action initializeModules, TsClrConfig? config = null)
     {
-        Console.WriteLine("[tsclr] Bootstrapper starting...");
-
         // 1. Create Realm
         Realm = Realm.CreateDefault();
 

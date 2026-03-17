@@ -28,7 +28,7 @@ export const variableStatementLowerer: StatementLowerer = {
         name: decl.name.text,
         declKind,
         init: decl.initializer ? ctx.lowerExpression(decl.initializer) : null,
-        strategy: DYNAMIC,
+        strategy: ctx.getStrategy(decl.name),
       });
     }
 

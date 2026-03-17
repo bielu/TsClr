@@ -6,10 +6,11 @@
 
 import * as ts from "typescript";
 import type {
-  IRModule, IRStatement, IRExpression, IRImport, IRExport, IRParam,
+  IRModule, IRStatement, IRExpression, IRImport, IRExport, IRParam, EmissionStrategy,
 } from "../ir/nodes";
 import type { StatementLowerer, ExpressionLowerer, LoweringContext } from "./lowerer";
 import { DYNAMIC } from "./lowerer";
+import { TypeAnalyzer } from "./type-analyzer";
 import { lowerObjectDestructuringFromIdent } from "./expressions/destructuring";
 
 // Statement lowerers
@@ -133,10 +134,16 @@ function isTypeOnlyStatement(node: ts.Statement): boolean {
  */
 export class AstToIR implements LoweringContext {
   checker: ts.TypeChecker | null;
+  private typeAnalyzer: TypeAnalyzer | null;
   private tmpCounter = 0;
 
   constructor(checker: ts.TypeChecker | null = null) {
     this.checker = checker;
+    this.typeAnalyzer = checker ? new TypeAnalyzer(checker) : null;
+  }
+
+  getStrategy(node: ts.Node): EmissionStrategy {
+    return this.typeAnalyzer?.getStrategy(node) ?? DYNAMIC;
   }
 
   tmpName(prefix: string): string {
@@ -206,6 +213,7 @@ export class AstToIR implements LoweringContext {
       return {
         name: ts.isIdentifier(p.name) ? p.name.text : (p.name as ts.Identifier).text,
         defaultValue: p.initializer ? this.lowerExpression(p.initializer) : null,
+        strategy: this.getStrategy(p.name),
         isRest: !!p.dotDotDotToken,
       };
     });

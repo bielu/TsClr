@@ -1,8 +1,16 @@
 {
     "cSpell.words": [
+        "callvirt",
+        "hidebysig",
         "ilproj",
+        "ldarg",
+        "ldftn",
+        "ldnull",
+        "ldstr",
         "Lowerer",
+        "maxstack",
         "msbuild",
+        "newobj",
         "nums",
         "tsclr"
     ]

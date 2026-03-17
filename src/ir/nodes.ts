@@ -95,6 +95,7 @@ export interface IRParam {
   name: string;
   defaultValue: IRExpression | null;
   isRest: boolean;
+  strategy?: EmissionStrategy;
 }
 
 export interface IRClassDecl {

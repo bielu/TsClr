@@ -1,0 +1,475 @@
+/**
+ * Statement emission handler.
+ * Extracted from emitter.ts — pure mechanical refactoring.
+ */
+
+import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
+import { escapeILString, sanitizeName } from "./il-writer";
+import { JSV, JSNUM, JSSTR, JSRT, CLOSURE_ENV, FUNC3 } from "./constants";
+import { EmitState, type StatementHandler } from "./emit-state";
+
+export class StatementWriter implements StatementHandler {
+  constructor(private s: EmitState) {}
+
+  emit(stmt: IRStatement): void {
+    switch (stmt.kind) {
+      case "Block":
+        for (const s of stmt.body) this.emit(s);
+        break;
+      case "VarDecl":
+        this.emitVarDecl(stmt);
+        break;
+      case "ExpressionStmt":
+        this.s.expressions.emit(stmt.expression);
+        // Discard result unless void
+        this.s.w.emit(`pop`);
+        break;
+      case "Return":
+        if (this.s.currentFastVariant) {
+          // Fast variant: return float64 directly
+          if (stmt.value) {
+            this.s.expressions.emitAsFloat64(stmt.value);
+          } else {
+            this.s.w.emit(`ldc.r8 0`);
+          }
+        } else {
+          if (stmt.value) {
+            this.s.expressions.emit(stmt.value);
+          } else {
+            this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+          }
+        }
+        this.s.w.emit(`ret`);
+        break;
+      case "If":
+        this.emitIf(stmt);
+        break;
+      case "While":
+        this.emitWhile(stmt);
+        break;
+      case "DoWhile":
+        this.emitDoWhile(stmt);
+        break;
+      case "For":
+        this.emitFor(stmt);
+        break;
+      case "ForOf":
+        this.emitForOf(stmt);
+        break;
+      case "Throw":
+        this.s.expressions.emit(stmt.value);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSException::.ctor(${JSV})`);
+        this.s.w.emit(`throw`);
+        break;
+      case "TryCatchFinally":
+        this.emitTryCatch(stmt);
+        break;
+      case "FunctionDecl":
+        // Function declarations at non-module level become local functions
+        this.emitLocalFunctionDecl(stmt);
+        break;
+      case "Break":
+        if (stmt.label && this.s.labeledLoops.has(stmt.label)) {
+          this.s.w.emit(`br ${this.s.labeledLoops.get(stmt.label)!.breakLabel}`);
+        } else if (this.s.loopBreakStack.length > 0) {
+          this.s.w.emit(`br ${this.s.loopBreakStack[this.s.loopBreakStack.length - 1]}`);
+        } else {
+          this.s.w.emit(`br BREAK_TARGET`);
+        }
+        break;
+      case "Continue":
+        if (stmt.label && this.s.labeledLoops.has(stmt.label)) {
+          this.s.w.emit(`br ${this.s.labeledLoops.get(stmt.label)!.continueLabel}`);
+        } else if (this.s.loopContinueStack.length > 0) {
+          this.s.w.emit(`br ${this.s.loopContinueStack[this.s.loopContinueStack.length - 1]}`);
+        } else {
+          this.s.w.emit(`br CONTINUE_TARGET`);
+        }
+        break;
+      default:
+        this.s.w.emit(`// TODO: ${(stmt as any).kind}`);
+    }
+  }
+
+  private emitVarDecl(decl: { kind: "VarDecl"; name: string; init: IRExpression | null; strategy: any }): void {
+    // Check if we can promote to a native float64 local
+    if (decl.init && this.s.canPromoteToFloat64(decl.name, decl.strategy)) {
+      this.s.addLocal(decl.name, "float64");
+      this.s.staticNumberLocals.add(decl.name);
+      // Emit the init value as raw float64
+      this.s.expressions.emitAsFloat64(decl.init);
+      this.s.storeLocal(decl.name);
+      return;
+    }
+
+    // Standard dynamic path
+    if (decl.init) {
+      this.s.expressions.emit(decl.init);
+    } else {
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+    }
+
+    if (this.s.moduleVarNames.has(decl.name)) {
+      this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(decl.name)}`);
+    } else {
+      if (!this.s.locals.has(decl.name)) {
+        this.s.addLocal(decl.name, JSV);
+      }
+      this.s.storeLocal(decl.name);
+
+      if (this.s.capturedVars.has(decl.name) && this.s.locals.has("$env")) {
+        this.s.syncVarToEnv(decl.name);
+      }
+    }
+  }
+
+  private emitIf(stmt: { condition: IRExpression; then: IRStatement; else_: IRStatement | null }): void {
+    const elseLabel = this.s.w.newLabel("IF_ELSE");
+    const endLabel = this.s.w.newLabel("IF_END");
+
+    // For conditions where both operands are known float64, use native comparison (no JSValue boxing)
+    const isStaticBool = stmt.condition.kind === "BinaryOp"
+      && this.s.isEffectivelyFloat64((stmt.condition as any).left)
+      && this.s.isEffectivelyFloat64((stmt.condition as any).right)
+      && ["<", ">", "<=", ">=", "===", "!==", "==", "!="].includes((stmt.condition as any).op);
+    if (isStaticBool) {
+      this.s.expressions.emitRaw(stmt.condition); // produces int32 (0 or 1) — works with brfalse/brtrue
+    } else {
+      this.s.expressions.emit(stmt.condition);
+      this.s.emitToBoolean();
+    }
+
+    if (stmt.else_) {
+      this.s.w.emit(`brfalse ${elseLabel}`);
+      this.emit(stmt.then);
+      this.s.w.emit(`br ${endLabel}`);
+      this.s.w.emit(`${elseLabel}:`);
+      this.emit(stmt.else_);
+      this.s.w.emit(`${endLabel}:`);
+    } else {
+      this.s.w.emit(`brfalse ${endLabel}`);
+      this.emit(stmt.then);
+      this.s.w.emit(`${endLabel}:`);
+    }
+  }
+
+  private emitWhile(stmt: { condition: IRExpression; body: IRStatement; label?: string }): void {
+    const condLabel = this.s.w.newLabel("WHILE_COND");
+    const bodyLabel = this.s.w.newLabel("WHILE_BODY");
+    const endLabel = this.s.w.newLabel("WHILE_END");
+
+    this.s.loopBreakStack.push(endLabel);
+    this.s.loopContinueStack.push(condLabel);
+    if (stmt.label) {
+      this.s.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
+    }
+
+    this.s.w.emit(`br ${condLabel}`);
+    this.s.w.emit(`${bodyLabel}:`);
+    this.emit(stmt.body);
+    this.s.w.emit(`${condLabel}:`);
+    this.s.expressions.emit(stmt.condition);
+    this.s.emitToBoolean();
+    this.s.w.emit(`brtrue ${bodyLabel}`);
+    this.s.w.emit(`${endLabel}:`);
+
+    this.s.loopBreakStack.pop();
+    this.s.loopContinueStack.pop();
+    if (stmt.label) {
+      this.s.labeledLoops.delete(stmt.label);
+    }
+  }
+
+  private emitDoWhile(stmt: { condition: IRExpression; body: IRStatement; label?: string }): void {
+    const bodyLabel = this.s.w.newLabel("DO_BODY");
+    const condLabel = this.s.w.newLabel("DO_COND");
+    const endLabel = this.s.w.newLabel("DO_END");
+
+    this.s.loopBreakStack.push(endLabel);
+    this.s.loopContinueStack.push(condLabel);
+    if (stmt.label) {
+      this.s.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
+    }
+
+    this.s.w.emit(`${bodyLabel}:`);
+    this.emit(stmt.body);
+    this.s.w.emit(`${condLabel}:`);
+    this.s.expressions.emit(stmt.condition);
+    this.s.emitToBoolean();
+    this.s.w.emit(`brtrue ${bodyLabel}`);
+    this.s.w.emit(`${endLabel}:`);
+
+    this.s.loopBreakStack.pop();
+    this.s.loopContinueStack.pop();
+    if (stmt.label) {
+      this.s.labeledLoops.delete(stmt.label);
+    }
+  }
+
+  private emitFor(stmt: { init: IRStatement | null; condition: IRExpression | null; update: IRExpression | null; body: IRStatement; label?: string }): void {
+    const condLabel = this.s.w.newLabel("FOR_COND");
+    const bodyLabel = this.s.w.newLabel("FOR_BODY");
+    const endLabel = this.s.w.newLabel("FOR_END");
+
+    // Register break/continue targets
+    this.s.loopBreakStack.push(endLabel);
+    this.s.loopContinueStack.push(condLabel);
+    if (stmt.label) {
+      this.s.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
+    }
+
+    // Detect per-iteration let scoping: is the init a let/const VarDecl that's captured?
+    const perIterationVars = this.getPerIterationVars(stmt.init);
+
+    if (stmt.init) this.emit(stmt.init);
+    this.s.w.emit(`br ${condLabel}`);
+    this.s.w.emit(`${bodyLabel}:`);
+
+    // Per-iteration scoping: create a fresh env at the start of each iteration
+    if (perIterationVars.length > 0 && this.s.locals.has("$env")) {
+      // Save current env values, create new env, copy values in
+      const envSize = this.s.capturedVars.size;
+      this.s.w.emit(`ldc.i4 ${envSize}`);
+      this.s.w.emit(`ldnull`);
+      this.s.w.emit(`newobj instance void ${CLOSURE_ENV}::.ctor(int32, ${CLOSURE_ENV})`);
+      this.s.storeLocal("$env");
+
+      // Copy per-iteration vars into the fresh env
+      for (const varName of perIterationVars) {
+        if (this.s.capturedVars.has(varName)) {
+          this.s.syncVarToEnv(varName);
+        }
+      }
+    }
+
+    this.emit(stmt.body);
+
+    if (stmt.update) {
+      // For per-iteration vars, temporarily remove them from capturedVars
+      // so the update doesn't sync to the (per-iteration) env
+      const savedSlots = new Map<string, number>();
+      for (const varName of perIterationVars) {
+        if (this.s.capturedVars.has(varName)) {
+          savedSlots.set(varName, this.s.capturedVars.get(varName)!);
+          this.s.capturedVars.delete(varName);
+        }
+      }
+
+      this.s.expressions.emit(stmt.update);
+      this.s.w.emit(`pop`);
+
+      // Restore capturedVars
+      for (const [name, slot] of savedSlots) {
+        this.s.capturedVars.set(name, slot);
+      }
+    }
+    this.s.w.emit(`${condLabel}:`);
+    if (stmt.condition) {
+      // Use static comparison if both operands are float64 — produces int32 directly
+      const isStaticCond = stmt.condition.kind === "BinaryOp"
+        && this.s.isEffectivelyFloat64((stmt.condition as any).left)
+        && this.s.isEffectivelyFloat64((stmt.condition as any).right)
+        && ["<", ">", "<=", ">=", "===", "!=="].includes((stmt.condition as any).op);
+
+      if (isStaticCond) {
+        this.s.expressions.emitRaw(stmt.condition); // produces int32 (0/1)
+      } else {
+        this.s.expressions.emit(stmt.condition);
+        this.s.emitToBoolean();
+      }
+      this.s.w.emit(`brtrue ${bodyLabel}`);
+    } else {
+      this.s.w.emit(`br ${bodyLabel}`); // infinite loop
+    }
+    this.s.w.emit(`${endLabel}:`);
+
+    // Unregister break/continue targets
+    this.s.loopBreakStack.pop();
+    this.s.loopContinueStack.pop();
+    if (stmt.label) {
+      this.s.labeledLoops.delete(stmt.label);
+    }
+  }
+
+  /** Find variables declared in a for-init that are captured by closures in the body */
+  private getPerIterationVars(init: IRStatement | null): string[] {
+    if (!init) return [];
+    const vars: string[] = [];
+    if (init.kind === "Block") {
+      for (const s of init.body) {
+        if (s.kind === "VarDecl" && s.declKind === "let" && this.s.capturedVars.has(s.name)) {
+          vars.push(s.name);
+        }
+      }
+    } else if (init.kind === "VarDecl" && init.declKind === "let" && this.s.capturedVars.has(init.name)) {
+      vars.push(init.name);
+    }
+    return vars;
+  }
+
+  private emitForOf(stmt: { variable: string; iterable: IRExpression; body: IRStatement; label?: string }): void {
+    // For MVP: assume iterable is a JSArray and loop by index
+    if (!this.s.locals.has(stmt.variable)) {
+      this.s.addLocal(stmt.variable, JSV);
+    }
+    const idxLocal = "$forof_idx_" + this.s.w.newLabel("");
+    const arrLocal = "$forof_arr_" + this.s.w.newLabel("");
+    this.s.addLocal(idxLocal, "int32");
+    this.s.addLocal(arrLocal, JSV);
+
+    // Store the iterable
+    this.s.expressions.emit(stmt.iterable);
+    this.s.storeLocal(arrLocal);
+
+    // i = 0
+    this.s.w.emit(`ldc.i4.0`);
+    this.s.storeLocal(idxLocal);
+
+    const condLabel = this.s.w.newLabel("FOROF_COND");
+    const bodyLabel = this.s.w.newLabel("FOROF_BODY");
+    const endLabel = this.s.w.newLabel("FOROF_END");
+
+    // Register break/continue targets
+    this.s.loopBreakStack.push(endLabel);
+    this.s.loopContinueStack.push(condLabel);
+    if (stmt.label) {
+      this.s.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
+    }
+
+    this.s.w.emit(`br ${condLabel}`);
+    this.s.w.emit(`${bodyLabel}:`);
+
+    // variable = arr[i]
+    this.s.loadLocal(arrLocal);
+    this.s.loadLocal(idxLocal);
+    this.s.w.emit(`conv.r8`);
+    this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    this.s.storeLocal(stmt.variable);
+
+    this.emit(stmt.body);
+
+    // i++
+    this.s.loadLocal(idxLocal);
+    this.s.w.emit(`ldc.i4.1`);
+    this.s.w.emit(`add`);
+    this.s.storeLocal(idxLocal);
+
+    this.s.w.emit(`${condLabel}:`);
+    // i < arr.length
+    this.s.loadLocal(idxLocal);
+    this.s.w.emit(`conv.r8`);
+    this.s.loadLocal(arrLocal);
+    this.s.w.emit(`ldstr "length"`);
+    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
+    this.s.w.emit(`clt`);
+    this.s.w.emit(`brtrue ${bodyLabel}`);
+    this.s.w.emit(`${endLabel}:`);
+
+    // Unregister break/continue targets
+    this.s.loopBreakStack.pop();
+    this.s.loopContinueStack.pop();
+    if (stmt.label) {
+      this.s.labeledLoops.delete(stmt.label);
+    }
+  }
+
+  private emitTryCatch(stmt: { tryBlock: IRStatement[]; catchParam: string | null; catchBlock: IRStatement[] | null; finallyBlock: IRStatement[] | null }): void {
+    const endTry = this.s.w.newLabel("END_TRY");
+
+    if (stmt.catchBlock && stmt.finallyBlock) {
+      // CIL requires nested try for try/catch/finally
+      this.s.w.emit(`.try`);
+      this.s.w.emit(`{`);
+      this.s.w.indent();
+
+      this.s.w.emit(`.try`);
+      this.s.w.emit(`{`);
+      this.s.w.indent();
+      for (const s of stmt.tryBlock) this.emit(s);
+      this.s.w.emit(`leave ${endTry}`);
+      this.s.w.dedent();
+      this.s.w.emit(`}`);
+
+      this.s.w.emit(`catch [TsClr.Runtime]TsClr.Runtime.JSException`);
+      this.s.w.emit(`{`);
+      this.s.w.indent();
+      if (stmt.catchParam) {
+        if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
+        this.s.w.emit(`callvirt instance ${JSV} [TsClr.Runtime]TsClr.Runtime.JSException::get_ErrorValue()`);
+        this.s.storeLocal(stmt.catchParam);
+      } else {
+        this.s.w.emit(`pop`);
+      }
+      for (const s of stmt.catchBlock) this.emit(s);
+      this.s.w.emit(`leave ${endTry}`);
+      this.s.w.dedent();
+      this.s.w.emit(`}`);
+
+      this.s.w.emit(`leave ${endTry}`);
+      this.s.w.dedent();
+      this.s.w.emit(`}`);
+
+      this.s.w.emit(`finally`);
+      this.s.w.emit(`{`);
+      this.s.w.indent();
+      for (const s of stmt.finallyBlock) this.emit(s);
+      this.s.w.emit(`endfinally`);
+      this.s.w.dedent();
+      this.s.w.emit(`}`);
+    } else {
+      this.s.w.emit(`.try`);
+      this.s.w.emit(`{`);
+      this.s.w.indent();
+      for (const s of stmt.tryBlock) this.emit(s);
+      this.s.w.emit(`leave ${endTry}`);
+      this.s.w.dedent();
+      this.s.w.emit(`}`);
+
+      if (stmt.catchBlock) {
+        this.s.w.emit(`catch [TsClr.Runtime]TsClr.Runtime.JSException`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+        if (stmt.catchParam) {
+          if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
+          this.s.w.emit(`callvirt instance ${JSV} [TsClr.Runtime]TsClr.Runtime.JSException::get_ErrorValue()`);
+          this.s.storeLocal(stmt.catchParam);
+        } else {
+          this.s.w.emit(`pop`);
+        }
+        for (const s of stmt.catchBlock) this.emit(s);
+        this.s.w.emit(`leave ${endTry}`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+      }
+
+      if (stmt.finallyBlock) {
+        this.s.w.emit(`finally`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+        for (const s of stmt.finallyBlock) this.emit(s);
+        this.s.w.emit(`endfinally`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+      }
+    }
+
+    this.s.w.emit(`${endTry}:`);
+  }
+
+  private emitLocalFunctionDecl(fn: IRFunctionDecl): void {
+    // Create a JSFunction from the module-level static method
+    const lambdaName = `$lambda_${fn.name}_${this.s.functionCounter++}`;
+    this.s.pendingFunctions.push({ name: lambdaName, decl: fn });
+
+    this.s.w.emit(`ldnull`);
+    this.s.w.emit(`ldftn ${JSV} ${this.s.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
+    this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+    this.s.w.emit(`ldstr "${escapeILString(fn.name)}"`);
+    this.s.w.emit(`ldc.i4 ${fn.params.length}`);
+    this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+    this.s.storeLocal(fn.name);
+  }
+}

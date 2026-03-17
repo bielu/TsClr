@@ -1,7 +1,7 @@
 import * as ts from "typescript";
 import type { IRExpression } from "../../ir/nodes";
+import { STATIC_NUMBER, STATIC_STRING, STATIC_BOOL, DYNAMIC } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
-import { DYNAMIC } from "../lowerer";
 
 export const stringLiteralLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node),
@@ -10,7 +10,7 @@ export const stringLiteralLowerer: ExpressionLowerer = {
 
 export const numericLiteralLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isNumericLiteral(node),
-  lower: (node) => ({ kind: "Literal", value: Number((node as ts.NumericLiteral).text), strategy: DYNAMIC }),
+  lower: (node) => ({ kind: "Literal", value: Number((node as ts.NumericLiteral).text), strategy: STATIC_NUMBER }),
 };
 
 export const booleanLiteralLowerer: ExpressionLowerer = {
@@ -30,7 +30,12 @@ export const undefinedLowerer: ExpressionLowerer = {
 
 export const identifierLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isIdentifier(node),
-  lower: (node) => ({ kind: "Identifier", name: (node as ts.Identifier).text, binding: "local", strategy: DYNAMIC }),
+  lower: (node, ctx) => ({
+    kind: "Identifier",
+    name: (node as ts.Identifier).text,
+    binding: "local",
+    strategy: DYNAMIC,
+  }),
 };
 
 export const thisLowerer: ExpressionLowerer = {
@@ -62,16 +67,12 @@ export const taggedTemplateExpressionLowerer: ExpressionLowerer = {
   lower: (node, ctx) => {
     const tagged = node as ts.TaggedTemplateExpression;
     const tagExpr = ctx.lowerExpression(tagged.tag);
-
-    // Build the strings array (quasis) and values array
     let quasis: string[];
     const valueExprs: IRExpression[] = [];
 
     if (ts.isNoSubstitutionTemplateLiteral(tagged.template)) {
-      // No interpolations: tag`hello`
       quasis = [tagged.template.text];
     } else {
-      // Template with expressions: tag`hello ${x}!`
       const tmpl = tagged.template as ts.TemplateExpression;
       quasis = [tmpl.head.text];
       for (const span of tmpl.templateSpans) {
@@ -80,17 +81,14 @@ export const taggedTemplateExpressionLowerer: ExpressionLowerer = {
       }
     }
 
-    // First arg: array of static string parts
     const stringsArray: IRExpression = {
       kind: "ArrayLiteral", strategy: DYNAMIC,
       elements: quasis.map(q => ({ kind: "Literal" as const, value: q, strategy: DYNAMIC })),
     };
 
-    // Call: tag(strings, ...values)
     return {
       kind: "Call", strategy: DYNAMIC,
-      callee: tagExpr,
-      thisArg: null,
+      callee: tagExpr, thisArg: null,
       args: [stringsArray, ...valueExprs],
     };
   },
