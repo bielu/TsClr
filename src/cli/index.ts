@@ -119,10 +119,11 @@ program
   .description("Compile from package.json or source files")
   .option("-o, --output <dir>", "Output directory", "./.out")
   .option("-n, --name <name>", "Override assembly name")
+  .option("-r, --release", "Build in Release configuration")
   .action((targets: string[], opts) => {
     const resolved = resolveTarget(targets);
     const assemblyName = opts.name ?? resolved.assemblyName;
-    build(resolved.files, opts.output, assemblyName, false);
+    build(resolved.files, opts.output, assemblyName, false, !!opts.release);
   });
 
 program
@@ -130,13 +131,14 @@ program
   .description("Compile and run from package.json or source files")
   .option("-o, --output <dir>", "Output directory", "./.out")
   .option("-n, --name <name>", "Override assembly name")
+  .option("-r, --release", "Build in Release configuration")
   .action((targets: string[], opts) => {
     const resolved = resolveTarget(targets);
     const assemblyName = opts.name ?? resolved.assemblyName;
-    build(resolved.files, opts.output, assemblyName, true);
+    build(resolved.files, opts.output, assemblyName, true, !!opts.release);
   });
 
-function build(files: string[], outputDir: string, assemblyName: string, shouldRun: boolean): void {
+function build(files: string[], outputDir: string, assemblyName: string, shouldRun: boolean, release: boolean = false): void {
   const resolvedFiles = files.map(f => path.resolve(f));
 
   for (const f of resolvedFiles) {
@@ -175,7 +177,8 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
   }
 
   const ilprojPath = path.join(outDir, `${assemblyName}.ilproj`);
-  const runtimeDll = path.resolve(__dirname, "../../runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
+  const config = release ? "Release" : "Debug";
+  const runtimeDll = path.resolve(__dirname, `../../runtime/bin/${config}/net10.0/TsClr.Runtime.dll`);
   fs.writeFileSync(ilprojPath, `<Project Sdk="Microsoft.NET.Sdk.IL">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -198,9 +201,9 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
 
   // Build runtime if needed
   if (!fs.existsSync(runtimeDll)) {
-    console.log(`[tsclr] Building runtime...`);
+    console.log(`[tsclr] Building runtime (${config})...`);
     try {
-      execSync(`dotnet build "${RUNTIME_PROJECT}" -c Debug`, {
+      execSync(`dotnet build "${RUNTIME_PROJECT}" -c ${config}`, {
         encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (err: any) {
@@ -211,9 +214,9 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
   }
 
   // Build assembly
-  console.log(`[tsclr] Building .NET assembly...`);
+  console.log(`[tsclr] Building .NET assembly (${config})...`);
   try {
-    execSync(`dotnet build "${ilprojPath}"`, {
+    execSync(`dotnet build "${ilprojPath}" -c ${config}`, {
       cwd: outDir, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (err: any) {
@@ -223,7 +226,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     process.exit(1);
   }
 
-  const outputBinDir = path.join(outDir, "bin/Debug/net10.0");
+  const outputBinDir = path.join(outDir, `bin/${config}/net10.0`);
   const outputRuntimeDll = path.join(outputBinDir, "TsClr.Runtime.dll");
   if (!fs.existsSync(outputRuntimeDll)) {
     fs.copyFileSync(runtimeDll, outputRuntimeDll);
