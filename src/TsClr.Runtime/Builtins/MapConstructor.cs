@@ -56,6 +56,49 @@ public static class MapConstructor
             return JSValue.Undefined;
         }, 1);
 
+        proto.DefineMethod("entries", (thisArg, _) =>
+        {
+            var map = GetStorage(thisArg);
+            var entries = map.ToList();
+            return CreateIterator(realm, entries, kv =>
+            {
+                var pair = realm.CreateArray();
+                pair.Push(new JSString(kv.Key));
+                pair.Push(kv.Value);
+                return pair;
+            });
+        });
+
+        proto.DefineMethod("keys", (thisArg, _) =>
+        {
+            var map = GetStorage(thisArg);
+            var entries = map.ToList();
+            return CreateIterator(realm, entries, kv => new JSString(kv.Key));
+        });
+
+        proto.DefineMethod("values", (thisArg, _) =>
+        {
+            var map = GetStorage(thisArg);
+            var entries = map.ToList();
+            return CreateIterator(realm, entries, kv => kv.Value);
+        });
+
+        // Symbol.iterator -> entries
+        var iteratorKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+        proto.DefineOwnProperty(iteratorKey, PropertyDescriptor.Data(
+            new JSNativeFunction((thisArg, _) =>
+            {
+                var map = GetStorage(thisArg);
+                var entries = map.ToList();
+                return CreateIterator(realm, entries, kv =>
+                {
+                    var pair = realm.CreateArray();
+                    pair.Push(new JSString(kv.Key));
+                    pair.Push(kv.Value);
+                    return pair;
+                });
+            }), writable: true, enumerable: false, configurable: true));
+
         var ctor = new JSFunction(
             (_, args) => CreateMap(realm, proto),
             (args, _) => CreateMap(realm, proto),
@@ -95,5 +138,28 @@ public static class MapConstructor
     private static void UpdateSize(JSValue obj, int size)
     {
         obj.Set(new JSString("size"), new JSNumber(size));
+    }
+
+    private static JSObject CreateIterator<T>(Environment.Realm realm, List<T> items, Func<T, JSValue> transform)
+    {
+        var index = 0;
+        var iter = realm.CreateObject();
+        iter.DefineMethod("next", (_, __) =>
+        {
+            var result = realm.CreateObject();
+            if (index < items.Count)
+            {
+                result.Set(new JSString("value"), transform(items[index]));
+                result.Set(new JSString("done"), JSValue.False);
+                index++;
+            }
+            else
+            {
+                result.Set(new JSString("value"), JSValue.Undefined);
+                result.Set(new JSString("done"), JSValue.True);
+            }
+            return result;
+        });
+        return iter;
     }
 }

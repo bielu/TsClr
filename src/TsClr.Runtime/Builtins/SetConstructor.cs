@@ -41,6 +41,52 @@ public static class SetConstructor
             return JSValue.Undefined;
         });
 
+        proto.DefineMethod("forEach", (thisArg, args) =>
+        {
+            var set = GetStorage(thisArg);
+            var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+            foreach (var val in set)
+                callback.Call(JSValue.Undefined, [new JSString(val), new JSString(val), thisArg]);
+            return JSValue.Undefined;
+        }, 1);
+
+        proto.DefineMethod("entries", (thisArg, _) =>
+        {
+            var set = GetStorage(thisArg);
+            var items = set.ToList();
+            return CreateIterator(realm, items, v =>
+            {
+                var pair = realm.CreateArray();
+                pair.Push(new JSString(v));
+                pair.Push(new JSString(v));
+                return pair;
+            });
+        });
+
+        proto.DefineMethod("keys", (thisArg, _) =>
+        {
+            var set = GetStorage(thisArg);
+            var items = set.ToList();
+            return CreateIterator(realm, items, v => new JSString(v));
+        });
+
+        proto.DefineMethod("values", (thisArg, _) =>
+        {
+            var set = GetStorage(thisArg);
+            var items = set.ToList();
+            return CreateIterator(realm, items, v => new JSString(v));
+        });
+
+        // Symbol.iterator -> values
+        var iteratorKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+        proto.DefineOwnProperty(iteratorKey, PropertyDescriptor.Data(
+            new JSNativeFunction((thisArg, _) =>
+            {
+                var set = GetStorage(thisArg);
+                var items = set.ToList();
+                return CreateIterator(realm, items, v => new JSString(v));
+            }), writable: true, enumerable: false, configurable: true));
+
         var ctor = new JSFunction(
             (_, args) => CreateSet(realm, proto),
             (args, _) => CreateSet(realm, proto),
@@ -65,5 +111,28 @@ public static class SetConstructor
         storage = new HashSet<string>();
         _storages[obj.GetHashCode()] = storage;
         return storage;
+    }
+
+    private static JSObject CreateIterator(Environment.Realm realm, List<string> items, Func<string, JSValue> transform)
+    {
+        var index = 0;
+        var iter = realm.CreateObject();
+        iter.DefineMethod("next", (_, __) =>
+        {
+            var result = realm.CreateObject();
+            if (index < items.Count)
+            {
+                result.Set(new JSString("value"), transform(items[index]));
+                result.Set(new JSString("done"), JSValue.False);
+                index++;
+            }
+            else
+            {
+                result.Set(new JSString("value"), JSValue.Undefined);
+                result.Set(new JSString("done"), JSValue.True);
+            }
+            return result;
+        });
+        return iter;
     }
 }

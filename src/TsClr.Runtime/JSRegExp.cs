@@ -10,11 +10,16 @@ public class JSRegExp : JSObject
     public Regex DotNetRegex { get; }
     public string Pattern { get; }
     public string Flags { get; }
+    private int _lastIndex;
+    private bool _global;
+    private bool _sticky;
 
     public JSRegExp(string pattern, string flags = "")
     {
         Pattern = pattern;
         Flags = flags;
+        _global = flags.Contains('g');
+        _sticky = flags.Contains('y');
 
         var options = RegexOptions.None;
         if (flags.Contains('i')) options |= RegexOptions.IgnoreCase;
@@ -23,18 +28,58 @@ public class JSRegExp : JSObject
 
         DotNetRegex = new Regex(pattern, options);
 
+        // lastIndex as getter/setter
+        DefineOwnProperty("lastIndex", new PropertyDescriptor
+        {
+            Getter = new JSNativeFunction((_, __) => new JSNumber(_lastIndex)),
+            Setter = new JSNativeFunction((_, args) =>
+            {
+                _lastIndex = args.Length > 0 ? (int)args[0].ToNumber() : 0;
+                return Undefined;
+            }),
+            Enumerable = false,
+            Configurable = false
+        });
+
         // Install methods
         DefineMethod("test", (thisArg, args) =>
         {
             var input = args.Length > 0 ? args[0].ToStringJS() : "";
+            if (_global || _sticky)
+            {
+                var match = DotNetRegex.Match(input, Math.Min(_lastIndex, input.Length));
+                if (match.Success && (!_sticky || match.Index == _lastIndex))
+                {
+                    _lastIndex = match.Index + match.Length;
+                    return True;
+                }
+                _lastIndex = 0;
+                return False;
+            }
             return JSValue.FromBool(DotNetRegex.IsMatch(input));
         }, 1);
 
         DefineMethod("exec", (thisArg, args) =>
         {
             var input = args.Length > 0 ? args[0].ToStringJS() : "";
-            var match = DotNetRegex.Match(input);
-            if (!match.Success) return JSValue.Null;
+            Match match;
+            if (_global || _sticky)
+            {
+                var startAt = Math.Min(_lastIndex, input.Length);
+                match = DotNetRegex.Match(input, startAt);
+                if (!match.Success || (_sticky && match.Index != _lastIndex))
+                {
+                    _lastIndex = 0;
+                    return Null;
+                }
+                _lastIndex = match.Index + match.Length;
+            }
+            else
+            {
+                match = DotNetRegex.Match(input);
+                if (!match.Success) return Null;
+            }
+
             var realm = Environment.Realm.Current;
             var result = realm.CreateArray();
             result.Push(new JSString(match.Value));
@@ -43,7 +88,7 @@ public class JSRegExp : JSObject
             result.Set(new JSString("index"), new JSNumber(match.Index));
             result.Set(new JSString("input"), new JSString(input));
 
-            // Named groups → result.groups object
+            // Named groups -> result.groups object
             var hasNamedGroups = false;
             var groups = Environment.Realm.Current.CreateObject();
             foreach (var groupName in DotNetRegex.GetGroupNames())
@@ -62,9 +107,10 @@ public class JSRegExp : JSObject
 
         Set(new JSString("source"), new JSString(pattern));
         Set(new JSString("flags"), new JSString(flags));
-        Set(new JSString("global"), JSValue.FromBool(flags.Contains('g')));
+        Set(new JSString("global"), JSValue.FromBool(_global));
         Set(new JSString("ignoreCase"), JSValue.FromBool(flags.Contains('i')));
         Set(new JSString("multiline"), JSValue.FromBool(flags.Contains('m')));
+        Set(new JSString("sticky"), JSValue.FromBool(_sticky));
     }
 
     public override string ToStringJS() => $"/{Pattern}/{Flags}";

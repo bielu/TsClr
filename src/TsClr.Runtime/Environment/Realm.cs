@@ -92,10 +92,8 @@ public class Realm
         // JSON
         GlobalObject.Set(new JSString("JSON"), JSONObject.Create());
 
-        // Date (minimal — Date.now())
-        var dateCtor = new JSFunction((_, __) => new JSNumber(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), "Date", 0);
-        dateCtor.DefineMethod("now", (_, __) => new JSNumber(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), 0);
-        GlobalObject.Set(new JSString("Date"), dateCtor);
+        // Date (full implementation)
+        DateConstructor.Install(this);
 
         // Map, Set, Symbol, Promise
         MapConstructor.Install(this);
@@ -113,6 +111,13 @@ public class Realm
 
         // FinalizationRegistry
         FinalizationRegistryConstructor.Install(this);
+
+        // TypedArrays, ArrayBuffer, DataView
+        ArrayBufferConstructor.Install(this);
+        TypedArrayConstructor.Install(this);
+
+        // TextEncoder / TextDecoder
+        TextEncodingConstructor.Install(this);
 
         // Proxy & Reflect
         ProxyConstructor.Install(this);
@@ -163,6 +168,90 @@ public class Realm
                 return new JSNumber(result);
             return JSNumber.NaN;
         }, 1);
+
+        // URI encoding/decoding functions
+        GlobalObject.DefineMethod("encodeURIComponent", (_, args) =>
+        {
+            var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+            return new JSString(Uri.EscapeDataString(str));
+        }, 1);
+
+        GlobalObject.DefineMethod("decodeURIComponent", (_, args) =>
+        {
+            var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+            return new JSString(Uri.UnescapeDataString(str));
+        }, 1);
+
+        GlobalObject.DefineMethod("encodeURI", (_, args) =>
+        {
+            var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+            // encodeURI does NOT encode: A-Z a-z 0-9 ; , / ? : @ & = + $ - _ . ! ~ * ' ( ) #
+            var encoded = Uri.EscapeDataString(str);
+            // Un-escape characters that encodeURI preserves
+            encoded = encoded
+                .Replace("%3B", ";").Replace("%2C", ",").Replace("%2F", "/")
+                .Replace("%3F", "?").Replace("%3A", ":").Replace("%40", "@")
+                .Replace("%26", "&").Replace("%3D", "=").Replace("%2B", "+")
+                .Replace("%24", "$").Replace("%23", "#")
+                .Replace("%21", "!").Replace("%27", "'").Replace("%28", "(").Replace("%29", ")").Replace("%2A", "*");
+            return new JSString(encoded);
+        }, 1);
+
+        GlobalObject.DefineMethod("decodeURI", (_, args) =>
+        {
+            var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+            return new JSString(Uri.UnescapeDataString(str));
+        }, 1);
+
+        // structuredClone
+        GlobalObject.DefineMethod("structuredClone", (_, args) =>
+        {
+            var value = args.Length > 0 ? args[0] : JSValue.Undefined;
+            return StructuredClone(value, new Dictionary<JSObject, JSObject>());
+        }, 1);
+    }
+
+    private static JSValue StructuredClone(JSValue value, Dictionary<JSObject, JSObject> visited)
+    {
+        // Primitives are returned as-is
+        if (value.Type != JSType.Object || value.IsNullOrUndefined)
+            return value;
+
+        var obj = (JSObject)value;
+
+        // Check for circular references
+        if (visited.TryGetValue(obj, out var existing))
+            return existing;
+
+        if (value is JSArray srcArr)
+        {
+            var realm = Realm.Current;
+            var newArr = realm.CreateArray();
+            visited[obj] = newArr;
+            for (int i = 0; i < srcArr.ArrayLength; i++)
+                newArr.Push(StructuredClone(srcArr.GetIndex(i), visited));
+            // Clone non-index own properties
+            foreach (var key in srcArr.OwnPropertyKeys())
+            {
+                if (uint.TryParse(key, out _) || key == "length") continue;
+                var desc = srcArr.GetOwnPropertyDescriptor(key);
+                if (desc != null && desc.Enumerable)
+                    newArr.Set(new JSString(key), StructuredClone(desc.Value ?? JSValue.Undefined, visited));
+            }
+            return newArr;
+        }
+
+        // Regular object
+        var realm2 = Realm.Current;
+        var clone = realm2.CreateObject();
+        visited[obj] = clone;
+        foreach (var key in obj.OwnPropertyKeys())
+        {
+            var desc = obj.GetOwnPropertyDescriptor(key);
+            if (desc != null && desc.Enumerable && desc.IsDataDescriptor)
+                clone.Set(new JSString(key), StructuredClone(desc.Value ?? JSValue.Undefined, visited));
+        }
+        return clone;
     }
 
     public static Realm CreateDefault()
