@@ -9,8 +9,7 @@ import { compileAndRun } from "../helpers/compile-and-run";
 // === ES2015 (ES6) ===
 
 describe("ES2015: let/const scoping", () => {
-  it.skip("block scoping", async () => {
-    // Skipped: block scoping for let/const is a known limitation — all vars are function-scoped.
+  it("block scoping", async () => {
     const o = await compileAndRun(`{ let x = 1; } try { console.log(typeof x); } catch(e) { console.log("scoped"); }`);
     // x should not be accessible outside the block
     expect(o.trim()).toMatch(/undefined|scoped/);

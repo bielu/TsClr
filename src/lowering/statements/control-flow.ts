@@ -211,9 +211,114 @@ export const blockStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isBlock(node),
   lower: (node, ctx) => {
     const block = node as ts.Block;
-    return lowerBlockWithUsing(block.statements, ctx);
+    const result = lowerBlockWithUsing(block.statements, ctx);
+    // Mark let/const VarDecls inside bare blocks as block-scoped
+    markBlockScoped(result);
+    return result;
   },
 };
+
+let blockScopeCounter = 0;
+
+/**
+ * Rename let/const VarDecls inside bare blocks to unique names,
+ * and update all Identifier references within the block to match.
+ * This prevents block-scoped variables from leaking to outer scopes.
+ */
+function markBlockScoped(stmt: IRStatement): void {
+  if (stmt.kind !== "Block") return;
+  const scopeId = blockScopeCounter++;
+  const renames = new Map<string, string>();
+
+  // Collect let/const declarations in this block
+  for (const s of stmt.body) {
+    collectBlockScopedDecls(s, scopeId, renames);
+  }
+
+  // Rename all references within the block
+  if (renames.size > 0) {
+    for (const s of stmt.body) {
+      renameRefsInStmt(s, renames);
+    }
+  }
+}
+
+function collectBlockScopedDecls(stmt: IRStatement, scopeId: number, renames: Map<string, string>): void {
+  if (stmt.kind === "VarDecl" && (stmt.declKind === "let" || stmt.declKind === "const")) {
+    const newName = `${stmt.name}$b${scopeId}`;
+    renames.set(stmt.name, newName);
+    stmt.name = newName;
+    stmt.blockScoped = true;
+  } else if (stmt.kind === "Block") {
+    // Only rename direct children's vars, not nested blocks (they get their own scope)
+    for (const s of stmt.body) {
+      if (s.kind === "VarDecl" && (s.declKind === "let" || s.declKind === "const")) {
+        const newName = `${s.name}$b${scopeId}`;
+        renames.set(s.name, newName);
+        s.name = newName;
+        s.blockScoped = true;
+      }
+    }
+  }
+}
+
+function renameRefsInStmt(stmt: IRStatement, renames: Map<string, string>): void {
+  switch (stmt.kind) {
+    case "ExpressionStmt": renameRefsInExpr(stmt.expression, renames); break;
+    case "Return": if (stmt.value) renameRefsInExpr(stmt.value, renames); break;
+    case "VarDecl": if (stmt.init) renameRefsInExpr(stmt.init, renames); break;
+    case "Block": for (const s of stmt.body) renameRefsInStmt(s, renames); break;
+    case "If":
+      renameRefsInExpr(stmt.condition, renames);
+      renameRefsInStmt(stmt.then, renames);
+      if (stmt.else_) renameRefsInStmt(stmt.else_, renames);
+      break;
+    case "While": case "DoWhile":
+      renameRefsInExpr(stmt.condition, renames);
+      renameRefsInStmt(stmt.body, renames);
+      break;
+    case "For":
+      if (stmt.init) renameRefsInStmt(stmt.init, renames);
+      if (stmt.condition) renameRefsInExpr(stmt.condition, renames);
+      if (stmt.update) renameRefsInExpr(stmt.update, renames);
+      renameRefsInStmt(stmt.body, renames);
+      break;
+    case "ForOf":
+      renameRefsInExpr(stmt.iterable, renames);
+      renameRefsInStmt(stmt.body, renames);
+      break;
+    case "Throw": renameRefsInExpr(stmt.value, renames); break;
+    case "TryCatchFinally":
+      for (const s of stmt.tryBlock) renameRefsInStmt(s, renames);
+      if (stmt.catchBlock) for (const s of stmt.catchBlock) renameRefsInStmt(s, renames);
+      if (stmt.finallyBlock) for (const s of stmt.finallyBlock) renameRefsInStmt(s, renames);
+      break;
+  }
+}
+
+function renameRefsInExpr(expr: any, renames: Map<string, string>): void {
+  if (!expr) return;
+  if (expr.kind === "Identifier" && renames.has(expr.name)) {
+    expr.name = renames.get(expr.name)!;
+    return;
+  }
+  // Recurse into sub-expressions
+  for (const key of Object.keys(expr)) {
+    const val = expr[key];
+    if (val && typeof val === "object" && val.kind) {
+      renameRefsInExpr(val, renames);
+    }
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (item && typeof item === "object") {
+          if (item.kind) renameRefsInExpr(item, renames);
+          if (item.value && typeof item.value === "object" && item.value.kind) renameRefsInExpr(item.value, renames);
+          if (item.key && typeof item.key === "object" && item.key.kind) renameRefsInExpr(item.key, renames);
+        }
+      }
+    }
+  }
+}
 
 /** Lower a block of statements, handling `using` declarations by wrapping in try/finally */
 function lowerBlockWithUsing(statements: ts.NodeArray<ts.Statement> | readonly ts.Statement[], ctx: LoweringContext): IRStatement {

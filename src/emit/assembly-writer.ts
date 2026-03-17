@@ -435,12 +435,17 @@ export class AssemblyWriter {
   collectModuleVars(body: IRStatement[]): string[] {
     const vars: string[] = [];
     for (const stmt of body) {
-      if (stmt.kind === "Block") {
+      if (stmt.kind === "VarDecl") {
+        vars.push(stmt.name);
+      } else if (stmt.kind === "Block") {
+        // Only collect VarDecls from the immediate children of a Block
+        // (these come from the VarDecl lowerer wrapping multi-declarations).
+        // Do NOT recurse deeper — nested Blocks represent bare { } blocks
+        // where let/const should be block-scoped.
         for (const s of stmt.body) {
           if (s.kind === "VarDecl") vars.push(s.name);
         }
       }
-      if (stmt.kind === "VarDecl") vars.push(stmt.name);
     }
     return vars;
   }

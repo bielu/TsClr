@@ -77,6 +77,8 @@ export interface IRVarDecl {
   declKind: "let" | "const" | "var";
   init: IRExpression | null;
   strategy: EmissionStrategy;
+  /** If true, this variable is scoped to its enclosing block (let/const inside bare {}) */
+  blockScoped?: boolean;
 }
 
 export interface IRFunctionDecl {

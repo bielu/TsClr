@@ -115,6 +115,7 @@ export class EmitState {
   prescanLocals(stmts: IRStatement[]): void {
     for (const stmt of stmts) {
       if (stmt.kind === "VarDecl") {
+        if (stmt.blockScoped) continue; // block-scoped vars get locals on-demand in emitVarDecl
         if (this.moduleVarNames.has(stmt.name)) continue;
         if (this.canPromoteToFloat64(stmt.name, stmt.strategy) && stmt.init) continue;
         if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
