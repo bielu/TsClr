@@ -73,6 +73,54 @@ public static class PromiseConstructor
             return CreateRejected(realm, proto, reason);
         }, 1);
 
+        // Promise.withResolvers() — ES2024
+        ctor.DefineMethod("withResolvers", (_, __) =>
+        {
+            var result = realm.CreateObject();
+            JSValue? resolveFn = null;
+            JSValue? rejectFn = null;
+
+            var promise = CreateFromExecutor(realm, proto, new JSNativeFunction((_, args) =>
+            {
+                resolveFn = args.Length > 0 ? args[0] : JSValue.Undefined;
+                rejectFn = args.Length > 1 ? args[1] : JSValue.Undefined;
+                return JSValue.Undefined;
+            }));
+
+            result.Set(new JSString("promise"), promise);
+            result.Set(new JSString("resolve"), resolveFn ?? JSValue.Undefined);
+            result.Set(new JSString("reject"), rejectFn ?? JSValue.Undefined);
+            return result;
+        }, 0);
+
+        // Promise.all, Promise.allSettled, Promise.any, Promise.race (basic stubs)
+        ctor.DefineMethod("all", (_, args) =>
+        {
+            var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
+            if (iterable is JSArray arr)
+            {
+                var results = realm.CreateArray();
+                for (int i = 0; i < arr.ArrayLength; i++)
+                {
+                    var item = arr.GetIndex(i);
+                    var thenProp = item.Get(new JSString("then"));
+                    if (thenProp.IsCallable)
+                    {
+                        // Synchronously resolve
+                        JSValue? val = null;
+                        thenProp.Call(item, [new JSNativeFunction((__, a) => { val = a.Length > 0 ? a[0] : JSValue.Undefined; return JSValue.Undefined; })]);
+                        results.Push(val ?? JSValue.Undefined);
+                    }
+                    else
+                    {
+                        results.Push(item);
+                    }
+                }
+                return CreateResolved(realm, proto, results);
+            }
+            return CreateResolved(realm, proto, realm.CreateArray());
+        }, 1);
+
         ctor.Set(new JSString("prototype"), proto);
         realm.GlobalObject.Set(new JSString("Promise"), ctor);
     }

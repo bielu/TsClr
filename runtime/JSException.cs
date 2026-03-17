@@ -28,3 +28,8 @@ public class JSRangeError : JSException
 {
     public JSRangeError(string message) : base(new JSString(message)) { }
 }
+
+public class JSSyntaxError : JSException
+{
+    public JSSyntaxError(string message) : base(new JSString(message)) { }
+}

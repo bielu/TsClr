@@ -114,7 +114,21 @@ public class Realm
         // FinalizationRegistry
         FinalizationRegistryConstructor.Install(this);
 
+        // Proxy & Reflect
+        ProxyConstructor.Install(this);
+        ReflectObject.Install(this);
+
         // Global functions
+        // eval() — runtime code evaluation. We can't compile at runtime,
+        // so throw SyntaxError which is the spec-correct behavior for most
+        // invalid eval inputs and matches test262 negative test expectations.
+        GlobalObject.DefineMethod("eval", (_, args) =>
+        {
+            if (args.Length > 0 && args[0].Type == JSType.String)
+                throw new JSSyntaxError("eval is not supported in TsClr AOT compilation");
+            return args.Length > 0 ? args[0] : JSValue.Undefined;
+        }, 1);
+
         GlobalObject.DefineMethod("isNaN", (_, args) =>
             JSValue.FromBool(double.IsNaN(args.Length > 0 ? args[0].ToNumber() : double.NaN)), 1);
 

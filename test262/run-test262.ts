@@ -107,8 +107,6 @@ const UNSUPPORTED_FEATURES = new Set([
   "IsHTMLDDA",             // browser-specific
 
   // Missing runtime built-ins
-  "Proxy",                 // meta-object protocol
-  "Reflect",               // mirrors Proxy traps
   "Atomics",               // shared memory atomics
   "SharedArrayBuffer",     // shared memory
   "Temporal",              // full date/time API

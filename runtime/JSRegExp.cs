@@ -42,6 +42,21 @@ public class JSRegExp : JSObject
                 result.Push(match.Groups[i].Success ? new JSString(match.Groups[i].Value) : Undefined);
             result.Set(new JSString("index"), new JSNumber(match.Index));
             result.Set(new JSString("input"), new JSString(input));
+
+            // Named groups → result.groups object
+            var hasNamedGroups = false;
+            var groups = Environment.Realm.Current.CreateObject();
+            foreach (var groupName in DotNetRegex.GetGroupNames())
+            {
+                if (int.TryParse(groupName, out _)) continue; // skip numeric groups
+                var group = match.Groups[groupName];
+                if (group.Success)
+                {
+                    groups.Set(new JSString(groupName), new JSString(group.Value));
+                    hasNamedGroups = true;
+                }
+            }
+            result.Set(new JSString("groups"), hasNamedGroups ? (JSValue)groups : Undefined);
             return result;
         }, 1);
 
