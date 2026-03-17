@@ -11,7 +11,7 @@ import { compileAndRun } from "../helpers/compile-and-run";
 // ═══════════════════════════════════════════════════════
 
 describe("Async/Await", () => {
-  it.skip("basic async function returning a value (needs state machine transform)", async () => {
+  it("basic async function returning a value", async () => {
     const output = await compileAndRun(`
       async function getValue() {
         return 42;
@@ -21,7 +21,7 @@ describe("Async/Await", () => {
     expect(output.trim()).toBe("42");
   });
 
-  it.skip("await a resolved promise (needs state machine transform)", async () => {
+  it("await a resolved promise", async () => {
     const output = await compileAndRun(`
       async function main() {
         const val = await Promise.resolve(10);
@@ -32,7 +32,7 @@ describe("Async/Await", () => {
     expect(output.trim()).toBe("10");
   });
 
-  it.skip("sequential awaits (needs state machine transform)", async () => {
+  it("sequential awaits", async () => {
     const output = await compileAndRun(`
       async function step(n) { return n * 2; }
       async function main() {
@@ -52,7 +52,7 @@ describe("Async/Await", () => {
 // ═══════════════════════════════════════════════════════
 
 describe("Generators", () => {
-  it.skip("basic generator with yield (needs state machine transform)", async () => {
+  it("basic generator with yield", async () => {
     const output = await compileAndRun(`
       function* count() {
         yield 1;
@@ -68,7 +68,7 @@ describe("Generators", () => {
     expect(output.trim()).toBe("1\n2\n3\ntrue");
   });
 
-  it.skip("generator with for-of (needs state machine transform)", async () => {
+  it("generator with for-of", async () => {
     const output = await compileAndRun(`
       function* range(start, end) {
         for (let i = start; i < end; i++) {
@@ -304,7 +304,7 @@ describe("TS: const enum", () => {
 });
 
 describe("TS: Namespaces", () => {
-  it.skip("basic namespace with export (needs namespace lowering)", async () => {
+  it("basic namespace with export", async () => {
     const output = await compileAndRun(`
       namespace Geometry {
         export function area(r: number): number {

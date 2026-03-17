@@ -274,6 +274,38 @@ public static class JSRuntime
         return result;
     }
 
+    // === Iterator protocol for for-of ===
+    public static JSValue GetIterator(JSValue iterable)
+    {
+        var nextMethod = iterable.Get(new JSString("next"));
+        if (nextMethod.IsCallable) return iterable;
+
+        if (iterable is JSArray arr)
+        {
+            var realm = Environment.Realm.Current;
+            int index = 0;
+            var iter = realm.CreateObject();
+            iter.DefineMethod("next", (_, __) =>
+            {
+                var result = realm.CreateObject();
+                if (index < arr.ArrayLength)
+                {
+                    result.Set(new JSString("value"), arr.GetIndex(index++));
+                    result.Set(new JSString("done"), JSValue.False);
+                }
+                else
+                {
+                    result.Set(new JSString("value"), JSValue.Undefined);
+                    result.Set(new JSString("done"), JSValue.True);
+                }
+                return result;
+            });
+            return iter;
+        }
+
+        throw new JSTypeError($"{iterable.ToStringJS()} is not iterable");
+    }
+
     // === Object property copying (for class inheritance super() calls) ===
     public static void CopyProperties(JSObject target, JSValue source)
     {

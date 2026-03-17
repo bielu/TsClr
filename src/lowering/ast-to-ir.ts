@@ -18,6 +18,7 @@ import { variableStatementLowerer } from "./statements/variables";
 import { functionDeclarationLowerer } from "./statements/functions";
 import { classDeclarationLowerer } from "./statements/classes";
 import { enumDeclarationLowerer } from "./statements/enums";
+import { namespaceDeclarationLowerer } from "./statements/namespaces";
 import {
   ifStatementLowerer, whileStatementLowerer, doWhileStatementLowerer,
   forStatementLowerer, forOfStatementLowerer, forInStatementLowerer,
@@ -48,6 +49,8 @@ import {
   asExpressionLowerer, nonNullLowerer, satisfiesLowerer, parenthesizedLowerer,
 } from "./expressions/type-erasure";
 import { regexLiteralLowerer } from "./expressions/regex";
+import { awaitExpressionLowerer } from "./expressions/async";
+import { yieldExpressionLowerer } from "./expressions/yield";
 
 // === Statement lowerers registry (order matters — first match wins) ===
 const STATEMENT_LOWERERS: StatementLowerer[] = [
@@ -55,6 +58,7 @@ const STATEMENT_LOWERERS: StatementLowerer[] = [
   functionDeclarationLowerer,
   classDeclarationLowerer,
   enumDeclarationLowerer,
+  namespaceDeclarationLowerer,
   labeledStatementLowerer,
   ifStatementLowerer,
   whileStatementLowerer,
@@ -108,6 +112,10 @@ const EXPRESSION_LOWERERS: ExpressionLowerer[] = [
   functionExpressionLowerer,
   taggedTemplateExpressionLowerer,
   templateExpressionLowerer,
+
+  // Async & generators
+  awaitExpressionLowerer,
+  yieldExpressionLowerer,
 
   // Regex
   regexLiteralLowerer,

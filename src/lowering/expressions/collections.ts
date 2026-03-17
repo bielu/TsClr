@@ -2,6 +2,7 @@ import * as ts from "typescript";
 import type { IRExpression, IRObjectProperty, IRParam, IRStatement } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
+import { wrapReturnsInPromise } from "../async-helpers";
 
 export const objectLiteralLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isObjectLiteralExpression(node),
@@ -74,6 +75,8 @@ export const functionExpressionLowerer: ExpressionLowerer = {
       body.push({ kind: "Return", value: ctx.lowerExpression(n.body) });
     }
     body = ctx.injectParamDestructuring(n.parameters, body);
+    const isAsync = !!n.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
+    if (isAsync) body = wrapReturnsInPromise(body);
     return {
       kind: "Function",
       name: ts.isFunctionExpression(n) ? (n.name?.text ?? null) : null,
@@ -81,7 +84,7 @@ export const functionExpressionLowerer: ExpressionLowerer = {
       body,
       isArrow: ts.isArrowFunction(n),
       isGenerator: !!n.asteriskToken,
-      isAsync: !!n.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword),
+      isAsync,
       closureCaptures: [], strategy: DYNAMIC,
     };
   },

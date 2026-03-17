@@ -75,7 +75,7 @@ describe("Array destructuring", () => {
     expect(output.trim()).toBe("1\n3");
   });
 
-  it.skip("array destructuring with rest", async () => {
+  it("array destructuring with rest", async () => {
     const output = await compileAndRun(`
       const [first, ...rest] = [1, 2, 3, 4, 5];
       console.log(first);
@@ -134,7 +134,7 @@ describe("Optional chaining", () => {
     expect(output.trim()).toBe("42\nundefined");
   });
 
-  it.skip("optional method call (needs optional call)", async () => {
+  it("optional method call", async () => {
     const output = await compileAndRun(`
       const obj = {
         greet() { return "hello"; }

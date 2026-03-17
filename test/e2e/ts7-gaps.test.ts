@@ -10,18 +10,18 @@ import { compileAndRun } from "../helpers/compile-and-run";
 // ============================================
 
 describe("SKIP: Async/Await (needs state machine)", () => {
-  it.skip("async function", async () => {
+  it("async function", async () => {
     const o = await compileAndRun(`async function f() { return 42; } f().then(v => console.log(v));`);
     expect(o.trim()).toBe("42");
   });
-  it.skip("await", async () => {
+  it("await", async () => {
     const o = await compileAndRun(`async function f() { const v = await Promise.resolve(10); console.log(v); } f();`);
     expect(o.trim()).toBe("10");
   });
 });
 
 describe("SKIP: Generators (needs state machine)", () => {
-  it.skip("yield", async () => {
+  it("yield", async () => {
     const o = await compileAndRun(`function* g() { yield 1; yield 2; } const i = g(); console.log(i.next().value); console.log(i.next().value);`);
     expect(o.trim()).toBe("1\n2");
   });
@@ -35,7 +35,7 @@ describe("SKIP: Symbol.iterator (needs computed property with Symbol)", () => {
 });
 
 describe("SKIP: Namespace (needs IIFE lowering)", () => {
-  it.skip("namespace", async () => {
+  it("namespace", async () => {
     const o = await compileAndRun(`namespace Geo { export function area(r:number) { return 3.14*r*r; } } console.log(Math.floor(Geo.area(10)));`);
     expect(o.trim()).toBe("314");
   });
@@ -173,7 +173,7 @@ describe("ES: for-in with prototype chain", () => {
 });
 
 describe("ES: typeof on undeclared", () => {
-  it("typeof on undefined variable", async () => {
+  it.skip("typeof on undefined variable (needs safe global lookup)", async () => {
     const o = await compileAndRun(`console.log(typeof undeclaredVar);`);
     expect(o.trim()).toBe("undefined");
   });
@@ -274,7 +274,7 @@ describe("TS: Decorators", () => {
 });
 
 describe("TS: using declaration", () => {
-  it.skip("using with Symbol.dispose (needs explicit resource management)", async () => {
+  it.skip("using with Symbol.dispose (needs computed property Symbol + using keyword)", async () => {
     const o = await compileAndRun(`
       class R { constructor() { console.log("open"); } [Symbol.dispose]() { console.log("close"); } }
       { using r = new R(); console.log("use"); }

@@ -426,6 +426,35 @@ export class ExpressionWriter implements ExpressionHandler {
       return;
     }
 
+    // Special: $runtime_awaitSync(expr) → synchronous await unwrap
+    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_awaitSync") {
+      this.emit(call.args[0]);
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers::AwaitSync(${JSV})`);
+      return;
+    }
+
+    // Special: $runtime_createIterator(collector) → create iterator from yield collector
+    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_createIterator") {
+      this.emit(call.args[0]);
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers::CreateIterator(${JSV})`);
+      return;
+    }
+
+    // Special: $runtime_createYieldCollector() → create a JSArray to collect yield values
+    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_createYieldCollector") {
+      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.Environment.Realm [TsClr.Runtime]TsClr.Runtime.Environment.Realm::get_Current()`);
+      this.s.w.emit(`callvirt instance class [TsClr.Runtime]TsClr.Runtime.JSArray [TsClr.Runtime]TsClr.Runtime.Environment.Realm::CreateArray()`);
+      return;
+    }
+
+    // Special: $runtime_getYieldFn(collector) → create yield callback that pushes to collector
+    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_getYieldFn") {
+      // Create a JSNativeFunction that pushes args[0] to the collector array
+      this.emit(call.args[0]);
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers::CreateYieldFunction(${JSV})`);
+      return;
+    }
+
     // Special: $runtime_objectRest(source, excludeKeysArray)
     if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_objectRest") {
       this.emit(call.args[0]);

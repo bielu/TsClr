@@ -310,67 +310,63 @@ export class StatementWriter implements StatementHandler {
   }
 
   private emitForOf(stmt: { variable: string; iterable: IRExpression; body: IRStatement; label?: string }): void {
-    // For MVP: assume iterable is a JSArray and loop by index
+    // Iterator protocol: get iterator, call .next() in a loop, check .done
     if (!this.s.locals.has(stmt.variable)) {
       this.s.addLocal(stmt.variable, JSV);
     }
-    const idxLocal = "$forof_idx_" + this.s.w.newLabel("");
-    const arrLocal = "$forof_arr_" + this.s.w.newLabel("");
-    this.s.addLocal(idxLocal, "int32");
-    this.s.addLocal(arrLocal, JSV);
+    const iterLocal = "$forof_iter_" + this.s.w.newLabel("");
+    const resultLocal = "$forof_result_" + this.s.w.newLabel("");
+    this.s.addLocal(iterLocal, JSV);
+    this.s.addLocal(resultLocal, JSV);
 
-    // Store the iterable
+    // Get the iterator: JSRuntime.GetIterator(iterable)
     this.s.expressions.emit(stmt.iterable);
-    this.s.storeLocal(arrLocal);
-
-    // i = 0
-    this.s.w.emit(`ldc.i4.0`);
-    this.s.storeLocal(idxLocal);
+    this.s.w.emit(`call ${JSV} ${JSRT}::GetIterator(${JSV})`);
+    this.s.storeLocal(iterLocal);
 
     const condLabel = this.s.w.newLabel("FOROF_COND");
     const bodyLabel = this.s.w.newLabel("FOROF_BODY");
     const endLabel = this.s.w.newLabel("FOROF_END");
 
-    // Register break/continue targets
     this.s.loopBreakStack.push(endLabel);
     this.s.loopContinueStack.push(condLabel);
     if (stmt.label) {
       this.s.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
     }
 
-    this.s.w.emit(`br ${condLabel}`);
-    this.s.w.emit(`${bodyLabel}:`);
+    this.s.w.emit(`${condLabel}:`);
+    // result = iterator.next()
+    this.s.loadLocal(iterLocal);
+    this.s.w.emit(`ldstr "next"`);
+    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    // Stack: [nextFn]
+    this.s.loadLocal(iterLocal);
+    this.s.w.emit(`ldc.i4.0`);
+    this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Call(${JSV}, ${JSV}[])`);
+    this.s.storeLocal(resultLocal);
 
-    // variable = arr[i]
-    this.s.loadLocal(arrLocal);
-    this.s.loadLocal(idxLocal);
-    this.s.w.emit(`conv.r8`);
-    this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+    // Check result.done
+    this.s.loadLocal(resultLocal);
+    this.s.w.emit(`ldstr "done"`);
+    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    this.s.w.emit(`callvirt instance bool ${JSV}::ToBoolean()`);
+    this.s.w.emit(`brtrue ${endLabel}`);
+
+    // variable = result.value
+    this.s.loadLocal(resultLocal);
+    this.s.w.emit(`ldstr "value"`);
+    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
     this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
     this.s.storeLocal(stmt.variable);
 
     this.emit(stmt.body);
 
-    // i++
-    this.s.loadLocal(idxLocal);
-    this.s.w.emit(`ldc.i4.1`);
-    this.s.w.emit(`add`);
-    this.s.storeLocal(idxLocal);
-
-    this.s.w.emit(`${condLabel}:`);
-    // i < arr.length
-    this.s.loadLocal(idxLocal);
-    this.s.w.emit(`conv.r8`);
-    this.s.loadLocal(arrLocal);
-    this.s.w.emit(`ldstr "length"`);
-    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
-    this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
-    this.s.w.emit(`clt`);
-    this.s.w.emit(`brtrue ${bodyLabel}`);
+    this.s.w.emit(`br ${condLabel}`);
     this.s.w.emit(`${endLabel}:`);
 
-    // Unregister break/continue targets
     this.s.loopBreakStack.pop();
     this.s.loopContinueStack.pop();
     if (stmt.label) {
