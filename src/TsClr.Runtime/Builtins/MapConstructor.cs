@@ -104,6 +104,32 @@ public static class MapConstructor
             (args, _) => CreateMap(realm, proto),
             "Map", 0
         );
+        // Map.groupBy(iterable, keyFn) — ES2024
+        ctor.DefineMethod("groupBy", (_, args) =>
+        {
+            var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
+            var keyFn = args.Length > 1 ? args[1] : JSValue.Undefined;
+            var mapObj = CreateMap(realm, proto);
+            var storage = GetStorage(mapObj);
+
+            if (iterable is JSArray arr)
+            {
+                for (int i = 0; i < arr.ArrayLength; i++)
+                {
+                    var elem = arr.GetIndex(i);
+                    var key = keyFn.Call(JSValue.Undefined, [elem, new JSNumber(i)]).ToStringJS();
+                    if (!storage.TryGetValue(key, out var group))
+                    {
+                        group = realm.CreateArray();
+                        storage[key] = group;
+                    }
+                    ((JSArray)group).Push(elem);
+                }
+            }
+            UpdateSize(mapObj, storage.Count);
+            return mapObj;
+        }, 2);
+
         ctor.Set(new JSString("prototype"), proto);
         realm.GlobalObject.Set(new JSString("Map"), ctor);
     }

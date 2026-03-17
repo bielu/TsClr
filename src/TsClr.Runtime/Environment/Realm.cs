@@ -82,6 +82,16 @@ public class Realm
                 chars[i] = (char)(int)args[i].ToNumber();
             return new JSString(new string(chars));
         }, 1);
+        stringCtor.DefineMethod("fromCodePoint", (_, args) =>
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var arg in args)
+            {
+                var cp = (int)arg.ToNumber();
+                sb.Append(char.ConvertFromUtf32(cp));
+            }
+            return new JSString(sb.ToString());
+        }, 1);
         GlobalObject.Set(new JSString("String"), stringCtor);
 
         // Boolean constructor / function — Boolean(value) converts to boolean
@@ -122,6 +132,36 @@ public class Realm
         // Proxy & Reflect
         ProxyConstructor.Install(this);
         ReflectObject.Install(this);
+
+        // SharedArrayBuffer & Atomics
+        SharedArrayBufferConstructor.Install(this);
+        AtomicsObject.Install(this);
+
+        // Iterator helpers (ES2025)
+        IteratorHelpers.Install(this);
+
+        // RegExp constructor with escape
+        var regExpCtor = new JSFunction(
+            (_, args) =>
+            {
+                var pattern = args.Length > 0 ? args[0].ToStringJS() : "";
+                var flags = args.Length > 1 ? args[1].ToStringJS() : "";
+                return new JSRegExp(pattern, flags);
+            },
+            (args, _) =>
+            {
+                var pattern = args.Length > 0 ? args[0].ToStringJS() : "";
+                var flags = args.Length > 1 ? args[1].ToStringJS() : "";
+                return new JSRegExp(pattern, flags);
+            },
+            "RegExp", 2
+        );
+        regExpCtor.DefineMethod("escape", (_, args) =>
+        {
+            var str = args.Length > 0 ? args[0].ToStringJS() : "";
+            return new JSString(System.Text.RegularExpressions.Regex.Escape(str));
+        }, 1);
+        GlobalObject.Set(new JSString("RegExp"), regExpCtor);
 
         // Global functions
         // eval() — runtime code evaluation. We can't compile at runtime,

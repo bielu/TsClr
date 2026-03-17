@@ -277,4 +277,21 @@ public static class PromiseConstructor
         ctor.Set(new JSString("prototype"), proto);
         realm.GlobalObject.Set(new JSString("Promise"), ctor);
     }
+
+    /// <summary>
+    /// Create a Promise that resolves to the result of the given function.
+    /// Used by Array.fromAsync and similar APIs.
+    /// </summary>
+    public static JSPromise CreateResolvedPromise(Environment.Realm realm, Func<JSValue> fn)
+    {
+        try
+        {
+            var result = fn();
+            return JSPromise.Resolved(result);
+        }
+        catch (Exception ex)
+        {
+            return JSPromise.Rejected(new JSString(ex.Message));
+        }
+    }
 }

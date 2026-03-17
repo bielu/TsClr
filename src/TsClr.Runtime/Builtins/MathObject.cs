@@ -66,6 +66,76 @@ public static class MathObject
         var rng = new Random();
         math.DefineMethod("random", (_, _) => new JSNumber(rng.NextDouble()));
 
+        math.DefineMethod("clz32", (_, args) =>
+        {
+            var n = args.Length > 0 ? (uint)(int)args[0].ToNumber() : 0u;
+            if (n == 0) return new JSNumber(32);
+            return new JSNumber(System.Numerics.BitOperations.LeadingZeroCount(n));
+        }, 1);
+
+        math.DefineMethod("imul", (_, args) =>
+        {
+            var a = args.Length > 0 ? (int)args[0].ToNumber() : 0;
+            var b = args.Length > 1 ? (int)args[1].ToNumber() : 0;
+            return new JSNumber(a * b);
+        }, 2);
+
+        math.DefineMethod("fround", (_, args) =>
+        {
+            var n = args.Length > 0 ? args[0].ToNumber() : double.NaN;
+            return new JSNumber((float)n);
+        }, 1);
+
+        math.DefineMethod("hypot", (_, args) =>
+        {
+            if (args.Length == 0) return new JSNumber(0);
+            double sum = 0;
+            foreach (var a in args)
+            {
+                var n = a.ToNumber();
+                if (double.IsInfinity(n)) return JSNumber.PositiveInfinity;
+                sum += n * n;
+            }
+            return new JSNumber(Math.Sqrt(sum));
+        });
+
+        // Math.sumPrecise — Kahan compensated summation on an iterable of numbers
+        math.DefineMethod("sumPrecise", (_, args) =>
+        {
+            if (args.Length == 0) return new JSNumber(0);
+            var iterable = args[0];
+
+            // Kahan summation
+            double sum = 0.0;
+            double c = 0.0; // compensation
+
+            // Support arrays and iterables with next()
+            if (iterable is JSArray arr)
+            {
+                for (int i = 0; i < arr.ArrayLength; i++)
+                {
+                    var y = arr.GetIndex(i).ToNumber() - c;
+                    var t = sum + y;
+                    c = (t - sum) - y;
+                    sum = t;
+                }
+            }
+            else if (iterable is JSObject obj && obj.Has(new JSString("next")))
+            {
+                while (true)
+                {
+                    var result = iterable.Get(new JSString("next")).Call(iterable, []);
+                    if (result.Get(new JSString("done")).ToBoolean()) break;
+                    var y = result.Get(new JSString("value")).ToNumber() - c;
+                    var t = sum + y;
+                    c = (t - sum) - y;
+                    sum = t;
+                }
+            }
+
+            return new JSNumber(sum);
+        }, 1);
+
         return math;
     }
 

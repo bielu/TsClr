@@ -9,6 +9,7 @@ public static class ErrorConstructor
     public static void Install(Environment.Realm realm)
     {
         var errorProto = CreateErrorPrototype(realm, "Error");
+        _errorPrototype = errorProto;
         var typeErrorProto = CreateErrorPrototype(realm, "TypeError");
         typeErrorProto.Prototype = errorProto;
         var rangeErrorProto = CreateErrorPrototype(realm, "RangeError");
@@ -41,6 +42,10 @@ public static class ErrorConstructor
 
         return proto;
     }
+
+    private static JSObject? _errorPrototype;
+
+    internal static JSObject? ErrorPrototype => _errorPrototype;
 
     private static void InstallConstructor(Environment.Realm realm, string name, JSObject proto)
     {
@@ -92,6 +97,26 @@ public static class ErrorConstructor
 
         ctor.Set(new JSString("prototype"), proto);
         proto.Set(new JSString("constructor"), ctor);
+
+        // Error.isError — only on the base Error constructor
+        if (name == "Error")
+        {
+            ctor.DefineMethod("isError", (_, args) =>
+            {
+                if (args.Length == 0) return JSValue.False;
+                var val = args[0];
+                if (val is not JSObject obj) return JSValue.False;
+                // Walk prototype chain looking for Error.prototype
+                var current = obj.Prototype;
+                while (current is JSObject currentObj)
+                {
+                    if (ReferenceEquals(currentObj, _errorPrototype))
+                        return JSValue.True;
+                    current = currentObj.Prototype;
+                }
+                return JSValue.False;
+            }, 1);
+        }
 
         realm.GlobalObject.Set(new JSString(name), ctor);
     }

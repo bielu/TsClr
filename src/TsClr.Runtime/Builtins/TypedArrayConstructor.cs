@@ -37,6 +37,7 @@ public static class TypedArrayConstructor
         InstallTypedArray(realm, "Uint32Array", 4);
         InstallTypedArray(realm, "Float32Array", 4);
         InstallTypedArray(realm, "Float64Array", 8);
+        InstallTypedArray(realm, "Float16Array", 2);
         InstallTypedArray(realm, "BigInt64Array", 8);
         InstallTypedArray(realm, "BigUint64Array", 8);
     }
@@ -56,6 +57,48 @@ public static class TypedArrayConstructor
 
         ctor.Set(new JSString("BYTES_PER_ELEMENT"), new JSNumber(bytesPerElement));
         ctor.Set(new JSString("prototype"), proto);
+
+        // Uint8Array-specific: fromBase64, fromHex, toBase64, toHex
+        if (name == "Uint8Array")
+        {
+            ctor.DefineMethod("fromBase64", (_, args) =>
+            {
+                var str = args.Length > 0 ? args[0].ToStringJS() : "";
+                byte[] bytes;
+                try { bytes = Convert.FromBase64String(str); }
+                catch { bytes = Array.Empty<byte>(); }
+                var data = new TypedArrayData(bytes, 0, bytes.Length, 1, "Uint8Array");
+                return BuildObject(realm, proto, "Uint8Array", 1, data);
+            }, 1);
+
+            ctor.DefineMethod("fromHex", (_, args) =>
+            {
+                var str = args.Length > 0 ? args[0].ToStringJS() : "";
+                var bytes = new byte[str.Length / 2];
+                for (int i = 0; i < bytes.Length; i++)
+                    bytes[i] = Convert.ToByte(str.Substring(i * 2, 2), 16);
+                var data = new TypedArrayData(bytes, 0, bytes.Length, 1, "Uint8Array");
+                return BuildObject(realm, proto, "Uint8Array", 1, data);
+            }, 1);
+
+            proto.DefineMethod("toBase64", (thisArg, _) =>
+            {
+                var data = GetDataOrThrow(thisArg);
+                var segment = new byte[data.Length];
+                Array.Copy(data.Buffer, data.ByteOffset, segment, 0, data.Length);
+                return new JSString(Convert.ToBase64String(segment));
+            }, 0);
+
+            proto.DefineMethod("toHex", (thisArg, _) =>
+            {
+                var data = GetDataOrThrow(thisArg);
+                var sb = new System.Text.StringBuilder(data.Length * 2);
+                for (int i = 0; i < data.Length; i++)
+                    sb.Append(data.Buffer[data.ByteOffset + i].ToString("x2"));
+                return new JSString(sb.ToString());
+            }, 0);
+        }
+
         realm.GlobalObject.Set(new JSString(name), ctor);
     }
 
@@ -425,6 +468,7 @@ public static class TypedArrayConstructor
         {
             "Int8Array" => (sbyte)data.Buffer[byteIdx],
             "Uint8Array" or "Uint8ClampedArray" => data.Buffer[byteIdx],
+            "Float16Array" => (double)BitConverter.ToHalf(data.Buffer, byteIdx),
             "Int16Array" => BitConverter.ToInt16(data.Buffer, byteIdx),
             "Uint16Array" => BitConverter.ToUInt16(data.Buffer, byteIdx),
             "Int32Array" => BitConverter.ToInt32(data.Buffer, byteIdx),
@@ -451,6 +495,10 @@ public static class TypedArrayConstructor
                 break;
             case "Uint8ClampedArray":
                 data.Buffer[byteIdx] = (byte)Math.Clamp((int)value, 0, 255);
+                break;
+            case "Float16Array":
+                bytes = BitConverter.GetBytes((Half)value);
+                Array.Copy(bytes, 0, data.Buffer, byteIdx, 2);
                 break;
             case "Int16Array":
                 bytes = BitConverter.GetBytes((short)value);

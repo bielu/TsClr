@@ -77,6 +77,84 @@ public static class SetConstructor
             return CreateIterator(realm, items, v => new JSString(v));
         });
 
+        // ES2025 Set methods
+        proto.DefineMethod("union", (thisArg, args) =>
+        {
+            var set = GetStorage(thisArg);
+            var otherSet = GetStorage(args.Length > 0 ? args[0] : JSValue.Undefined);
+            var result = CreateSet(realm, proto);
+            var resultSet = GetStorage(result);
+            foreach (var v in set) resultSet.Add(v);
+            foreach (var v in otherSet) resultSet.Add(v);
+            result.Set(new JSString("size"), new JSNumber(resultSet.Count));
+            return result;
+        }, 1);
+
+        proto.DefineMethod("intersection", (thisArg, args) =>
+        {
+            var set = GetStorage(thisArg);
+            var otherSet = GetStorage(args.Length > 0 ? args[0] : JSValue.Undefined);
+            var result = CreateSet(realm, proto);
+            var resultSet = GetStorage(result);
+            foreach (var v in set)
+                if (otherSet.Contains(v)) resultSet.Add(v);
+            result.Set(new JSString("size"), new JSNumber(resultSet.Count));
+            return result;
+        }, 1);
+
+        proto.DefineMethod("difference", (thisArg, args) =>
+        {
+            var set = GetStorage(thisArg);
+            var otherSet = GetStorage(args.Length > 0 ? args[0] : JSValue.Undefined);
+            var result = CreateSet(realm, proto);
+            var resultSet = GetStorage(result);
+            foreach (var v in set)
+                if (!otherSet.Contains(v)) resultSet.Add(v);
+            result.Set(new JSString("size"), new JSNumber(resultSet.Count));
+            return result;
+        }, 1);
+
+        proto.DefineMethod("symmetricDifference", (thisArg, args) =>
+        {
+            var set = GetStorage(thisArg);
+            var otherSet = GetStorage(args.Length > 0 ? args[0] : JSValue.Undefined);
+            var result = CreateSet(realm, proto);
+            var resultSet = GetStorage(result);
+            foreach (var v in set)
+                if (!otherSet.Contains(v)) resultSet.Add(v);
+            foreach (var v in otherSet)
+                if (!set.Contains(v)) resultSet.Add(v);
+            result.Set(new JSString("size"), new JSNumber(resultSet.Count));
+            return result;
+        }, 1);
+
+        proto.DefineMethod("isSubsetOf", (thisArg, args) =>
+        {
+            var set = GetStorage(thisArg);
+            var otherSet = GetStorage(args.Length > 0 ? args[0] : JSValue.Undefined);
+            foreach (var v in set)
+                if (!otherSet.Contains(v)) return JSValue.False;
+            return JSValue.True;
+        }, 1);
+
+        proto.DefineMethod("isSupersetOf", (thisArg, args) =>
+        {
+            var set = GetStorage(thisArg);
+            var otherSet = GetStorage(args.Length > 0 ? args[0] : JSValue.Undefined);
+            foreach (var v in otherSet)
+                if (!set.Contains(v)) return JSValue.False;
+            return JSValue.True;
+        }, 1);
+
+        proto.DefineMethod("isDisjointFrom", (thisArg, args) =>
+        {
+            var set = GetStorage(thisArg);
+            var otherSet = GetStorage(args.Length > 0 ? args[0] : JSValue.Undefined);
+            foreach (var v in set)
+                if (otherSet.Contains(v)) return JSValue.False;
+            return JSValue.True;
+        }, 1);
+
         // Symbol.iterator -> values
         var iteratorKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
         proto.DefineOwnProperty(iteratorKey, PropertyDescriptor.Data(

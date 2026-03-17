@@ -353,6 +353,32 @@ public static class ObjectStatics
             return JSValue.FromBool(jsObj.GetOwnPropertyDescriptor(key) != null);
         }, 2);
 
+        // Object.groupBy(iterable, keyFn) — ES2024
+        objectCtor.DefineMethod("groupBy", (_, args) =>
+        {
+            var realm = Environment.Realm.Current;
+            var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
+            var keyFn = args.Length > 1 ? args[1] : JSValue.Undefined;
+            var result = realm.CreateObject();
+
+            if (iterable is JSArray arr)
+            {
+                for (int i = 0; i < arr.ArrayLength; i++)
+                {
+                    var elem = arr.GetIndex(i);
+                    var key = keyFn.Call(JSValue.Undefined, [elem, new JSNumber(i)]).ToStringJS();
+                    var group = result.Get(new JSString(key));
+                    if (group.IsNullOrUndefined)
+                    {
+                        group = realm.CreateArray();
+                        result.Set(new JSString(key), group);
+                    }
+                    ((JSArray)group).Push(elem);
+                }
+            }
+            return result;
+        }, 2);
+
         // Object.prototype — set it on the constructor
         objectCtor.Set(new JSString("prototype"), Environment.Realm.Current.ObjectPrototype);
 
