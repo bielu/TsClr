@@ -772,14 +772,33 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`call void ${JSRT}::CopyProperties(${JSOBJ}, ${JSV})`);
         continue;
       }
-      this.s.w.emit(`dup`);
-      if (typeof prop.key === "string") {
-        this.s.w.emit(`ldstr "${escapeILString(prop.key)}"`);
-        this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+      // For complex property values (calls, nested objects), emit to a temp
+      // local first to avoid deep stack nesting that causes InvalidProgramException.
+      const needsTemp = prop.value.kind === "Call" || prop.value.kind === "New"
+        || prop.value.kind === "ObjectLiteral" || prop.value.kind === "ArrayLiteral";
+      if (needsTemp) {
+        const tmpVal = "$objprop_" + this.s.w.newLabel("");
+        if (!this.s.locals.has(tmpVal)) this.s.addLocal(tmpVal, JSV);
+        this.emit(prop.value);
+        this.s.storeLocal(tmpVal);
+        this.s.w.emit(`dup`);
+        if (typeof prop.key === "string") {
+          this.s.w.emit(`ldstr "${escapeILString(prop.key)}"`);
+          this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+        } else {
+          this.emit(prop.key);
+        }
+        this.s.loadLocal(tmpVal);
       } else {
-        this.emit(prop.key);
+        this.s.w.emit(`dup`);
+        if (typeof prop.key === "string") {
+          this.s.w.emit(`ldstr "${escapeILString(prop.key)}"`);
+          this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+        } else {
+          this.emit(prop.key);
+        }
+        this.emit(prop.value);
       }
-      this.emit(prop.value);
       this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
       this.s.w.emit(`pop`);
     }

@@ -14,12 +14,24 @@ public static class CryptoApi
         // crypto.getRandomValues(typedArray)
         crypto.DefineMethod("getRandomValues", (_, args) =>
         {
-            if (args.Length > 0 && args[0] is JSArray arr)
+            if (args.Length > 0 && args[0] is JSObject obj)
             {
-                var bytes = RandomNumberGenerator.GetBytes(arr.ArrayLength);
-                for (int i = 0; i < arr.ArrayLength && i < bytes.Length; i++)
-                    arr.SetIndex(i, new JSNumber(bytes[i]));
-                return arr;
+                // Try TypedArray first
+                var data = Builtins.TypedArrayConstructor.GetData(obj);
+                if (data != null)
+                {
+                    var randomBytes = RandomNumberGenerator.GetBytes(data.Length * data.BytesPerElement);
+                    Array.Copy(randomBytes, 0, data.Buffer, data.ByteOffset, randomBytes.Length);
+                    return obj;
+                }
+                // Fallback to JSArray
+                if (args[0] is JSArray arr)
+                {
+                    var bytes = RandomNumberGenerator.GetBytes(arr.ArrayLength);
+                    for (int i = 0; i < arr.ArrayLength && i < bytes.Length; i++)
+                        arr.SetIndex(i, new JSNumber(bytes[i]));
+                    return arr;
+                }
             }
             return args.Length > 0 ? args[0] : JSValue.Undefined;
         }, 1);

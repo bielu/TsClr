@@ -13,7 +13,8 @@ export const objectLiteralLowerer: ExpressionLowerer = {
     for (const prop of n.properties) {
       if (ts.isPropertyAssignment(prop)) {
         const key = ts.isComputedPropertyName(prop.name)
-          ? ctx.lowerExpression(prop.name.expression) : prop.name.getText();
+          ? ctx.lowerExpression(prop.name.expression)
+          : ts.isStringLiteral(prop.name) ? prop.name.text : prop.name.getText();
         properties.push({ key, value: ctx.lowerExpression(prop.initializer), isComputed: ts.isComputedPropertyName(prop.name), isSpread: false });
       } else if (ts.isShorthandPropertyAssignment(prop)) {
         properties.push({ key: prop.name.text, value: { kind: "Identifier", name: prop.name.text, binding: "local", strategy: DYNAMIC }, isComputed: false, isSpread: false });

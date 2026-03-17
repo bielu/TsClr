@@ -172,3 +172,67 @@ describe("Higher-order functions", () => {
     expect(output.trim()).toBe("11");
   });
 });
+
+describe("Object literal with complex property values", () => {
+  it("call expression as property value", async () => {
+    const output = await compileAndRun(`
+      function double(x: number): number { return x * 2; }
+      const obj = { value: double(21) };
+      console.log(obj.value);
+    `);
+    expect(output.trim()).toBe("42");
+  });
+
+  it("method call as property value (JSON.stringify)", async () => {
+    const output = await compileAndRun(`
+      const obj = { data: JSON.stringify({ a: 1, b: 2 }) };
+      console.log(obj.data);
+    `);
+    expect(output.trim()).toBe('{"a":1,"b":2}');
+  });
+
+  it("nested object literal as property value with call values", async () => {
+    const output = await compileAndRun(`
+      function tag(s: string): string { return "[" + s + "]"; }
+      const obj = {
+        meta: { label: tag("hello"), count: [1, 2, 3].length },
+        body: JSON.stringify({ x: 1 }),
+      };
+      console.log(obj.meta.label);
+      console.log(obj.meta.count);
+      console.log(obj.body);
+    `);
+    expect(output.trim()).toBe('[hello]\n3\n{"x":1}');
+  });
+
+  it("deeply nested object with call in innermost value", async () => {
+    const output = await compileAndRun(`
+      const result = {
+        level1: {
+          level2: {
+            value: Math.max(10, 20, 30),
+          },
+        },
+      };
+      console.log(result.level1.level2.value);
+    `);
+    expect(output.trim()).toBe("30");
+  });
+
+  it("new expression as property value", async () => {
+    const output = await compileAndRun(`
+      const obj = { re: new RegExp("hello", "i") };
+      console.log(obj.re.test("Hello World"));
+    `);
+    expect(output.trim()).toBe("true");
+  });
+
+  it("array literal with calls as property value", async () => {
+    const output = await compileAndRun(`
+      const obj = { items: [Math.min(5, 3), Math.max(5, 3)] };
+      console.log(obj.items[0]);
+      console.log(obj.items[1]);
+    `);
+    expect(output.trim()).toBe("3\n5");
+  });
+});
