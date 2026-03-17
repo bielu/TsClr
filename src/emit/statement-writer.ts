@@ -210,12 +210,13 @@ export class StatementWriter implements StatementHandler {
     const condLabel = this.s.w.newLabel("FOR_COND");
     const bodyLabel = this.s.w.newLabel("FOR_BODY");
     const endLabel = this.s.w.newLabel("FOR_END");
+    const updateLabel = stmt.update ? this.s.w.newLabel("FOR_UPD") : condLabel;
 
-    // Register break/continue targets
+    // Register break/continue targets — continue should jump to the update, not the condition
     this.s.loopBreakStack.push(endLabel);
-    this.s.loopContinueStack.push(condLabel);
+    this.s.loopContinueStack.push(updateLabel);
     if (stmt.label) {
-      this.s.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: condLabel });
+      this.s.labeledLoops.set(stmt.label, { breakLabel: endLabel, continueLabel: updateLabel });
     }
 
     // Detect per-iteration let scoping: is the init a let/const VarDecl that's captured?
@@ -245,6 +246,7 @@ export class StatementWriter implements StatementHandler {
     this.emit(stmt.body);
 
     if (stmt.update) {
+      this.s.w.emit(`${updateLabel}:`);
       // For per-iteration vars, temporarily remove them from capturedVars
       // so the update doesn't sync to the (per-iteration) env
       const savedSlots = new Map<string, number>();

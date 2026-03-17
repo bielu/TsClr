@@ -38,7 +38,11 @@ export class ExpressionWriter implements ExpressionHandler {
       (expr.kind === "UpdateOp" && (expr as any).operand?.kind === "Identifier" && this.s.staticNumberLocals.has((expr as any).operand.name));
 
     const producesBool =
-      (expr.kind === "BinaryOp" && expr.strategy?.clrType === "bool" && expr.strategy?.mode === "static");
+      (expr.kind === "BinaryOp" && expr.strategy?.clrType === "bool" && expr.strategy?.mode === "static")
+      || (expr.kind === "BinaryOp"
+        && ["<", ">", "<=", ">=", "===", "!==", "==", "!="].includes((expr as any).op)
+        && this.s.isEffectivelyFloat64((expr as any).left)
+        && this.s.isEffectivelyFloat64((expr as any).right));
 
     if (producesFloat64) {
       this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);

@@ -253,6 +253,16 @@ public static class ArrayPrototype
             return arr;
         }, 1);
 
+        proto.DefineMethod("at", (thisArg, args) =>
+        {
+            var arr = AsArray(thisArg);
+            var len = arr.ArrayLength;
+            var index = args.Length > 0 ? (int)args[0].ToNumber() : 0;
+            if (index < 0) index = len + index;
+            if (index < 0 || index >= len) return JSValue.Undefined;
+            return arr.GetIndex(index);
+        }, 1);
+
         return proto;
     }
 
@@ -294,6 +304,39 @@ public static class ArrayPrototype
         {
             if (args.Length == 0) return JSValue.False;
             return JSValue.FromBool(args[0] is JSArray);
+        }, 1);
+
+        // Array.from(iterable, mapFn?)
+        arrayCtor.DefineMethod("from", (_, args) =>
+        {
+            var realm = Environment.Realm.Current;
+            var result = realm.CreateArray();
+            if (args.Length == 0) return result;
+            var source = args[0];
+            var mapFn = args.Length > 1 && args[1].IsCallable ? args[1] : null;
+
+            if (source is JSArray srcArr)
+            {
+                for (int i = 0; i < srcArr.ArrayLength; i++)
+                {
+                    var elem = srcArr.GetIndex(i);
+                    if (mapFn != null)
+                        elem = mapFn.Call(JSValue.Undefined, [elem, new JSNumber(i)]);
+                    result.Push(elem);
+                }
+            }
+            else if (source is JSString srcStr)
+            {
+                var s = srcStr.ToStringJS();
+                for (int i = 0; i < s.Length; i++)
+                {
+                    JSValue elem = new JSString(s[i].ToString());
+                    if (mapFn != null)
+                        elem = mapFn.Call(JSValue.Undefined, [elem, new JSNumber(i)]);
+                    result.Push(elem);
+                }
+            }
+            return result;
         }, 1);
 
         return arrayCtor;

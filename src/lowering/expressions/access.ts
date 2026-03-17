@@ -37,10 +37,46 @@ export const callExpressionLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isCallExpression(node),
   lower: (node, ctx) => {
     const n = node as ts.CallExpression;
+
+    // Check if the callee is an optional property access (e.g. nothing?.toString())
+    // or the call itself is optional (e.g. obj.fn?.())
+    const calleeIsOptionalAccess = ts.isPropertyAccessExpression(n.expression) && n.expression.questionDotToken;
+    const callIsOptional = !!(n as any).questionDotToken;
+
+    if (calleeIsOptionalAccess) {
+      // nothing?.toString() — the entire call should short-circuit
+      const propAccess = n.expression as ts.PropertyAccessExpression;
+      const obj = ctx.lowerExpression(propAccess.expression);
+      const fullCallee: IRExpression = { kind: "PropertyAccess", object: obj, property: propAccess.name.text, strategy: DYNAMIC };
+      const callExpr: IRExpression = {
+        kind: "Call", callee: fullCallee, thisArg: obj,
+        args: n.arguments.map(a => ctx.lowerExpression(a)), strategy: DYNAMIC,
+      };
+      return {
+        kind: "Conditional", strategy: DYNAMIC,
+        condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: obj, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
+        consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+        alternate: callExpr,
+      };
+    }
+
     let callee = ctx.lowerExpression(n.expression);
     let thisArg: IRExpression | null = null;
     if (callee.kind === "PropertyAccess") thisArg = callee.object;
-    return { kind: "Call", callee, thisArg, args: n.arguments.map(a => ctx.lowerExpression(a)), strategy: DYNAMIC };
+
+    const callExpr: IRExpression = { kind: "Call", callee, thisArg, args: n.arguments.map(a => ctx.lowerExpression(a)), strategy: DYNAMIC };
+
+    // obj.fn?.() — optional call: if callee is nullish, return undefined
+    if (callIsOptional) {
+      return {
+        kind: "Conditional", strategy: DYNAMIC,
+        condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: callee, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
+        consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+        alternate: callExpr,
+      };
+    }
+
+    return callExpr;
   },
 };
 

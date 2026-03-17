@@ -130,7 +130,8 @@ export function lowerArrayDestructuringFromIdent(
         stmts.push({
           kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC,
           init: {
-            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            kind: "Call", strategy: DYNAMIC,
+            thisArg: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
             callee: {
               kind: "PropertyAccess", strategy: DYNAMIC,
               object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
@@ -177,7 +178,8 @@ export function lowerArrayDestructuring(
         stmts.push({
           kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC,
           init: {
-            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            kind: "Call", strategy: DYNAMIC,
+            thisArg: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
             callee: {
               kind: "PropertyAccess", strategy: DYNAMIC,
               object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },

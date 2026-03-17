@@ -182,6 +182,15 @@ public static class StringPrototype
             return new JSString(result);
         });
 
+        proto.DefineMethod("at", (thisArg, args) =>
+        {
+            var s = thisArg.ToStringJS();
+            var index = args.Length > 0 ? (int)args[0].ToNumber() : 0;
+            if (index < 0) index = s.Length + index;
+            if (index < 0 || index >= s.Length) return JSValue.Undefined;
+            return new JSString(s[index].ToString());
+        }, 1);
+
         proto.DefineMethod("toString", (thisArg, _) => new JSString(thisArg.ToStringJS()));
         proto.DefineMethod("valueOf", (thisArg, _) => thisArg);
 
