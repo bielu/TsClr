@@ -71,7 +71,7 @@ A .NET class library that provides the JavaScript runtime semantics:
 
 ### Binding System (`src/TsClr.Runtime/Globals/`)
 
-A convention-based system for mapping C# classes to JavaScript APIs. Public members are exposed automatically — see [Runtime Bindings](./runtime-bindings.md) for the full guide.
+A convention-based system for mapping C# classes to JavaScript APIs. Public members are exposed automatically — see [Runtime Bindings](/docs/runtime-bindings.md) for the full guide.
 
 ```csharp
 [JSObject("AbortController")]
