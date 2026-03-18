@@ -5,7 +5,7 @@
 
 import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSSTR, JSRT, CLOSURE_ENV, FUNC3 } from "./constants";
+import { JSV, JSSTR, JSRT, CLOSURE_ENV, FUNC3, JSEXCEPTION } from "./constants";
 import { EmitState, type StatementHandler } from "./emit-state";
 
 export class StatementWriter implements StatementHandler {
@@ -48,7 +48,7 @@ export class StatementWriter implements StatementHandler {
           if (stmt.value) {
             this.s.expressions.emit(stmt.value);
           } else {
-            this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+            this.s.emitLoadUndefined();
           }
         }
         this.s.w.emit(`ret`);
@@ -70,7 +70,7 @@ export class StatementWriter implements StatementHandler {
         break;
       case "Throw":
         this.s.expressions.emit(stmt.value);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSException::.ctor(${JSV})`);
+        this.s.w.emit(`newobj instance void ${JSEXCEPTION}::.ctor(${JSV})`);
         this.s.w.emit(`throw`);
         break;
       case "TryCatchFinally":
@@ -118,7 +118,7 @@ export class StatementWriter implements StatementHandler {
     if (decl.init) {
       this.s.expressions.emit(decl.init);
     } else {
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+      this.s.emitLoadUndefined();
     }
 
     if (this.s.moduleVarNames.has(decl.name)) {
@@ -414,12 +414,12 @@ export class StatementWriter implements StatementHandler {
       this.s.w.dedent();
       this.s.w.emit(`}`);
 
-      this.s.w.emit(`catch [TsClr.Runtime]TsClr.Runtime.CilBinding.JSException`);
+      this.s.w.emit(`catch ${JSEXCEPTION}`);
       this.s.w.emit(`{`);
       this.s.w.indent();
       if (stmt.catchParam) {
         if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
-        this.s.w.emit(`callvirt instance ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSException::get_ErrorValue()`);
+        this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
         this.s.storeLocal(stmt.catchParam);
       } else {
         this.s.w.emit(`pop`);
@@ -450,12 +450,12 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emit(`}`);
 
       if (stmt.catchBlock) {
-        this.s.w.emit(`catch [TsClr.Runtime]TsClr.Runtime.CilBinding.JSException`);
+        this.s.w.emit(`catch ${JSEXCEPTION}`);
         this.s.w.emit(`{`);
         this.s.w.indent();
         if (stmt.catchParam) {
           if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
-          this.s.w.emit(`callvirt instance ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSException::get_ErrorValue()`);
+          this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
           this.s.storeLocal(stmt.catchParam);
         } else {
           this.s.w.emit(`pop`);

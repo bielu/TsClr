@@ -280,16 +280,14 @@ export class AssemblyWriter {
           this.s.w.emit(`ldc.i4 ${sm.params.length}`);
           this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
           this.s.emitWrapObject();
-          this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
-          this.s.w.emit(`pop`);
+          this.s.emitSetPropAndPop();
         }
 
         // Set up prototype object on constructor
         this.s.w.emit(`dup`);
         this.s.emitWrapObject();
         this.s.w.emit(`ldstr "prototype"`);
-        this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
-        this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
+        this.s.emitCreateObject();
 
         if (stmt.superClass && stmt.superClass.kind === "Identifier") {
           this.s.w.emit(`dup`);
@@ -300,8 +298,7 @@ export class AssemblyWriter {
         }
 
         this.s.emitWrapObject();
-        this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
-        this.s.w.emit(`pop`);
+        this.s.emitSetPropAndPop();
 
         this.s.emitWrapObject();
         this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
@@ -314,10 +311,9 @@ export class AssemblyWriter {
             if (sp.init) {
               this.s.expressions.emit(sp.init);
             } else {
-              this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+              this.s.emitLoadUndefined();
             }
-            this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
-            this.s.w.emit(`pop`);
+            this.s.emitSetPropAndPop();
           }
         }
 
@@ -326,7 +322,7 @@ export class AssemblyWriter {
           for (const dec of stmt.decorators) {
             // Call decorator(classValue, { kind: "class", name: "ClassName" })
             // If it returns non-undefined, replace the class
-            this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`); // thisArg
+            this.s.emitLoadUndefined(); // thisArg
             this.s.expressions.emit(dec); // decorator function
 
             // Build args: [classValue, context]
@@ -339,22 +335,19 @@ export class AssemblyWriter {
             this.s.w.emit(`dup`);
             this.s.w.emit(`ldc.i4.1`);
             // Create context object: { kind: "class", name: "Foo" }
-            this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
-            this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
+            this.s.emitCreateObject();
             this.s.w.emit(`dup`);
             this.s.emitWrapObject();
             this.s.w.emit(`ldstr "kind"`);
             this.s.w.emit(`ldstr "class"`);
-            this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
-            this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
-            this.s.w.emit(`pop`);
+            this.s.emitBoxString();
+            this.s.emitSetPropAndPop();
             this.s.w.emit(`dup`);
             this.s.emitWrapObject();
             this.s.w.emit(`ldstr "name"`);
             this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
-            this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
-            this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
-            this.s.w.emit(`pop`);
+            this.s.emitBoxString();
+            this.s.emitSetPropAndPop();
             this.s.emitWrapObject();
             this.s.w.emit(`stelem ${JSV}`);
 

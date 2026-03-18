@@ -109,7 +109,7 @@ export class FunctionWriter implements FunctionHandler {
         const hasArg = this.s.w.newLabel("HAS_ARG");
         const endArg = this.s.w.newLabel("END_ARG");
         this.s.w.emit(`bgt ${hasArg}`);
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+        this.s.emitLoadUndefined();
 
         if (p.defaultValue) {
           this.s.w.emit(`pop`);
@@ -135,7 +135,7 @@ export class FunctionWriter implements FunctionHandler {
 
         this.s.w.emit(`${endArg}:`);
         if (this.s.staticNumberLocals.has(p.name)) {
-          this.s.w.emit(`call float64 ${JSV}::ToNum(${JSV})`);
+          this.s.emitUnboxDouble();
         }
         this.s.storeLocal(p.name);
       }
@@ -193,7 +193,7 @@ export class FunctionWriter implements FunctionHandler {
       }
       const paramTypes = fn.params.map(() => "float64").join(", ");
       this.s.w.emit(`call float64 ${this.s.currentModuleClass}::${sanitizeName(fn.name + "$fast")}(${paramTypes})`);
-      this.s.w.emit(`call ${JSV} ${JSV}::FromDouble(float64)`);
+      this.s.emitBoxDouble();
       this.s.w.emit(`ret`);
     } else if (hasTypedNumberParams) {
       // Redirect to $typed variant (native params, normal body)
@@ -215,7 +215,7 @@ export class FunctionWriter implements FunctionHandler {
         this.s.statements.emit(stmt);
       }
 
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+      this.s.emitLoadUndefined();
       this.s.w.emit(`ret`);
     }
 
@@ -386,7 +386,7 @@ export class FunctionWriter implements FunctionHandler {
       this.s.statements.emit(stmt);
     }
 
-    this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+    this.s.emitLoadUndefined();
     this.s.w.emit(`ret`);
 
     this.s.currentFunctionName = parentFunctionName;
@@ -442,8 +442,7 @@ export class FunctionWriter implements FunctionHandler {
       this.s.currentSuperClassName = null;
     }
 
-    this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
-    this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
+    this.s.emitCreateObject();
 
     this.s.w.emit(`dup`);
     this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
@@ -460,10 +459,9 @@ export class FunctionWriter implements FunctionHandler {
       if (prop.init) {
         this.s.expressions.emit(prop.init);
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+        this.s.emitLoadUndefined();
       }
-      this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
-      this.s.w.emit(`pop`);
+      this.s.emitSetPropAndPop();
     }
 
     for (let i = 0; i < ctorParams.length; i++) {
@@ -475,7 +473,7 @@ export class FunctionWriter implements FunctionHandler {
       const hasArg = this.s.w.newLabel("HAS_ARG");
       const endArg = this.s.w.newLabel("END_ARG");
       this.s.w.emit(`bgt ${hasArg}`);
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+      this.s.emitLoadUndefined();
       this.s.w.emit(`br ${endArg}`);
       this.s.w.emit(`${hasArg}:`);
       this.s.w.emit(`ldarg.1`);
@@ -550,7 +548,7 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`ldc.i4 ${method.params.length}`);
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
         this.s.emitWrapObject();
-        this.s.w.emit(`call bool ${JSV}::SetPropJSV(${JSV}, ${JSV}, ${JSV})`);
+        this.s.emitSetPropJSVAndPop();
       } else {
         this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
         this.s.w.emit(`ldnull`);
@@ -560,9 +558,8 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`ldc.i4 ${method.params.length}`);
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
         this.s.emitWrapObject();
-        this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
+        this.s.emitSetPropAndPop();
       }
-      this.s.w.emit(`pop`);
     }
 
     // Install accessor properties
@@ -579,7 +576,7 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
         this.s.emitWrapObject();
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+        this.s.emitLoadUndefined();
       }
       if (acc.setterLambda) {
         this.s.w.emit(`ldnull`);
@@ -590,7 +587,7 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
         this.s.emitWrapObject();
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+        this.s.emitLoadUndefined();
       }
       this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
     }

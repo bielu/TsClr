@@ -20,3 +20,12 @@ export const FUNC3 = `class [System.Runtime]System.Func\`3<${JSV}, ${JSV}[], ${J
 
 // InlineCache for property access optimization
 export const INLINE_CACHE = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.InlineCache";
+
+// Additional type references used across emitters
+export const JSEXCEPTION = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSException";
+export const JSBIGINT = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSBigInt";
+export const JSREGEXP = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSRegExp";
+export const JSNATIVE = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSNativeFunction";
+export const PROP_DESC = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.PropertyDescriptor";
+export const SYS_MATH = "[System.Runtime]System.Math";
+export const SYS_STRING = "[System.Runtime]System.String";

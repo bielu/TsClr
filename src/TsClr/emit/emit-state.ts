@@ -4,7 +4,7 @@
  */
 
 import { ILWriter } from "./il-writer";
-import { JSV, CLOSURE_ENV } from "./constants";
+import { JSV, JSOBJ, JSARR, REALM, CLOSURE_ENV } from "./constants";
 import type { IRExpression, IRFunctionDecl, IRStatement } from "../ir/nodes";
 
 export class EmitState {
@@ -108,6 +108,90 @@ export class EmitState {
   /** Wrap a JSArray (class) on the stack into a JSValue (valuetype) */
   emitWrapArray(): void {
     this.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject)`);
+  }
+
+  /** Load JSValue.Undefined onto the stack */
+  emitLoadUndefined(): void {
+    this.w.emit(`ldsfld ${JSV} ${JSV}::Undefined`);
+  }
+
+  /** Load JSValue.Null onto the stack */
+  emitLoadNull(): void {
+    this.w.emit(`ldsfld ${JSV} ${JSV}::Null`);
+  }
+
+  /** Load JSValue.True onto the stack */
+  emitLoadTrue(): void {
+    this.w.emit(`ldsfld ${JSV} ${JSV}::True`);
+  }
+
+  /** Load JSValue.False onto the stack */
+  emitLoadFalse(): void {
+    this.w.emit(`ldsfld ${JSV} ${JSV}::False`);
+  }
+
+  /** Push Realm.Current onto stack */
+  emitRealmCurrent(): void {
+    this.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
+  }
+
+  /** Realm.Current.CreateObject() — leaves JSObject on stack */
+  emitCreateObject(capacity?: number): void {
+    this.emitRealmCurrent();
+    if (capacity !== undefined && capacity > 0) {
+      this.w.emit(`ldc.i4 ${capacity}`);
+      this.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject(int32)`);
+    } else {
+      this.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
+    }
+  }
+
+  /** Realm.Current.CreateArray() — leaves JSArray on stack */
+  emitCreateArray(): void {
+    this.emitRealmCurrent();
+    this.w.emit(`callvirt instance ${JSARR} ${REALM}::CreateArray()`);
+  }
+
+  /** Realm.Current.CreateArray(JSValue[]) — leaves JSArray on stack, expects JSValue[] on stack */
+  emitCreateArrayFromElements(): void {
+    this.w.emit(`callvirt instance ${JSARR} ${REALM}::CreateArray(${JSV}[])`);
+  }
+
+  /** Box a float64 on stack to JSValue via FromDouble */
+  emitBoxDouble(): void {
+    this.w.emit(`call ${JSV} ${JSV}::FromDouble(float64)`);
+  }
+
+  /** Box a string on stack to JSValue via FromString */
+  emitBoxString(): void {
+    this.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
+  }
+
+  /** Box a bool (int32) on stack to JSValue via FromBool */
+  emitBoxBool(): void {
+    this.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
+  }
+
+  /** Unbox JSValue to float64 via ToNum */
+  emitUnboxDouble(): void {
+    this.w.emit(`call float64 ${JSV}::ToNum(${JSV})`);
+  }
+
+  /** Unbox JSValue to string via ToStr */
+  emitUnboxString(): void {
+    this.w.emit(`call string ${JSV}::ToStr(${JSV})`);
+  }
+
+  /** Call SetProp(JSValue, string, JSValue) and pop the bool result */
+  emitSetPropAndPop(): void {
+    this.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
+    this.w.emit(`pop`);
+  }
+
+  /** Call SetPropJSV(JSValue, JSValue, JSValue) and pop the bool result */
+  emitSetPropJSVAndPop(): void {
+    this.w.emit(`call bool ${JSV}::SetPropJSV(${JSV}, ${JSV}, ${JSV})`);
+    this.w.emit(`pop`);
   }
 
   syncVarToEnv(name: string): void {
