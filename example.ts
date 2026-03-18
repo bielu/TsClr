@@ -24,6 +24,11 @@ console.log(signal.aborted); // false
 abortController.abort();
 console.log(signal.aborted); // true
 
+const url = new URL("https://example.com/path?query=123#fragment");
+console.log("URL origin:", url.origin);
+console.log("URL pathname:", url.pathname);
+console.log("URL search params:", url.searchParams.get("query"));
+
 const response = await fetch("https://jsonplaceholder.typicode.com/todos/1");
 const data = await response.text();
 console.log("Fetched data:", data);

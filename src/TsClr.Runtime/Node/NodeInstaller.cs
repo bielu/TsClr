@@ -17,12 +17,7 @@ public static class NodeInstaller
         // Handles: fs, fs/promises, path, os, crypto, events
         JSBindingRegistry.InstallModules(realm, resolver, typeof(NodeInstaller).Assembly);
 
-        // Modules that still use old-style Create()
-        resolver.RegisterNativeModule("url", UrlModule.Create());
-        resolver.RegisterNativeModule("node:url", UrlModule.Create());
-
-        resolver.RegisterNativeModule("util", UtilModule.Create());
-        resolver.RegisterNativeModule("node:util", UtilModule.Create());
+        // All Node modules are now auto-discovered via [JSExport(Module = "...")]
     }
 
     /// <summary>
