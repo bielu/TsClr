@@ -6,8 +6,10 @@ public static class WeakMapConstructor
 
     public static void Install(Environment.Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("get", (thisArg, args) =>
         {

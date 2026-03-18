@@ -330,6 +330,14 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`call ${JSV} ${JSRT}::GetIterator(${JSV})`);
     this.s.storeLocal(iterLocal);
 
+    // Hoist: resolve iterator.next() function once before the loop
+    const nextFnLocal = "$forof_nextFn_" + this.s.w.newLabel("");
+    this.s.addLocal(nextFnLocal, JSV);
+    this.s.loadLocal(iterLocal);
+    this.s.w.emit(`ldstr "next"`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
+    this.s.storeLocal(nextFnLocal);
+
     const condLabel = this.s.w.newLabel("FOROF_COND");
     const bodyLabel = this.s.w.newLabel("FOROF_BODY");
     const endLabel = this.s.w.newLabel("FOROF_END");
@@ -341,31 +349,23 @@ export class StatementWriter implements StatementHandler {
     }
 
     this.s.w.emit(`${condLabel}:`);
-    // result = iterator.next()
+    // result = nextFn.call(iterator) — uses hoisted next function + 0-arg Call overload
+    this.s.loadLocal(nextFnLocal);
     this.s.loadLocal(iterLocal);
-    this.s.w.emit(`ldstr "next"`);
-    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
-    // Stack: [nextFn]
-    this.s.loadLocal(iterLocal);
-    this.s.w.emit(`ldc.i4.0`);
-    this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Call(${JSV}, ${JSV}[])`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Call(${JSV})`);
     this.s.storeLocal(resultLocal);
 
     // Check result.done
     this.s.loadLocal(resultLocal);
     this.s.w.emit(`ldstr "done"`);
-    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
     this.s.w.emit(`callvirt instance bool ${JSV}::ToBoolean()`);
     this.s.w.emit(`brtrue ${endLabel}`);
 
     // variable = result.value
     this.s.loadLocal(resultLocal);
     this.s.w.emit(`ldstr "value"`);
-    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
     // for-await-of: unwrap the Promise value
     if (stmt.isAwait) {
       this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers::AwaitSync(${JSV})`);

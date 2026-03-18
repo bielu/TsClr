@@ -19,8 +19,10 @@ public static class FsPromisesModule
             var filePath = Args.RequireString(args, 0, "path");
             var encoding = GetEncoding(args, 1);
 
-            var promise = new JSPromise();
-            promise.Prototype = realm.ObjectPrototype;
+            var promise = new JSPromise
+            {
+                Prototype = realm.ObjectPrototype
+            };
 
             Task.Run(async () =>
             {
@@ -50,8 +52,10 @@ public static class FsPromisesModule
             var data = args.Length > 1 ? args[1].ToStringJS() : "";
             var encoding = GetEncoding(args, 2) ?? System.Text.Encoding.UTF8;
 
-            var promise = new JSPromise();
-            promise.Prototype = realm.ObjectPrototype;
+            var promise = new JSPromise
+            {
+                Prototype = realm.ObjectPrototype
+            };
 
             Task.Run(async () =>
             {
@@ -74,8 +78,10 @@ public static class FsPromisesModule
         {
             var dirPath = Args.RequireString(args, 0, "path");
 
-            var promise = new JSPromise();
-            promise.Prototype = realm.ObjectPrototype;
+            var promise = new JSPromise
+            {
+                Prototype = realm.ObjectPrototype
+            };
 
             Task.Run(() =>
             {
@@ -104,8 +110,10 @@ public static class FsPromisesModule
             if (args.Length > 1 && args[1].Type == JSType.Object)
                 recursive = args[1].Get(new JSString("recursive")).ToBoolean();
 
-            var promise = new JSPromise();
-            promise.Prototype = realm.ObjectPrototype;
+            var promise = new JSPromise
+            {
+                Prototype = realm.ObjectPrototype
+            };
 
             Task.Run(() =>
             {
@@ -135,8 +143,10 @@ public static class FsPromisesModule
                 force = args[1].Get(new JSString("force")).ToBoolean();
             }
 
-            var promise = new JSPromise();
-            promise.Prototype = realm.ObjectPrototype;
+            var promise = new JSPromise
+            {
+                Prototype = realm.ObjectPrototype
+            };
 
             Task.Run(() =>
             {

@@ -16,7 +16,7 @@ public static class BlobApi
 
     private class BlobData
     {
-        public byte[] Bytes { get; set; } = Array.Empty<byte>();
+        public byte[] Bytes { get; set; } = [];
         public string Type { get; set; } = "";
         public string? Name { get; set; }
         public long LastModified { get; set; }
@@ -146,8 +146,10 @@ public static class BlobApi
 
     private static JSObject CreateBlobPrototype(Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("text", (thisArg, _) =>
         {
@@ -216,8 +218,10 @@ public static class BlobApi
 
     private static JSObject CreateFilePrototype(Realm realm, JSObject blobProto)
     {
-        var proto = new JSObject();
-        proto.Prototype = blobProto;
+        var proto = new JSObject
+        {
+            Prototype = blobProto
+        };
         return proto;
     }
 }

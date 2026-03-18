@@ -10,8 +10,10 @@ public static class ArrayBufferConstructor
 
     public static void Install(Environment.Realm realm)
     {
-        var abProto = new JSObject();
-        abProto.Prototype = realm.ObjectPrototype;
+        var abProto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         abProto.DefineMethod("slice", (thisArg, args) =>
         {
@@ -99,8 +101,10 @@ public static class ArrayBufferConstructor
 
     private static void InstallDataView(Environment.Realm realm)
     {
-        var dvProto = new JSObject();
-        dvProto.Prototype = realm.ObjectPrototype;
+        var dvProto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         // get methods
         InstallDVGet(dvProto, "getInt8", 1, (buf, off, _) => (sbyte)buf[off]);

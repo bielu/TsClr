@@ -2,8 +2,8 @@ namespace TsClr.Runtime;
 
 public sealed class JSBoolean : JSValue
 {
-    public static new readonly JSBoolean True = new(true);
-    public static new readonly JSBoolean False = new(false);
+    public new static readonly JSBoolean True = new(true);
+    public new static readonly JSBoolean False = new(false);
 
     public bool Value { get; }
 

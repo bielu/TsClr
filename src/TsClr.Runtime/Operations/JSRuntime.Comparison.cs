@@ -59,9 +59,9 @@ public static partial class JSRuntime
         if (y.Type == JSType.Boolean)
             return AbstractEquals(x, new JSNumber(y.ToNumber()));
 
-        if ((x.Type == JSType.String || x.Type == JSType.Number) && y.Type == JSType.Object)
+        if (x.Type is JSType.String or JSType.Number && y.Type == JSType.Object)
             return AbstractEquals(x, y.ToPrimitive());
-        if (x.Type == JSType.Object && (y.Type == JSType.String || y.Type == JSType.Number))
+        if (x.Type == JSType.Object && y.Type is JSType.String or JSType.Number)
             return AbstractEquals(x.ToPrimitive(), y);
 
         return false;

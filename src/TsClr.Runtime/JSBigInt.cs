@@ -6,11 +6,9 @@ namespace TsClr.Runtime;
 /// JavaScript BigInt primitive type.
 /// Backed by .NET System.Numerics.BigInteger.
 /// </summary>
-public class JSBigInt : JSValue
+public class JSBigInt(BigInteger value) : JSValue
 {
-    public BigInteger Value { get; }
-
-    public JSBigInt(BigInteger value) => Value = value;
+    public BigInteger Value { get; } = value;
 
     public override JSType Type => JSType.BigInt;
     public override bool ToBoolean() => Value != 0;

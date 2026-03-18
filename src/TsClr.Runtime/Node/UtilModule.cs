@@ -40,8 +40,10 @@ public static class UtilModule
             var fn = args.Length > 0 ? args[0] : JSValue.Undefined;
             return new JSNativeFunction((_, callArgs) =>
             {
-                var promise = new TsClr.Runtime.Async.JSPromise();
-                promise.Prototype = Realm.Current.ObjectPrototype;
+                var promise = new TsClr.Runtime.Async.JSPromise
+                {
+                    Prototype = Realm.Current.ObjectPrototype
+                };
                 var newArgs = new JSValue[callArgs.Length + 1];
                 Array.Copy(callArgs, newArgs, callArgs.Length);
                 newArgs[^1] = new JSNativeFunction((__, cbArgs) =>

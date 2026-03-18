@@ -310,7 +310,7 @@ public static class ArrayPrototype
             var len = arr.ArrayLength;
             var start = args.Length > 0 ? NormalizeIndex((int)args[0].ToNumber(), len) : 0;
             var deleteCount = args.Length > 1 ? Math.Max(0, Math.Min((int)args[1].ToNumber(), len - start)) : len - start;
-            var items = args.Length > 2 ? args[2..] : Array.Empty<JSValue>();
+            var items = args.Length > 2 ? args[2..] : [];
 
             var resultArr = Environment.Realm.Current.CreateArray();
             for (int i = 0; i < start; i++)
@@ -346,7 +346,7 @@ public static class ArrayPrototype
             var len = arr.ArrayLength;
             var start = args.Length > 0 ? NormalizeIndex((int)args[0].ToNumber(), len) : 0;
             var deleteCount = args.Length > 1 ? Math.Max(0, Math.Min((int)args[1].ToNumber(), len - start)) : len - start;
-            var items = args.Length > 2 ? args[2..] : Array.Empty<JSValue>();
+            var items = args.Length > 2 ? args[2..] : [];
 
             // Collect deleted elements
             var deleted = Environment.Realm.Current.CreateArray();

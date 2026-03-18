@@ -110,7 +110,7 @@ public static class ProcessGlobal
             if (callback.IsCallable)
             {
                 var loop = TsClr.Runtime.Async.EventLoop.Current;
-                var callArgs = args.Length > 1 ? args[1..] : Array.Empty<JSValue>();
+                var callArgs = args.Length > 1 ? args[1..] : [];
                 if (loop != null)
                     loop.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, callArgs));
                 else

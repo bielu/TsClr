@@ -75,6 +75,7 @@ export class AssemblyWriter {
       !capturedByClosures.has(v) || funcAndClassNames.has(v)
     );
     this.s.moduleVarNames = new Set(filteredModuleVars);
+    this.s.functionDeclNames = funcAndClassNames;
     for (const v of filteredModuleVars) {
       this.s.w.emit(`.field public static ${JSV} ${sanitizeName(v)}`);
     }
@@ -243,7 +244,6 @@ export class AssemblyWriter {
 
           this.s.w.emit(`dup`);
           this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
-          this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
 
           this.s.w.emit(`ldnull`);
           this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(smLambda)}(${JSV}, ${JSV}[])`);
@@ -251,14 +251,13 @@ export class AssemblyWriter {
           this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
           this.s.w.emit(`ldc.i4 ${sm.params.length}`);
           this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
-          this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+          this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
           this.s.w.emit(`pop`);
         }
 
         // Set up prototype object on constructor
         this.s.w.emit(`dup`);
         this.s.w.emit(`ldstr "prototype"`);
-        this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
         this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
         this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
 
@@ -266,12 +265,11 @@ export class AssemblyWriter {
           this.s.w.emit(`dup`);
           this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
           this.s.w.emit(`ldstr "prototype"`);
-          this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-          this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+          this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
           this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSObject::set_Prototype(${JSV})`);
         }
 
-        this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+        this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
         this.s.w.emit(`pop`);
 
         this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
@@ -281,13 +279,12 @@ export class AssemblyWriter {
           for (const sp of stmt.staticProperties) {
             this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
             this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
-            this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
             if (sp.init) {
               this.s.expressions.emit(sp.init);
             } else {
               this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
             }
-            this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+            this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
             this.s.w.emit(`pop`);
           }
         }
@@ -314,17 +311,15 @@ export class AssemblyWriter {
             this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
             this.s.w.emit(`dup`);
             this.s.w.emit(`ldstr "kind"`);
-            this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
             this.s.w.emit(`ldstr "class"`);
             this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-            this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+            this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
             this.s.w.emit(`pop`);
             this.s.w.emit(`dup`);
             this.s.w.emit(`ldstr "name"`);
-            this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
             this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
             this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-            this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+            this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
             this.s.w.emit(`pop`);
             this.s.w.emit(`stelem.ref`);
 

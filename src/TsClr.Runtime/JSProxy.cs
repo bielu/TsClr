@@ -4,22 +4,24 @@ namespace TsClr.Runtime;
 /// JavaScript Proxy object — intercepts operations on a target via handler traps.
 /// Spec reference: ES §28.2
 /// </summary>
-public class JSProxy : JSObject
+public class JSProxy(JSObject target, JSObject handler) : JSObject
 {
-    public JSObject Target { get; }
-    public JSObject Handler { get; }
-
-    public JSProxy(JSObject target, JSObject handler)
-    {
-        Target = target;
-        Handler = handler;
-    }
+    public JSObject Target { get; } = target;
+    public JSObject Handler { get; } = handler;
 
     public override JSValue Get(JSValue propertyKey)
     {
         var trap = GetTrap("get");
         if (trap != null)
             return trap.Call(Handler, [Target, propertyKey, this]);
+        return Target.Get(propertyKey);
+    }
+
+    public override JSValue Get(string propertyKey)
+    {
+        var trap = GetTrap("get");
+        if (trap != null)
+            return trap.Call(Handler, [Target, new JSString(propertyKey), this]);
         return Target.Get(propertyKey);
     }
 
@@ -31,11 +33,27 @@ public class JSProxy : JSObject
         return Target.Set(propertyKey, value);
     }
 
+    public override bool Set(string propertyKey, JSValue value)
+    {
+        var trap = GetTrap("set");
+        if (trap != null)
+            return trap.Call(Handler, [Target, new JSString(propertyKey), value, this]).ToBoolean();
+        return Target.Set(propertyKey, value);
+    }
+
     public override bool Has(JSValue propertyKey)
     {
         var trap = GetTrap("has");
         if (trap != null)
             return trap.Call(Handler, [Target, propertyKey]).ToBoolean();
+        return Target.Has(propertyKey);
+    }
+
+    public override bool Has(string propertyKey)
+    {
+        var trap = GetTrap("has");
+        if (trap != null)
+            return trap.Call(Handler, [Target, new JSString(propertyKey)]).ToBoolean();
         return Target.Has(propertyKey);
     }
 

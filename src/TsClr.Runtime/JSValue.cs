@@ -36,15 +36,38 @@ public abstract class JSValue
     public virtual bool Has(JSValue propertyKey)
         => false;
 
+    // === String-keyed property access (avoids JSString allocation on hot paths) ===
+    public virtual JSValue Get(string propertyKey)
+        => Undefined;
+
+    public virtual bool Set(string propertyKey, JSValue value)
+        => false;
+
+    public virtual bool Has(string propertyKey)
+        => false;
+
     // === Call / Construct ===
     public virtual JSValue Call(JSValue thisArg, JSValue[] args)
         => throw new JSTypeError($"{ToStringJS()} is not a function");
+
+    // Arity-specific overloads to avoid JSValue[] allocation for small arg counts
+    public virtual JSValue Call(JSValue thisArg)
+        => Call(thisArg, []);
+
+    public virtual JSValue Call(JSValue thisArg, JSValue arg0)
+        => Call(thisArg, [arg0]);
+
+    public virtual JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1)
+        => Call(thisArg, [arg0, arg1]);
+
+    public virtual JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2)
+        => Call(thisArg, [arg0, arg1, arg2]);
 
     public virtual JSValue Construct(JSValue[] args, JSValue? newTarget = null)
         => throw new JSTypeError($"{ToStringJS()} is not a constructor");
 
     // === Identity helpers ===
-    public bool IsNullOrUndefined => Type == JSType.Undefined || Type == JSType.Null;
+    public bool IsNullOrUndefined => Type is JSType.Undefined or JSType.Null;
     public bool IsCallable => this is JSFunction;
 
     // === Boxing helpers ===

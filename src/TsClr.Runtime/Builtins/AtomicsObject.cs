@@ -10,8 +10,10 @@ public static class AtomicsObject
 
     public static void Install(Environment.Realm realm)
     {
-        var atomics = new JSObject();
-        atomics.Prototype = realm.ObjectPrototype;
+        var atomics = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         atomics.DefineMethod("add", (_, args) =>
         {
@@ -123,7 +125,7 @@ public static class AtomicsObject
         {
             var size = args.Length > 0 ? (int)args[0].ToNumber() : 0;
             // 1, 2, 4 byte sizes are typically lock-free
-            return JSValue.FromBool(size == 1 || size == 2 || size == 4);
+            return JSValue.FromBool(size is 1 or 2 or 4);
         }, 1);
 
         realm.GlobalObject.Set("Atomics", atomics);

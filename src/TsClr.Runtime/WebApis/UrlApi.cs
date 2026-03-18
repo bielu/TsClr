@@ -84,8 +84,10 @@ public static class UrlApi
 
     private static JSObject CreateUrlPrototype(Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("toString", (thisArg, _) =>
         {
@@ -148,8 +150,10 @@ public static class UrlApi
 
     private static JSObject CreateUrlSearchParamsPrototype(Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("append", (thisArg, args) =>
         {

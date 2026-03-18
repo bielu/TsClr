@@ -146,8 +146,10 @@ public static class AbortApi
 
     private static JSObject CreateControllerPrototype(Realm realm, JSObject signalProto)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("abort", (thisArg, args) =>
         {
@@ -168,8 +170,10 @@ public static class AbortApi
 
     private static JSObject CreateSignalPrototype(Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("throwIfAborted", (thisArg, _) =>
         {

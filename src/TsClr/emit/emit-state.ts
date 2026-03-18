@@ -15,6 +15,8 @@ export class EmitState {
   // Current module context
   currentModuleClass = "";
   moduleVarNames = new Set<string>();
+  /** Names that are function declarations (safe to devirtualize calls to) */
+  functionDeclNames = new Set<string>();
   /** Maps method names to "file:line" source locations for runtime stack traces */
   sourceMap = new Map<string, string>();
   importBindings = new Map<string, { moduleClass: string; exportName: string; isNative?: boolean; source?: string }>();
@@ -146,6 +148,10 @@ export class EmitState {
         && this.isPureNumericStmt(stmt.then, fn) && (!stmt.else_ || this.isPureNumericStmt(stmt.else_, fn));
       case "Block": return stmt.body.every(s => this.isPureNumericStmt(s, fn));
       case "VarDecl": return !stmt.init || this.isPureNumericExpr(stmt.init, fn);
+      // TODO: For/While/DoWhile in $fast need assignment/update emission fixes
+      // case "For": ...
+      // case "While": ...
+      // case "ExpressionStmt": ...
       default: return false;
     }
   }

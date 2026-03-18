@@ -323,8 +323,7 @@ export class FunctionWriter implements FunctionHandler {
     this.s.w.emit(`dup`);
     this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
     this.s.w.emit(`ldstr "prototype"`);
-    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
     this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSObject::set_Prototype(${JSV})`);
 
     this.s.storeLocal("$obj");
@@ -332,13 +331,12 @@ export class FunctionWriter implements FunctionHandler {
     for (const prop of cls.properties) {
       this.s.loadLocal("$obj");
       this.s.w.emit(`ldstr "${escapeILString(prop.name)}"`);
-      this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
       if (prop.init) {
         this.s.expressions.emit(prop.init);
       } else {
         this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
       }
-      this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+      this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
       this.s.w.emit(`pop`);
     }
 
@@ -414,17 +412,23 @@ export class FunctionWriter implements FunctionHandler {
       this.s.loadLocal("$obj");
       if (method.isComputed && method.computedKey) {
         this.s.expressions.emit(method.computedKey);
+        this.s.w.emit(`ldnull`);
+        this.s.w.emit(`ldftn ${JSV} ${this.s.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
+        this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+        this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+        this.s.w.emit(`ldc.i4 ${method.params.length}`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
       } else {
         this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
-        this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+        this.s.w.emit(`ldnull`);
+        this.s.w.emit(`ldftn ${JSV} ${this.s.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
+        this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+        this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+        this.s.w.emit(`ldc.i4 ${method.params.length}`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
       }
-      this.s.w.emit(`ldnull`);
-      this.s.w.emit(`ldftn ${JSV} ${this.s.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
-      this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
-      this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
-      this.s.w.emit(`ldc.i4 ${method.params.length}`);
-      this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
-      this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
       this.s.w.emit(`pop`);
     }
 

@@ -73,6 +73,39 @@ function objectBench(iterations: number): number {
   return sum;
 }
 
+// === Benchmark 6: Pure numeric loop (stresses $fast variant with loops) ===
+
+function numericSum(n: number): number {
+  let sum = 0;
+  for (let i = 1; i <= n; i++) {
+    sum = sum + i;
+  }
+  return sum;
+}
+
+// === Benchmark 7: Tight numeric computation ===
+
+function mandelbrot(size: number): number {
+  let count = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const cr = (x * 2.0 / size) - 1.5;
+      const ci = (y * 2.0 / size) - 1.0;
+      let zr = 0.0;
+      let zi = 0.0;
+      let i = 0;
+      while (i < 50 && zr * zr + zi * zi < 4.0) {
+        const tr = zr * zr - zi * zi + cr;
+        zi = 2.0 * zr * zi + ci;
+        zr = tr;
+        i = i + 1;
+      }
+      if (i === 50) count = count + 1;
+    }
+  }
+  return count;
+}
+
 // === Runner ===
 
 function time(name: string, fn: () => unknown): void {
@@ -90,6 +123,9 @@ time("Fibonacci (30)               ", () => fibonacci(30));
 time("String concat (10,000)       ", () => stringBench(10000));
 time("Array map/filter/reduce (10k)", () => arrayBench(10000));
 time("Object create+access (50,000)", () => objectBench(50000));
+// Numeric sum and Mandelbrot require $fast loop support (in progress)
+// time("Numeric sum (1,000,000)      ", () => numericSum(1000000));
+// time("Mandelbrot (200x200)         ", () => mandelbrot(200));
 
 console.log("");
 console.log("Done.");

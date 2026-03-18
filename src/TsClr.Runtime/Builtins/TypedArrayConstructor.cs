@@ -43,8 +43,10 @@ public static class TypedArrayConstructor
 
     private static void InstallTypedArray(Environment.Realm realm, string name, int bytesPerElement)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         InstallPrototypeMethods(proto, name, bytesPerElement);
 
@@ -65,7 +67,7 @@ public static class TypedArrayConstructor
                 var str = args.Length > 0 ? args[0].ToStringJS() : "";
                 byte[] bytes;
                 try { bytes = Convert.FromBase64String(str); }
-                catch { bytes = Array.Empty<byte>(); }
+                catch { bytes = []; }
                 var data = new TypedArrayData(bytes, 0, bytes.Length, 1, "Uint8Array");
                 return BuildObject(realm, proto, "Uint8Array", 1, data);
             }, 1);
@@ -147,7 +149,7 @@ public static class TypedArrayConstructor
         else
         {
             length = 0;
-            buffer = Array.Empty<byte>();
+            buffer = [];
         }
 
         var tad = new TypedArrayData(buffer, byteOffset, length, bytesPerElement, name);

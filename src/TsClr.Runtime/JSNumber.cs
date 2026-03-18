@@ -4,7 +4,7 @@ namespace TsClr.Runtime;
 /// JavaScript Number value (IEEE 754 double).
 /// Spec reference: 02-type-system.md §3.1
 /// </summary>
-public sealed class JSNumber : JSValue
+public sealed class JSNumber(double value) : JSValue
 {
     public static readonly JSNumber Zero = new(0);
     public static readonly JSNumber One = new(1);
@@ -12,9 +12,7 @@ public sealed class JSNumber : JSValue
     public static readonly JSNumber PositiveInfinity = new(double.PositiveInfinity);
     public static readonly JSNumber NegativeInfinity = new(double.NegativeInfinity);
 
-    public double Value { get; }
-
-    public JSNumber(double value) => Value = value;
+    public double Value { get; } = value;
 
     public override JSType Type => JSType.Number;
 
@@ -34,15 +32,20 @@ public sealed class JSNumber : JSValue
     }
 
     public override JSValue Get(JSValue propertyKey)
+        => GetByKey(propertyKey.ToStringJS());
+
+    public override JSValue Get(string key)
+        => GetByKey(key);
+
+    private JSValue GetByKey(string key)
     {
-        // Delegate to Number.prototype from the current Realm
         var realm = Environment.Realm.Current;
-        var protoMethod = realm.NumberPrototype.Get(propertyKey);
+        var protoMethod = realm.NumberPrototype.Get(key);
         if (protoMethod != Undefined && protoMethod.IsCallable)
         {
             var thisNum = this;
             return new JSFunction((_, args) => protoMethod.Call(thisNum, args),
-                propertyKey.ToStringJS(), protoMethod is JSFunction fn ? fn.Length : 0);
+                key, protoMethod is JSFunction fn ? fn.Length : 0);
         }
         return Undefined;
     }

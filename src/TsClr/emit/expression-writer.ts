@@ -217,8 +217,7 @@ export class ExpressionWriter implements ExpressionHandler {
     this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
     this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
     this.s.w.emit(`ldstr "${escapeILString(id.name)}"`);
-    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
   }
 
   /** Read a captured variable from ClosureEnv.Current */
@@ -460,8 +459,7 @@ export class ExpressionWriter implements ExpressionHandler {
       // Load current value
       this.emit(expr.operand.object);
       this.s.w.emit(`ldstr "${escapeILString(expr.operand.property)}"`);
-      this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-      this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+      this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
       // Compute new value
       this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
       this.s.w.emit(`ldc.r8 ${delta}`);
@@ -474,8 +472,7 @@ export class ExpressionWriter implements ExpressionHandler {
       // Load current value and ToNumber
       this.emit(expr.operand.object);
       this.s.w.emit(`ldstr "${escapeILString(expr.operand.property)}"`);
-      this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-      this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+      this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
       this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
       // Dup old numeric value
       this.s.w.emit(`dup`);
@@ -566,6 +563,27 @@ export class ExpressionWriter implements ExpressionHandler {
       return;
     }
 
+    // === Devirtualized direct call for known module-level function declarations ===
+    if (call.callee.kind === "Identifier" && !call.thisArg
+        && this.s.functionDeclNames.has(call.callee.name)
+        && this.s.moduleVarNames.has(call.callee.name)
+        && !GLOBAL_NAMES.has(call.callee.name)
+        && !this.s.importBindings.has(call.callee.name)
+        && !call.args.some(a => a.kind === "Spread")) {
+      // Direct static call — skip JSFunction virtual dispatch entirely
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      this.s.w.emit(`ldc.i4 ${call.args.length}`);
+      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
+      for (let i = 0; i < call.args.length; i++) {
+        this.s.w.emit(`dup`);
+        this.s.w.emit(`ldc.i4 ${i}`);
+        this.emit(call.args[i]);
+        this.s.w.emit(`stelem.ref`);
+      }
+      this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName(call.callee.name)}(${JSV}, ${JSV}[])`);
+      return;
+    }
+
     // Push thisArg
     if (call.thisArg) {
       this.emit(call.thisArg);
@@ -577,14 +595,40 @@ export class ExpressionWriter implements ExpressionHandler {
     if (call.callee.kind === "PropertyAccess") {
       this.emit(call.callee.object);
       this.s.w.emit(`ldstr "${escapeILString(call.callee.property)}"`);
-      this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-      this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+      this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
     } else {
       this.emit(call.callee);
     }
 
-    // Build args array (handle spread)
+    // Build args and invoke
     const hasSpread = call.args.some(a => a.kind === "Spread");
+
+    // Arity-specific fast path: 0-3 args without spread
+    if (!hasSpread && call.args.length <= 3) {
+      // Stack currently: [thisArg, func]
+      // We need: [func, thisArg, arg0, arg1, ...] for callvirt
+      const tmpFunc = "$call_func_" + this.s.w.newLabel("");
+      const tmpThis = "$call_this_" + this.s.w.newLabel("");
+      if (!this.s.locals.has(tmpFunc)) this.s.addLocal(tmpFunc, JSV);
+      if (!this.s.locals.has(tmpThis)) this.s.addLocal(tmpThis, JSV);
+
+      this.s.storeLocal(tmpFunc);
+      this.s.storeLocal(tmpThis);
+
+      this.s.loadLocal(tmpFunc);
+      this.s.loadLocal(tmpThis);
+      for (const arg of call.args) {
+        this.emit(arg);
+      }
+
+      const argTypes = call.args.map(() => JSV).join(", ");
+      const sig = call.args.length === 0
+        ? `callvirt instance ${JSV} ${JSV}::Call(${JSV})`
+        : `callvirt instance ${JSV} ${JSV}::Call(${JSV}, ${argTypes})`;
+      this.s.w.emit(sig);
+      return;
+    }
+
     if (hasSpread) {
       this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
       this.s.w.emit(`callvirt instance ${JSARR} ${REALM}::CreateArray()`);
@@ -662,8 +706,7 @@ export class ExpressionWriter implements ExpressionHandler {
   private emitPropertyAccess(expr: { object: IRExpression; property: string }): void {
     this.emit(expr.object);
     this.s.w.emit(`ldstr "${escapeILString(expr.property)}"`);
-    this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(${JSV})`);
+    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
   }
 
   private emitAssignment(expr: { op: string; target: IRExpression; value: IRExpression }): void {
@@ -710,9 +753,8 @@ export class ExpressionWriter implements ExpressionHandler {
       this.s.storeLocal(tmp);
       this.emit(target.object);
       this.s.w.emit(`ldstr "${escapeILString(target.property)}"`);
-      this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
       this.s.loadLocal(tmp);
-      this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+      this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
       this.s.w.emit(`pop`);
     } else if (target.kind === "ElementAccess") {
       const tmp = "$store_tmp_" + this.s.w.newLabel("");
@@ -803,22 +845,25 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`dup`);
         if (typeof prop.key === "string") {
           this.s.w.emit(`ldstr "${escapeILString(prop.key)}"`);
-          this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+          this.s.loadLocal(tmpVal);
+          this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
         } else {
           this.emit(prop.key);
+          this.s.loadLocal(tmpVal);
+          this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
         }
-        this.s.loadLocal(tmpVal);
       } else {
         this.s.w.emit(`dup`);
         if (typeof prop.key === "string") {
           this.s.w.emit(`ldstr "${escapeILString(prop.key)}"`);
-          this.s.w.emit(`newobj instance void ${JSSTR}::.ctor(string)`);
+          this.emit(prop.value);
+          this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
         } else {
           this.emit(prop.key);
+          this.emit(prop.value);
+          this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
         }
-        this.emit(prop.value);
       }
-      this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
       this.s.w.emit(`pop`);
     }
 

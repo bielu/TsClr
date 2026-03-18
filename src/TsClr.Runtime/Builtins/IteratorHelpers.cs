@@ -8,8 +8,10 @@ public static class IteratorHelpers
 {
     public static void Install(Environment.Realm realm)
     {
-        var iteratorProto = new JSObject();
-        iteratorProto.Prototype = realm.ObjectPrototype;
+        var iteratorProto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         // Lazy methods (return new iterators)
 

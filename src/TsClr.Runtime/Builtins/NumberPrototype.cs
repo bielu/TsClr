@@ -16,7 +16,7 @@ public static class NumberPrototype
         {
             var value = thisArg.ToNumber();
             var digits = args.Length > 0 ? (int)args[0].ToNumber() : 0;
-            if (digits < 0 || digits > 100)
+            if (digits is < 0 or > 100)
                 throw new JSRangeError("toFixed() digits argument must be between 0 and 100");
             if (double.IsNaN(value)) return new JSString("NaN");
             if (double.IsInfinity(value)) return new JSString(value > 0 ? "Infinity" : "-Infinity");
@@ -29,7 +29,7 @@ public static class NumberPrototype
             if (args.Length > 0 && !args[0].IsNullOrUndefined)
             {
                 var radix = (int)args[0].ToNumber();
-                if (radix < 2 || radix > 36)
+                if (radix is < 2 or > 36)
                     throw new JSRangeError("toString() radix must be between 2 and 36");
                 if (radix == 10) return new JSString(new JSNumber(value).ToStringJS());
                 return new JSString(Convert.ToString((long)value, radix));
@@ -105,7 +105,7 @@ public static class NumberPrototype
             var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
             var radix = args.Length > 1 ? (int)args[1].ToNumber() : 0;
             if (radix == 0) radix = 10;
-            if (radix < 2 || radix > 36) return JSNumber.NaN;
+            if (radix is < 2 or > 36) return JSNumber.NaN;
 
             try
             {

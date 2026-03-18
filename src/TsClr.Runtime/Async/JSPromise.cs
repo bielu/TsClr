@@ -86,9 +86,11 @@ public class JSPromise : JSObject
     /// </summary>
     public JSPromise Then(JSValue? onFulfilled = null, JSValue? onRejected = null)
     {
-        var next = new JSPromise();
-        // Inherit prototype from this promise so .then chains have the same methods
-        next.Prototype = this.Prototype;
+        var next = new JSPromise
+        {
+            // Inherit prototype from this promise so .then chains have the same methods
+            Prototype = this.Prototype
+        };
 
         void ScheduleCallback()
         {
@@ -209,8 +211,10 @@ public class JSPromise : JSObject
     /// </summary>
     public static JSPromise Resolved(JSValue value)
     {
-        var p = new JSPromise();
-        p.Prototype = Environment.Realm.Current.ObjectPrototype;
+        var p = new JSPromise
+        {
+            Prototype = Environment.Realm.Current.ObjectPrototype
+        };
         p.Resolve(value);
         return p;
     }
@@ -220,8 +224,10 @@ public class JSPromise : JSObject
     /// </summary>
     public static JSPromise Rejected(JSValue reason)
     {
-        var p = new JSPromise();
-        p.Prototype = Environment.Realm.Current.ObjectPrototype;
+        var p = new JSPromise
+        {
+            Prototype = Environment.Realm.Current.ObjectPrototype
+        };
         p.Reject(reason);
         return p;
     }

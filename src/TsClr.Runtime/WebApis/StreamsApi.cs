@@ -126,8 +126,10 @@ public static class StreamsApi
 
     private static JSObject CreateReadableStreamPrototype(Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("getReader", (thisArg, _) =>
         {
@@ -142,8 +144,10 @@ public static class StreamsApi
 
             reader.DefineMethod("read", (_, _) =>
             {
-                var promise = new JSPromise();
-                promise.Prototype = realm.ObjectPrototype;
+                var promise = new JSPromise
+                {
+                    Prototype = realm.ObjectPrototype
+                };
 
                 if (data.Queue.Count > 0)
                 {
@@ -237,8 +241,10 @@ public static class StreamsApi
 
     private static JSObject CreateWritableStreamPrototype(Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("getWriter", (thisArg, _) =>
         {
@@ -381,8 +387,10 @@ public static class StreamsApi
 
     private static JSObject CreateTransformStreamPrototype(Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
         return proto;
     }
 }

@@ -36,9 +36,16 @@ public static class CompressionApi
         var writer = realm.CreateObject();
         writer.DefineMethod("write", (_, wArgs) =>
         {
-            if (wArgs.Length > 0 && wArgs[0] is JSArray arr)
-                for (int i = 0; i < arr.ArrayLength; i++)
-                    inputChunks.Add((byte)arr.GetIndex(i).ToNumber());
+            if (wArgs.Length <= 0 || wArgs[0] is not JSArray arr)
+            {
+                return JSValue.Undefined;
+            }
+
+            for (int i = 0; i < arr.ArrayLength; i++)
+            {
+                inputChunks.Add((byte)arr.GetIndex(i).ToNumber());
+            }
+            
             return JSValue.Undefined;
         });
         writer.DefineMethod("close", (_, __) => JSValue.Undefined);

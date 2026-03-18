@@ -60,8 +60,10 @@ public class Realm
 
     private void InitializeGlobalObject()
     {
-        GlobalObject = new JSObject();
-        GlobalObject.Prototype = ObjectPrototype;
+        GlobalObject = new JSObject
+        {
+            Prototype = ObjectPrototype
+        };
 
         GlobalObject.Set("undefined", JSValue.Undefined);
         GlobalObject.Set("NaN", JSNumber.NaN);
@@ -176,7 +178,7 @@ public class Realm
             var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
             var radix = args.Length > 1 ? (int)args[1].ToNumber() : 0;
             if (radix == 0) radix = 10;
-            if (radix < 2 || radix > 36) return JSNumber.NaN;
+            if (radix is < 2 or > 36) return JSNumber.NaN;
             try { return new JSNumber(Convert.ToInt64(str, radix)); }
             catch { return JSNumber.NaN; }
         }, 2);
@@ -231,22 +233,28 @@ public class Realm
 
     public JSObject CreateObject()
     {
-        var obj = new JSObject();
-        obj.Prototype = ObjectPrototype;
+        var obj = new JSObject
+        {
+            Prototype = ObjectPrototype
+        };
         return obj;
     }
 
     public JSArray CreateArray()
     {
-        var arr = new JSArray();
-        arr.Prototype = ArrayPrototype;
+        var arr = new JSArray
+        {
+            Prototype = ArrayPrototype
+        };
         return arr;
     }
 
     public JSArray CreateArray(IEnumerable<JSValue> elements)
     {
-        var arr = new JSArray(elements);
-        arr.Prototype = ArrayPrototype;
+        var arr = new JSArray(elements)
+        {
+            Prototype = ArrayPrototype
+        };
         return arr;
     }
 }

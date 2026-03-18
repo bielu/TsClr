@@ -46,8 +46,10 @@ public static class EventTargetApi
 
     private static JSObject CreateEventPrototype(Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("preventDefault", (thisArg, _) =>
         {
@@ -82,8 +84,10 @@ public static class EventTargetApi
 
     private static JSObject CreateCustomEventPrototype(Realm realm, JSObject eventProto)
     {
-        var proto = new JSObject();
-        proto.Prototype = eventProto;
+        var proto = new JSObject
+        {
+            Prototype = eventProto
+        };
         return proto;
     }
 
@@ -132,8 +136,10 @@ public static class EventTargetApi
 
     private static JSObject CreateEventTargetPrototype(Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         proto.DefineMethod("addEventListener", (thisArg, args) =>
         {

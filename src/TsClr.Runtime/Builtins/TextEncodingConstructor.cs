@@ -10,8 +10,10 @@ public static class TextEncodingConstructor
     public static void Install(Environment.Realm realm)
     {
         // TextEncoder
-        var teProto = new JSObject();
-        teProto.Prototype = realm.ObjectPrototype;
+        var teProto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         teProto.DefineMethod("encode", (thisArg, args) =>
         {
@@ -70,8 +72,10 @@ public static class TextEncodingConstructor
         realm.GlobalObject.Set("TextEncoder", teCtor);
 
         // TextDecoder
-        var tdProto = new JSObject();
-        tdProto.Prototype = realm.ObjectPrototype;
+        var tdProto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         tdProto.DefineMethod("decode", (thisArg, args) =>
         {

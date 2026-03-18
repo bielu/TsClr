@@ -26,7 +26,14 @@ public class JSArray : JSObject
     public override JSValue Get(JSValue propertyKey)
     {
         var key = propertyKey.ToStringJS();
+        return GetByKey(key);
+    }
 
+    public override JSValue Get(string key)
+        => GetByKey(key);
+
+    private JSValue GetByKey(string key)
+    {
         if (key == "length")
             return new JSNumber(_elements.Count);
 
@@ -39,7 +46,7 @@ public class JSArray : JSObject
 
         // Prototype
         if (Prototype != null && !Prototype.IsNullOrUndefined)
-            return Prototype.Get(propertyKey);
+            return Prototype.Get(key);
 
         return Undefined;
     }
@@ -47,7 +54,14 @@ public class JSArray : JSObject
     public override bool Set(JSValue propertyKey, JSValue value)
     {
         var key = propertyKey.ToStringJS();
+        return SetByKey(key, value);
+    }
 
+    public override bool Set(string key, JSValue value)
+        => SetByKey(key, value);
+
+    private bool SetByKey(string key, JSValue value)
+    {
         if (key == "length")
         {
             var newLen = (int)value.ToNumber();
@@ -62,7 +76,7 @@ public class JSArray : JSObject
             return true;
         }
 
-        return base.Set(propertyKey, value);
+        return base.Set(new JSString(key), value);
     }
 
     public void SetIndex(int index, JSValue value)
@@ -92,8 +106,5 @@ public class JSArray : JSObject
     public override string ToStringJS()
         => string.Join(",", _elements.Select(e => e.ToStringJS()));
 
-    /// <summary>
-    /// Get all elements as a span-like enumerable. Used by built-in methods.
-    /// </summary>
     public IReadOnlyList<JSValue> Elements => _elements;
 }

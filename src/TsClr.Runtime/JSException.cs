@@ -4,32 +4,12 @@ namespace TsClr.Runtime;
 /// .NET exception wrapping a JavaScript thrown value.
 /// Spec reference: 03-runtime-library.md §7
 /// </summary>
-public class JSException : Exception
+public class JSException(JSValue value) : Exception(value.ToStringJS())
 {
-    public JSValue ErrorValue { get; }
-
-    public JSException(JSValue value) : base(value.ToStringJS())
-    {
-        ErrorValue = value;
-    }
+    public JSValue ErrorValue { get; } = value;
 }
 
-public class JSTypeError : JSException
-{
-    public JSTypeError(string message) : base(new JSString(message)) { }
-}
-
-public class JSReferenceError : JSException
-{
-    public JSReferenceError(string message) : base(new JSString(message)) { }
-}
-
-public class JSRangeError : JSException
-{
-    public JSRangeError(string message) : base(new JSString(message)) { }
-}
-
-public class JSSyntaxError : JSException
-{
-    public JSSyntaxError(string message) : base(new JSString(message)) { }
-}
+public class JSTypeError(string message) : JSException(new JSString(message));
+public class JSReferenceError(string message) : JSException(new JSString(message));
+public class JSRangeError(string message) : JSException(new JSString(message));
+public class JSSyntaxError(string message) : JSException(new JSString(message));

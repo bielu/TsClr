@@ -49,8 +49,10 @@ public static class CryptoApi
             var algorithm = args.Length > 0 ? args[0].ToStringJS() : "SHA-256";
             var data = ExtractBytes(args.Length > 1 ? args[1] : JSValue.Undefined);
 
-            var promise = new JSPromise();
-            promise.Prototype = realm.ObjectPrototype;
+            var promise = new JSPromise
+            {
+                Prototype = realm.ObjectPrototype
+            };
 
             byte[] hash;
             using (var hasher = algorithm.ToUpperInvariant().Replace("-", "") switch
@@ -74,8 +76,10 @@ public static class CryptoApi
         // subtle.sign (HMAC)
         subtle.DefineMethod("sign", (_, args) =>
         {
-            var promise = new JSPromise();
-            promise.Prototype = realm.ObjectPrototype;
+            var promise = new JSPromise
+            {
+                Prototype = realm.ObjectPrototype
+            };
 
             try
             {
@@ -100,8 +104,10 @@ public static class CryptoApi
         // subtle.verify
         subtle.DefineMethod("verify", (_, args) =>
         {
-            var promise = new JSPromise();
-            promise.Prototype = realm.ObjectPrototype;
+            var promise = new JSPromise
+            {
+                Prototype = realm.ObjectPrototype
+            };
 
             try
             {

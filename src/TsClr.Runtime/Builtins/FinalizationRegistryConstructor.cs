@@ -4,8 +4,10 @@ public static class FinalizationRegistryConstructor
 {
     public static void Install(Environment.Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         // register(target, heldValue, unregisterToken?) — no-op storage, callback never fires
         proto.DefineMethod("register", (thisArg, args) =>

@@ -9,8 +9,10 @@ public static class PromiseConstructor
 {
     public static void Install(Environment.Realm realm)
     {
-        var proto = new JSObject();
-        proto.Prototype = realm.ObjectPrototype;
+        var proto = new JSObject
+        {
+            Prototype = realm.ObjectPrototype
+        };
 
         // Install .then, .catch, .finally on the prototype
         JSPromise.InstallPrototypeMethods(proto);
@@ -57,8 +59,10 @@ public static class PromiseConstructor
             {
                 var results = new JSValue[arr.ArrayLength];
                 var remaining = arr.ArrayLength;
-                var resultPromise = new JSPromise();
-                resultPromise.Prototype = proto;
+                var resultPromise = new JSPromise
+                {
+                    Prototype = proto
+                };
 
                 if (remaining == 0)
                 {
@@ -102,8 +106,10 @@ public static class PromiseConstructor
         ctor.DefineMethod("race", (_, args) =>
         {
             var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
-            var resultPromise = new JSPromise();
-            resultPromise.Prototype = proto;
+            var resultPromise = new JSPromise
+            {
+                Prototype = proto
+            };
 
             if (iterable is JSArray arr)
             {
@@ -130,8 +136,10 @@ public static class PromiseConstructor
         ctor.DefineMethod("allSettled", (_, args) =>
         {
             var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
-            var resultPromise = new JSPromise();
-            resultPromise.Prototype = proto;
+            var resultPromise = new JSPromise
+            {
+                Prototype = proto
+            };
 
             if (iterable is JSArray arr)
             {
@@ -194,8 +202,10 @@ public static class PromiseConstructor
         ctor.DefineMethod("any", (_, args) =>
         {
             var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
-            var resultPromise = new JSPromise();
-            resultPromise.Prototype = proto;
+            var resultPromise = new JSPromise
+            {
+                Prototype = proto
+            };
 
             if (iterable is JSArray arr)
             {
@@ -258,8 +268,10 @@ public static class PromiseConstructor
         ctor.DefineMethod("withResolvers", (_, __) =>
         {
             var result = realm.CreateObject();
-            var p = new JSPromise();
-            p.Prototype = proto;
+            var p = new JSPromise
+            {
+                Prototype = proto
+            };
             result.Set("promise", p);
             result.Set("resolve", new JSNativeFunction((___, a) =>
             {
