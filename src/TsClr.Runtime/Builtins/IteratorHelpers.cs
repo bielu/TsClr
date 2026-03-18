@@ -80,9 +80,9 @@ public static class IteratorHelpers
             {
                 while (true)
                 {
-                    if (innerIterator != null)
+                    if (innerIterator.HasValue)
                     {
-                        var innerResult = CallNext(innerIterator);
+                        var innerResult = CallNext(innerIterator.Value);
                         if (!IsDone(innerResult)) return innerResult;
                         innerIterator = null;
                     }
@@ -91,7 +91,7 @@ public static class IteratorHelpers
                     var value = GetValue(result);
                     var mapped = mapFn.Call(JSValue.Undefined, [value]);
                     // If mapped has a next method, treat as iterator
-                    if (mapped is JSObject mappedObj && mappedObj.Has("next"))
+                    if (mapped.Type == JSType.Object && mapped.AsObject() is JSObject mappedObj && mappedObj.Has("next"))
                     {
                         innerIterator = mapped;
                         continue;
@@ -202,27 +202,31 @@ public static class IteratorHelpers
             var value = args[0];
 
             // If it already has a next method, wrap it with our prototype
-            if (value is JSObject obj && obj.Has("next"))
+            if (value.Type == JSType.Object && value.AsObject() is JSObject obj && obj.Has("next"))
             {
                 var wrapper = realm.CreateObject();
                 wrapper.Prototype = iteratorProto;
-                wrapper.DefineMethod("next", (_, __) => value.Get(new JSString("next")).Call(value, []));
+                wrapper.DefineMethod("next", (_, __) => value.Get("next").Call(value, []));
                 return wrapper;
             }
 
             // If it has Symbol.iterator, get the iterator from it
             var symKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
-            if (value is JSObject iterableObj)
+            if (value.Type == JSType.Object && value.AsObject() is JSObject iterableObj)
             {
                 var iteratorMethod = iterableObj.Get(symKey);
-                if (iteratorMethod == null || iteratorMethod.IsNullOrUndefined)
-                    iteratorMethod = iterableObj.GetOwnPropertyDescriptor(symKey)?.Value;
-                if (iteratorMethod != null && !iteratorMethod.IsNullOrUndefined)
+                if (iteratorMethod.IsNullOrUndefined)
+                {
+                    var desc = iterableObj.GetOwnPropertyDescriptor(symKey);
+                    if (desc != null && desc.Value.HasValue)
+                        iteratorMethod = desc.Value.Value;
+                }
+                if (!iteratorMethod.IsNullOrUndefined)
                 {
                     var iter = iteratorMethod.Call(value, []);
                     var wrapper = realm.CreateObject();
                     wrapper.Prototype = iteratorProto;
-                    wrapper.DefineMethod("next", (_, __) => iter.Get(new JSString("next")).Call(iter, []));
+                    wrapper.DefineMethod("next", (_, __) => iter.Get("next").Call(iter, []));
                     return wrapper;
                 }
             }
@@ -274,18 +278,18 @@ public static class IteratorHelpers
 
     private static JSValue CallNext(JSValue iterator)
     {
-        var nextFn = iterator.Get(new JSString("next"));
+        var nextFn = iterator.Get("next");
         return nextFn.Call(iterator, []);
     }
 
     private static bool IsDone(JSValue result)
     {
-        return result.Get(new JSString("done")).ToBoolean();
+        return result.Get("done").ToBoolean();
     }
 
     private static JSValue GetValue(JSValue result)
     {
-        return result.Get(new JSString("value"));
+        return result.Get("value");
     }
 
     private static JSObject MakeResult(Environment.Realm realm, JSValue value, bool done)

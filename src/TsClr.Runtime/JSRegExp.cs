@@ -35,7 +35,7 @@ public class JSRegExp : JSObject
             Setter = new JSNativeFunction((_, args) =>
             {
                 _lastIndex = args.Length > 0 ? (int)args[0].ToNumber() : 0;
-                return Undefined;
+                return JSValue.Undefined;
             }),
             Enumerable = false,
             Configurable = false
@@ -51,10 +51,10 @@ public class JSRegExp : JSObject
                 if (match.Success && (!_sticky || match.Index == _lastIndex))
                 {
                     _lastIndex = match.Index + match.Length;
-                    return True;
+                    return JSValue.True;
                 }
                 _lastIndex = 0;
-                return False;
+                return JSValue.False;
             }
             return JSValue.FromBool(DotNetRegex.IsMatch(input));
         }, 1);
@@ -70,21 +70,21 @@ public class JSRegExp : JSObject
                 if (!match.Success || (_sticky && match.Index != _lastIndex))
                 {
                     _lastIndex = 0;
-                    return Null;
+                    return JSValue.Null;
                 }
                 _lastIndex = match.Index + match.Length;
             }
             else
             {
                 match = DotNetRegex.Match(input);
-                if (!match.Success) return Null;
+                if (!match.Success) return JSValue.Null;
             }
 
             var realm = Environment.Realm.Current;
             var result = realm.CreateArray();
             result.Push(new JSString(match.Value));
             for (int i = 1; i < match.Groups.Count; i++)
-                result.Push(match.Groups[i].Success ? new JSString(match.Groups[i].Value) : Undefined);
+                result.Push(match.Groups[i].Success ? new JSString(match.Groups[i].Value) : JSValue.Undefined);
             result.Set(new JSString("index"), JSNumber.Create(match.Index));
             result.Set(new JSString("input"), new JSString(input));
 
@@ -101,7 +101,7 @@ public class JSRegExp : JSObject
                     hasNamedGroups = true;
                 }
             }
-            result.Set(new JSString("groups"), hasNamedGroups ? (JSValue)groups : Undefined);
+            result.Set(new JSString("groups"), hasNamedGroups ? (JSValue)groups : JSValue.Undefined);
             return result;
         }, 1);
 

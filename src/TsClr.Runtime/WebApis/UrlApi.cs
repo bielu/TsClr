@@ -91,14 +91,14 @@ public static class UrlApi
 
         proto.DefineMethod("toString", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
                 return obj.Get("href");
             return new JSString("");
         });
 
         proto.DefineMethod("toJSON", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
                 return obj.Get("href");
             return new JSString("");
         });
@@ -116,11 +116,11 @@ public static class UrlApi
         if (args.Length > 0 && !args[0].IsNullOrUndefined)
         {
             var init = args[0];
-            if (init is JSString str)
+            if (init.Type == JSType.String)
             {
-                ParseQueryString(str.Value, pairs);
+                ParseQueryString(init.AsString(), pairs);
             }
-            else if (init is JSObject initObj)
+            else if (init.Type == JSType.Object && init.AsObject() is JSObject initObj)
             {
                 foreach (var key in initObj.OwnPropertyKeys())
                 {
@@ -157,7 +157,7 @@ public static class UrlApi
 
         proto.DefineMethod("append", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -172,7 +172,7 @@ public static class UrlApi
 
         proto.DefineMethod("delete", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -186,7 +186,7 @@ public static class UrlApi
 
         proto.DefineMethod("get", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -201,7 +201,7 @@ public static class UrlApi
 
         proto.DefineMethod("getAll", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -218,7 +218,7 @@ public static class UrlApi
 
         proto.DefineMethod("has", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -232,7 +232,7 @@ public static class UrlApi
 
         proto.DefineMethod("set", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -257,7 +257,7 @@ public static class UrlApi
 
         proto.DefineMethod("sort", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -270,7 +270,7 @@ public static class UrlApi
 
         proto.DefineMethod("toString", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -284,7 +284,7 @@ public static class UrlApi
 
         proto.DefineMethod("entries", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -305,7 +305,7 @@ public static class UrlApi
 
         proto.DefineMethod("keys", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -320,7 +320,7 @@ public static class UrlApi
 
         proto.DefineMethod("values", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)
@@ -335,7 +335,7 @@ public static class UrlApi
 
         proto.DefineMethod("forEach", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
                 if (pairs != null)

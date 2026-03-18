@@ -24,7 +24,7 @@ public static class TextEncodingConstructor
             var uint8Ctor = realm.GlobalObject.Get("Uint8Array");
             var result = uint8Ctor.Construct(arr);
             // Set the bytes
-            if (result is JSObject obj)
+            if (result.Type == JSType.Object && result.AsObject() is JSObject obj)
             {
                 var data = TypedArrayConstructor.GetData(obj);
                 if (data != null)
@@ -38,7 +38,7 @@ public static class TextEncodingConstructor
             var str = args.Length > 0 ? args[0].ToStringJS() : "";
             var dest = args.Length > 1 ? args[1] : JSValue.Undefined;
             var bytes = Encoding.UTF8.GetBytes(str);
-            var data = dest is JSObject destObj ? TypedArrayConstructor.GetData(destObj) : null;
+            var data = dest.Type == JSType.Object && dest.AsObject() is JSObject destObj ? TypedArrayConstructor.GetData(destObj) : null;
             int written = 0;
             if (data != null)
             {
@@ -81,14 +81,14 @@ public static class TextEncodingConstructor
         {
             if (args.Length == 0) return new JSString("");
             var src = args[0];
-            var data = src is JSObject srcObj ? TypedArrayConstructor.GetData(srcObj) : null;
+            var data = src.Type == JSType.Object && src.AsObject() is JSObject srcObj ? TypedArrayConstructor.GetData(srcObj) : null;
             if (data != null)
             {
                 var str = Encoding.UTF8.GetString(data.Buffer, data.ByteOffset, data.Length);
                 return new JSString(str);
             }
             // Try ArrayBuffer
-            if (src is JSObject abObj && ArrayBufferConstructor.HasBuffer(abObj))
+            if (src.Type == JSType.Object && src.AsObject() is JSObject abObj && ArrayBufferConstructor.HasBuffer(abObj))
             {
                 var buf = ArrayBufferConstructor.GetBuffer(abObj);
                 return new JSString(Encoding.UTF8.GetString(buf));

@@ -15,7 +15,7 @@ public static class GeneratorHelpers
     public static JSValue CreateIterator(JSValue yieldedValues)
     {
         var realm = Environment.Realm.Current;
-        var arr = yieldedValues as JSArray;
+        var arr = (yieldedValues.Type == JSType.Object && yieldedValues.AsObject() is JSArray _a ? _a : null);
         int index = 0;
 
         var iterator = realm.CreateObject();
@@ -46,7 +46,7 @@ public static class GeneratorHelpers
     /// </summary>
     public static JSValue CreateYieldFunction(JSValue collector)
     {
-        if (collector is JSArray arr)
+        if (collector.Type == JSType.Object && collector.AsObject() is JSArray arr)
         {
             return new JSNativeFunction((_, args) =>
             {

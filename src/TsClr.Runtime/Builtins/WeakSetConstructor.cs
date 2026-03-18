@@ -16,7 +16,7 @@ public static class WeakSetConstructor
             var store = GetStorage(thisArg);
             if (args.Length == 0) throw new JSTypeError("Invalid value used in weak set");
             var value = args[0];
-            if (value is not JSObject) throw new JSTypeError("Invalid value used in weak set");
+            if (value.Type != JSType.Object) throw new JSTypeError("Invalid value used in weak set");
             var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value);
             store.Add(id);
             return thisArg;
@@ -27,7 +27,7 @@ public static class WeakSetConstructor
             var store = GetStorage(thisArg);
             if (args.Length == 0) return JSValue.False;
             var value = args[0];
-            if (value is not JSObject) return JSValue.False;
+            if (value.Type != JSType.Object) return JSValue.False;
             var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value);
             return JSValue.FromBool(store.Contains(id));
         }, 1);
@@ -37,7 +37,7 @@ public static class WeakSetConstructor
             var store = GetStorage(thisArg);
             if (args.Length == 0) return JSValue.False;
             var value = args[0];
-            if (value is not JSObject) return JSValue.False;
+            if (value.Type != JSType.Object) return JSValue.False;
             var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value);
             return JSValue.FromBool(store.Remove(id));
         }, 1);
@@ -61,7 +61,7 @@ public static class WeakSetConstructor
 
     private static HashSet<int> GetStorage(JSValue obj)
     {
-        if (obj is JSObject jsObj)
+        if (obj.Type == JSType.Object && obj.AsObject() is JSObject jsObj)
         {
             var storage = jsObj.GetInternalSlot<HashSet<int>>(SlotName);
             if (storage != null) return storage;

@@ -89,7 +89,7 @@ public class Bootstrapper
         if (ex is JSException jsEx)
         {
             var val = jsEx.ErrorValue;
-            if (val is JSObject errObj)
+            if (val.Type == JSType.Object && val.AsObject() is JSObject errObj)
             {
                 errorName = errObj.Get("name").ToStringJS();
                 errorMessage = errObj.Get("message").ToStringJS();

@@ -2,9 +2,9 @@ namespace TsClr.Runtime;
 
 /// <summary>
 /// JavaScript Symbol primitive type.
-/// Spec reference: 02-type-system.md, 08-standard-library.md §3.6
+/// No longer extends JSValue — wrapped via JSValue.FromSymbol().
 /// </summary>
-public class JSSymbol : JSValue
+public class JSSymbol
 {
     private static long _nextId;
     private readonly long _id;
@@ -17,16 +17,15 @@ public class JSSymbol : JSValue
         Description = description;
     }
 
-    public override JSType Type => JSType.Symbol;
-    public override bool ToBoolean() => true;
-    public override double ToNumber() => throw new JSTypeError("Cannot convert a Symbol value to a number");
-    public override string ToStringJS() => Description != null ? $"Symbol({Description})" : "Symbol()";
+    public bool ToBoolean() => true;
+    public double ToNumber() => throw new JSTypeError("Cannot convert a Symbol value to a number");
+    public string ToStringJS() => Description != null ? $"Symbol({Description})" : "Symbol()";
 
     // Well-known symbols
     public static readonly JSSymbol Iterator = new("Symbol.iterator");
     public static readonly JSSymbol AsyncIterator = new("Symbol.asyncIterator");
     public static readonly JSSymbol HasInstance = new("Symbol.hasInstance");
-    public static new readonly JSSymbol ToPrimitive = new("Symbol.toPrimitive");
+    public static readonly JSSymbol ToPrimitive = new("Symbol.toPrimitive");
     public static readonly JSSymbol ToStringTag = new("Symbol.toStringTag");
     public static readonly JSSymbol Dispose = new("Symbol.dispose");
     public static readonly JSSymbol AsyncDispose = new("Symbol.asyncDispose");
@@ -44,11 +43,11 @@ public class JSSymbol : JSValue
         return sym;
     }
 
-    public static JSValue? KeyFor(JSSymbol sym)
+    public static JSValue KeyFor(JSSymbol sym)
     {
         foreach (var kv in _registry)
             if (ReferenceEquals(kv.Value, sym))
-                return new JSString(kv.Key);
-        return Undefined;
+                return JSValue.FromString(kv.Key);
+        return JSValue.Undefined;
     }
 }

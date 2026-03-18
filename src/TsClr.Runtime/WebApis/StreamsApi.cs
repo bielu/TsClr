@@ -78,7 +78,7 @@ public static class StreamsApi
         });
 
         // If underlyingSource is provided, invoke start(controller)
-        if (args.Length > 0 && args[0] is JSObject source)
+        if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject source)
         {
             var controller = realm.CreateObject();
             data.Controller = controller;
@@ -133,7 +133,8 @@ public static class StreamsApi
 
         proto.DefineMethod("getReader", (thisArg, _) =>
         {
-            if (thisArg is not JSObject obj) throw new JSTypeError("Not a ReadableStream");
+            if (thisArg.Type != JSType.Object) throw new JSTypeError("Not a ReadableStream");
+            var obj = thisArg.AsObject();
             var data = obj.GetInternalSlot<StreamData>(ReadableStreamSlot);
             if (data == null)
                 throw new JSTypeError("Not a ReadableStream");
@@ -170,7 +171,7 @@ public static class StreamsApi
                     data.PendingReads.Add(chunk =>
                     {
                         var result = realm.CreateObject();
-                        if (data.Closed && chunk == JSValue.Undefined)
+                        if (data.Closed && chunk.Equals(JSValue.Undefined))
                         {
                             result.Set("done", JSValue.True);
                             result.Set("value", JSValue.Undefined);
@@ -205,7 +206,7 @@ public static class StreamsApi
 
         proto.DefineMethod("cancel", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var data = obj.GetInternalSlot<StreamData>(ReadableStreamSlot);
                 if (data != null)
@@ -227,8 +228,8 @@ public static class StreamsApi
         var data = new WritableStreamData();
         stream.SetInternalSlot(WritableStreamSlot, data);
 
-        if (args.Length > 0 && args[0] is JSObject sink)
-            data.UnderlyingSink = sink;
+        if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject sink)
+            data.UnderlyingSink = JSValue.FromObject(sink);
 
         stream.DefineOwnProperty("locked", new PropertyDescriptor
         {
@@ -248,7 +249,8 @@ public static class StreamsApi
 
         proto.DefineMethod("getWriter", (thisArg, _) =>
         {
-            if (thisArg is not JSObject obj) throw new JSTypeError("Not a WritableStream");
+            if (thisArg.Type != JSType.Object) throw new JSTypeError("Not a WritableStream");
+            var obj = thisArg.AsObject();
             var data = obj.GetInternalSlot<WritableStreamData>(WritableStreamSlot);
             if (data == null)
                 throw new JSTypeError("Not a WritableStream");
@@ -260,7 +262,7 @@ public static class StreamsApi
             writer.DefineMethod("write", (_, args) =>
             {
                 var chunk = args.Length > 0 ? args[0] : JSValue.Undefined;
-                if (data.UnderlyingSink is JSObject sink)
+                if (data.UnderlyingSink.HasValue && data.UnderlyingSink.Value.Type == JSType.Object && data.UnderlyingSink.Value.AsObject() is JSObject sink)
                 {
                     var writeFn = sink.Get("write");
                     if (writeFn.IsCallable)
@@ -272,7 +274,7 @@ public static class StreamsApi
             writer.DefineMethod("close", (_, _) =>
             {
                 data.Closed = true;
-                if (data.UnderlyingSink is JSObject sink)
+                if (data.UnderlyingSink.HasValue && data.UnderlyingSink.Value.Type == JSType.Object && data.UnderlyingSink.Value.AsObject() is JSObject sink)
                 {
                     var closeFn = sink.Get("close");
                     if (closeFn.IsCallable)
@@ -292,7 +294,7 @@ public static class StreamsApi
 
         proto.DefineMethod("close", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var data = obj.GetInternalSlot<WritableStreamData>(WritableStreamSlot);
                 if (data != null)
@@ -309,7 +311,7 @@ public static class StreamsApi
         var ts = realm.CreateObject();
         ts.Prototype = tsProto;
 
-        var transformer = args.Length > 0 && args[0] is JSObject t ? t : null;
+        var transformer = args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject t ? t : null;
 
         // Create the readable side
         JSObject? readableController = null;

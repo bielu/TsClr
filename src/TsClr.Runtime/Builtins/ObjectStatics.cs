@@ -34,8 +34,9 @@ public static class ObjectStatics
         objectCtor.DefineMethod("keys", (_, args) =>
         {
             var obj = args.Length > 0 ? args[0] : JSValue.Undefined;
-            if (obj is not JSObject jsObj)
+            if (obj.Type != JSType.Object)
                 throw new JSTypeError("Object.keys called on non-object");
+            var jsObj = obj.AsObject();
 
             var realm = Environment.Realm.Current;
             var result = realm.CreateArray();
@@ -43,7 +44,7 @@ public static class ObjectStatics
             {
                 var desc = jsObj.GetOwnPropertyDescriptor(key);
                 if (desc != null && desc.Enumerable)
-                    result.Push(new JSString(key));
+                    result.Push(JSValue.FromString(key));
             }
             return result;
         }, 1);
@@ -52,8 +53,9 @@ public static class ObjectStatics
         objectCtor.DefineMethod("values", (_, args) =>
         {
             var obj = args.Length > 0 ? args[0] : JSValue.Undefined;
-            if (obj is not JSObject jsObj)
+            if (obj.Type != JSType.Object)
                 throw new JSTypeError("Object.values called on non-object");
+            var jsObj = obj.AsObject();
 
             var realm = Environment.Realm.Current;
             var result = realm.CreateArray();
@@ -69,8 +71,9 @@ public static class ObjectStatics
         objectCtor.DefineMethod("entries", (_, args) =>
         {
             var obj = args.Length > 0 ? args[0] : JSValue.Undefined;
-            if (obj is not JSObject jsObj)
+            if (obj.Type != JSType.Object)
                 throw new JSTypeError("Object.entries called on non-object");
+            var jsObj = obj.AsObject();
 
             var realm = Environment.Realm.Current;
             var result = realm.CreateArray();
@@ -79,7 +82,7 @@ public static class ObjectStatics
                 if (entry.Value.Enumerable)
                 {
                     var pair = realm.CreateArray();
-                    pair.Push(new JSString(entry.Key));
+                    pair.Push(JSValue.FromString(entry.Key));
                     pair.Push(entry.Value.Value ?? JSValue.Undefined);
                     result.Push(pair);
                 }
@@ -94,15 +97,16 @@ public static class ObjectStatics
                 throw new JSTypeError("Cannot convert undefined or null to object");
 
             var target = args[0];
-            if (target is not JSObject targetObj)
+            if (target.Type != JSType.Object)
                 throw new JSTypeError("Object.assign target is not an object");
+            var targetObj = target.AsObject();
 
             for (int i = 1; i < args.Length; i++)
             {
                 var source = args[i];
                 if (source.IsNullOrUndefined) continue;
 
-                if (source is JSObject srcObj)
+                if (source.Type == JSType.Object && source.AsObject() is JSObject srcObj)
                 {
                     foreach (var entry in srcObj.OwnPropertyEntries())
                     {
@@ -121,7 +125,8 @@ public static class ObjectStatics
         objectCtor.DefineMethod("freeze", (_, args) =>
         {
             var obj = args.Length > 0 ? args[0] : JSValue.Undefined;
-            if (obj is not JSObject jsObj) return obj; // non-objects returned as-is
+            if (obj.Type != JSType.Object) return obj; // non-objects returned as-is
+            var jsObj = obj.AsObject();
 
             jsObj.Extensible = false;
             foreach (var entry in jsObj.OwnPropertyEntries())
@@ -149,18 +154,18 @@ public static class ObjectStatics
             var obj = new JSObject();
             if (proto.IsNullOrUndefined)
                 obj.Prototype = null;
-            else if (proto is JSObject protoObj)
+            else if (proto.Type == JSType.Object && proto.AsObject() is JSObject protoObj)
                 obj.Prototype = protoObj;
             else
                 throw new JSTypeError("Object prototype may only be an Object or null");
 
             // Handle propertiesObject (second argument) like Object.defineProperties
-            if (args.Length > 1 && args[1] is JSObject propsObj)
+            if (args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject propsObj)
             {
                 foreach (var key in propsObj.OwnPropertyKeys())
                 {
                     var descObj = propsObj.Get(key);
-                    if (descObj is JSObject descJsObj)
+                    if (descObj.Type == JSType.Object && descObj.AsObject() is JSObject descJsObj)
                     {
                         var desc = ToPropertyDescriptor(descJsObj);
                         obj.DefineOwnProperty(key, desc);
@@ -176,7 +181,7 @@ public static class ObjectStatics
         {
             if (args.Length == 0) throw new JSTypeError("Cannot convert undefined to object");
             var obj = args[0];
-            if (obj is JSObject jsObj)
+            if (obj.Type == JSType.Object && obj.AsObject() is JSObject jsObj)
                 return jsObj.Prototype ?? JSValue.Null;
             return JSValue.Null;
         }, 1);
@@ -187,10 +192,11 @@ public static class ObjectStatics
             if (args.Length < 2) throw new JSTypeError("Object.setPrototypeOf requires two arguments");
             var obj = args[0];
             var proto = args[1];
-            if (obj is not JSObject jsObj) return obj;
+            if (obj.Type != JSType.Object) return obj;
+            var jsObj = obj.AsObject();
             if (proto.IsNullOrUndefined)
                 jsObj.Prototype = null;
-            else if (proto is JSObject protoObj)
+            else if (proto.Type == JSType.Object && proto.AsObject() is JSObject protoObj)
                 jsObj.Prototype = protoObj;
             else
                 throw new JSTypeError("Object prototype may only be an Object or null");
@@ -201,7 +207,8 @@ public static class ObjectStatics
         objectCtor.DefineMethod("getOwnPropertyDescriptor", (_, args) =>
         {
             if (args.Length < 2) return JSValue.Undefined;
-            if (args[0] is not JSObject jsObj) return JSValue.Undefined;
+            if (args[0].Type != JSType.Object) return JSValue.Undefined;
+            var jsObj = args[0].AsObject();
             var key = args[1].ToStringJS();
             var desc = jsObj.GetOwnPropertyDescriptor(key);
             if (desc == null) return JSValue.Undefined;
@@ -214,13 +221,13 @@ public static class ObjectStatics
             if (args.Length == 0) throw new JSTypeError("Cannot convert undefined to object");
             var realm = Environment.Realm.Current;
             var result = realm.CreateArray();
-            if (args[0] is JSObject jsObj)
+            if (args[0].Type == JSType.Object && args[0].AsObject() is JSObject jsObj)
             {
                 foreach (var key in jsObj.OwnPropertyKeys())
                 {
                     // Exclude symbol keys
                     if (!key.StartsWith("@@sym:"))
-                        result.Push(new JSString(key));
+                        result.Push(JSValue.FromString(key));
                 }
             }
             return result;
@@ -239,41 +246,45 @@ public static class ObjectStatics
         objectCtor.DefineMethod("defineProperty", (_, args) =>
         {
             if (args.Length < 3) throw new JSTypeError("Object.defineProperty requires three arguments");
-            if (args[0] is not JSObject target)
+            if (args[0].Type != JSType.Object)
                 throw new JSTypeError("Object.defineProperty called on non-object");
+            var target = args[0].AsObject();
             var key = args[1].ToStringJS();
-            if (args[2] is not JSObject descObj)
+            if (args[2].Type != JSType.Object)
                 throw new JSTypeError("Property description must be an object");
+            var descObj = args[2].AsObject();
             var desc = ToPropertyDescriptor(descObj);
             target.DefineOwnProperty(key, desc);
-            return target;
+            return JSValue.FromObject(target);
         }, 3);
 
         // Object.defineProperties(obj, props)
         objectCtor.DefineMethod("defineProperties", (_, args) =>
         {
             if (args.Length < 2) throw new JSTypeError("Object.defineProperties requires two arguments");
-            if (args[0] is not JSObject target)
+            if (args[0].Type != JSType.Object)
                 throw new JSTypeError("Object.defineProperties called on non-object");
-            if (args[1] is not JSObject propsObj)
+            var target = args[0].AsObject();
+            if (args[1].Type != JSType.Object)
                 throw new JSTypeError("Property descriptions must be an object");
+            var propsObj = args[1].AsObject();
             foreach (var key in propsObj.OwnPropertyKeys())
             {
                 var descVal = propsObj.Get(key);
-                if (descVal is JSObject descObj)
+                if (descVal.Type == JSType.Object && descVal.AsObject() is JSObject descObj)
                 {
                     var desc = ToPropertyDescriptor(descObj);
                     target.DefineOwnProperty(key, desc);
                 }
             }
-            return target;
+            return JSValue.FromObject(target);
         }, 2);
 
         // Object.preventExtensions(obj)
         objectCtor.DefineMethod("preventExtensions", (_, args) =>
         {
             if (args.Length == 0) return JSValue.Undefined;
-            if (args[0] is JSObject jsObj) jsObj.Extensible = false;
+            if (args[0].Type == JSType.Object && args[0].AsObject() is JSObject jsObj) jsObj.Extensible = false;
             return args[0];
         }, 1);
 
@@ -281,7 +292,7 @@ public static class ObjectStatics
         objectCtor.DefineMethod("isExtensible", (_, args) =>
         {
             if (args.Length == 0) return JSValue.False;
-            if (args[0] is JSObject jsObj) return JSValue.FromBool(jsObj.Extensible);
+            if (args[0].Type == JSType.Object && args[0].AsObject() is JSObject jsObj) return JSValue.FromBool(jsObj.Extensible);
             return JSValue.False;
         }, 1);
 
@@ -289,7 +300,8 @@ public static class ObjectStatics
         objectCtor.DefineMethod("isFrozen", (_, args) =>
         {
             if (args.Length == 0) return JSValue.True;
-            if (args[0] is not JSObject jsObj) return JSValue.True;
+            if (args[0].Type != JSType.Object) return JSValue.True;
+            var jsObj = args[0].AsObject();
             if (jsObj.Extensible) return JSValue.False;
             foreach (var entry in jsObj.OwnPropertyEntries())
             {
@@ -303,7 +315,8 @@ public static class ObjectStatics
         objectCtor.DefineMethod("isSealed", (_, args) =>
         {
             if (args.Length == 0) return JSValue.True;
-            if (args[0] is not JSObject jsObj) return JSValue.True;
+            if (args[0].Type != JSType.Object) return JSValue.True;
+            var jsObj = args[0].AsObject();
             if (jsObj.Extensible) return JSValue.False;
             foreach (var entry in jsObj.OwnPropertyEntries())
             {
@@ -316,11 +329,12 @@ public static class ObjectStatics
         objectCtor.DefineMethod("seal", (_, args) =>
         {
             if (args.Length == 0) return JSValue.Undefined;
-            if (args[0] is not JSObject jsObj) return args[0];
+            if (args[0].Type != JSType.Object) return args[0];
+            var jsObj = args[0].AsObject();
             jsObj.Extensible = false;
             foreach (var entry in jsObj.OwnPropertyEntries())
                 entry.Value.Configurable = false;
-            return jsObj;
+            return JSValue.FromObject(jsObj);
         }, 1);
 
         // Object.fromEntries(iterable)
@@ -329,12 +343,12 @@ public static class ObjectStatics
             if (args.Length == 0) throw new JSTypeError("Object.fromEntries requires an iterable");
             var realm = Environment.Realm.Current;
             var obj = realm.CreateObject();
-            if (args[0] is JSArray arr)
+            if (args[0].Type == JSType.Object && args[0].AsObject() is JSArray arr)
             {
                 for (int i = 0; i < arr.ArrayLength; i++)
                 {
                     var entry = arr.GetIndex(i);
-                    if (entry is JSArray pair && pair.ArrayLength >= 2)
+                    if (entry.Type == JSType.Object && entry.AsObject() is JSArray pair && pair.ArrayLength >= 2)
                     {
                         var key = pair.GetIndex(0).ToStringJS();
                         obj.Set(key, pair.GetIndex(1));
@@ -348,7 +362,8 @@ public static class ObjectStatics
         objectCtor.DefineMethod("hasOwn", (_, args) =>
         {
             if (args.Length < 2) return JSValue.False;
-            if (args[0] is not JSObject jsObj) return JSValue.False;
+            if (args[0].Type != JSType.Object) return JSValue.False;
+            var jsObj = args[0].AsObject();
             var key = args[1].ToStringJS();
             return JSValue.FromBool(jsObj.GetOwnPropertyDescriptor(key) != null);
         }, 2);
@@ -361,19 +376,19 @@ public static class ObjectStatics
             var keyFn = args.Length > 1 ? args[1] : JSValue.Undefined;
             var result = realm.CreateObject();
 
-            if (iterable is JSArray arr)
+            if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
             {
                 for (int i = 0; i < arr.ArrayLength; i++)
                 {
                     var elem = arr.GetIndex(i);
-                    var key = keyFn.Call(JSValue.Undefined, [elem, JSNumber.Create(i)]).ToStringJS();
+                    var key = keyFn.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]).ToStringJS();
                     var group = result.Get(key);
                     if (group.IsNullOrUndefined)
                     {
-                        group = realm.CreateArray();
+                        group = JSValue.FromObject(realm.CreateArray());
                         result.Set(key, group);
                     }
-                    ((JSArray)group).Push(elem);
+                    ((JSArray)group.AsObject()).Push(elem);
                 }
             }
             return result;
@@ -393,33 +408,33 @@ public static class ObjectStatics
         var desc = new PropertyDescriptor();
 
         var valueVal = obj.Get("value");
-        if (valueVal != JSValue.Undefined || obj.Has("value"))
+        if (valueVal.Type != JSType.Undefined || obj.Has("value"))
             desc.Value = valueVal;
 
         var writableVal = obj.Get("writable");
-        if (writableVal != JSValue.Undefined || obj.Has("writable"))
+        if (writableVal.Type != JSType.Undefined || obj.Has("writable"))
             desc.Writable = writableVal.ToBoolean();
         else
             desc.Writable = false;
 
         var enumerableVal = obj.Get("enumerable");
-        if (enumerableVal != JSValue.Undefined || obj.Has("enumerable"))
+        if (enumerableVal.Type != JSType.Undefined || obj.Has("enumerable"))
             desc.Enumerable = enumerableVal.ToBoolean();
         else
             desc.Enumerable = false;
 
         var configurableVal = obj.Get("configurable");
-        if (configurableVal != JSValue.Undefined || obj.Has("configurable"))
+        if (configurableVal.Type != JSType.Undefined || obj.Has("configurable"))
             desc.Configurable = configurableVal.ToBoolean();
         else
             desc.Configurable = false;
 
         var getVal = obj.Get("get");
-        if (getVal is JSFunction getter)
+        if (getVal.Type == JSType.Object && getVal.AsObject() is JSFunction getter)
             desc.Getter = getter;
 
         var setVal = obj.Get("set");
-        if (setVal is JSFunction setter)
+        if (setVal.Type == JSType.Object && setVal.AsObject() is JSFunction setter)
             desc.Setter = setter;
 
         return desc;
@@ -455,24 +470,26 @@ public static class ObjectStatics
     {
         if (x.Type != y.Type) return false;
 
-        if (x is JSNumber nx && y is JSNumber ny)
+        if (x.Type == JSType.Number)
         {
-            if (double.IsNaN(nx.Value) && double.IsNaN(ny.Value)) return true;
-            if (nx.Value == 0 && ny.Value == 0)
+            var nx = x.AsNumber();
+            var ny = y.AsNumber();
+            if (double.IsNaN(nx) && double.IsNaN(ny)) return true;
+            if (nx == 0 && ny == 0)
             {
                 // Distinguish +0 and -0
-                return double.IsNegative(nx.Value) == double.IsNegative(ny.Value);
+                return double.IsNegative(nx) == double.IsNegative(ny);
             }
-            return nx.Value == ny.Value;
+            return nx == ny;
         }
 
-        if (x is JSString sx && y is JSString sy)
-            return sx.Value == sy.Value;
+        if (x.Type == JSType.String)
+            return x.AsString() == y.AsString();
 
-        if (x is JSBoolean bx && y is JSBoolean by)
-            return bx.ToBoolean() == by.ToBoolean();
+        if (x.Type == JSType.Boolean)
+            return x.ToBoolean() == y.ToBoolean();
 
         // For null, undefined, objects: reference identity
-        return ReferenceEquals(x, y);
+        return x.Equals(y);
     }
 }

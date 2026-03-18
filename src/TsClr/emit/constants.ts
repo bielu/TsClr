@@ -1,15 +1,16 @@
 /**
  * CIL type reference constants used throughout the emitter.
  * Spec reference: 05-code-generation.md
+ *
+ * JSValue is a valuetype (struct) — numbers and booleans are inline, zero heap allocation.
+ * All other types (JSObject, JSArray, JSFunction, etc.) remain reference types (classes).
  */
 
-export const JSV = "class [TsClr.Runtime]TsClr.Runtime.JSValue";
+export const JSV = "valuetype [TsClr.Runtime]TsClr.Runtime.JSValue";
 export const JSOBJ = "class [TsClr.Runtime]TsClr.Runtime.JSObject";
 export const JSARR = "class [TsClr.Runtime]TsClr.Runtime.JSArray";
 export const JSFN = "class [TsClr.Runtime]TsClr.Runtime.JSFunction";
-export const JSNUM = "class [TsClr.Runtime]TsClr.Runtime.JSNumber";
 export const JSSTR = "class [TsClr.Runtime]TsClr.Runtime.JSString";
-export const JSBOOL = "class [TsClr.Runtime]TsClr.Runtime.JSBoolean";
 export const JSRT = "[TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime";
 export const REALM = "[TsClr.Runtime]TsClr.Runtime.Environment.Realm";
 export const CLOSURE_ENV = "class [TsClr.Runtime]TsClr.Runtime.ClosureEnv";

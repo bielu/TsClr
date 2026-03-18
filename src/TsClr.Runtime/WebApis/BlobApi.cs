@@ -54,13 +54,13 @@ public static class BlobApi
         var data = new BlobData();
 
         // Blob(parts?, options?)
-        if (args.Length > 0 && args[0] is JSArray parts)
+        if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSArray parts)
         {
             var ms = new List<byte>();
             for (int i = 0; i < parts.ArrayLength; i++)
             {
                 var part = parts.GetIndex(i);
-                if (part is JSObject partObj)
+                if (part.Type == JSType.Object && part.AsObject() is JSObject partObj)
                 {
                     var partData = partObj.GetInternalSlot<BlobData>(BlobSlot);
                     if (partData != null)
@@ -80,7 +80,7 @@ public static class BlobApi
             data.Bytes = ms.ToArray();
         }
 
-        if (args.Length > 1 && args[1] is JSObject opts)
+        if (args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject opts)
         {
             var type = opts.Get("type");
             if (!type.IsNullOrUndefined) data.Type = type.ToStringJS();
@@ -101,13 +101,13 @@ public static class BlobApi
 
         var data = new BlobData();
 
-        if (args.Length > 0 && args[0] is JSArray parts)
+        if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSArray parts)
         {
             var ms = new List<byte>();
             for (int i = 0; i < parts.ArrayLength; i++)
             {
                 var part = parts.GetIndex(i);
-                if (part is JSObject partObj)
+                if (part.Type == JSType.Object && part.AsObject() is JSObject partObj)
                 {
                     var partData = partObj.GetInternalSlot<BlobData>(BlobSlot);
                     if (partData != null)
@@ -127,7 +127,7 @@ public static class BlobApi
         data.Name = name;
         data.LastModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        if (args.Length > 2 && args[2] is JSObject opts)
+        if (args.Length > 2 && args[2].Type == JSType.Object && args[2].AsObject() is JSObject opts)
         {
             var type = opts.Get("type");
             if (!type.IsNullOrUndefined) data.Type = type.ToStringJS();
@@ -153,7 +153,7 @@ public static class BlobApi
 
         proto.DefineMethod("text", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var data = obj.GetInternalSlot<BlobData>(BlobSlot);
                 if (data != null)
@@ -164,7 +164,7 @@ public static class BlobApi
 
         proto.DefineMethod("arrayBuffer", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var data = obj.GetInternalSlot<BlobData>(BlobSlot);
                 if (data != null)
@@ -179,7 +179,7 @@ public static class BlobApi
 
         proto.DefineMethod("slice", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var data = obj.GetInternalSlot<BlobData>(BlobSlot);
                 if (data != null)

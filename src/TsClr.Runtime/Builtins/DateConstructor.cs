@@ -118,13 +118,13 @@ public class JSDate : JSObject
     public override string ToStringJS() =>
         _dto.ToString("ddd MMM dd yyyy HH:mm:ss 'GMT'zzz", CultureInfo.InvariantCulture);
 
-    public override double ToNumber() => GetTime();
+    public double ToNumber() => GetTime();
 
     public override JSValue ToPrimitive(string hint = "default")
     {
         if (hint == "number")
             return JSNumber.Create(GetTime());
-        return new JSString(ToStringJS());
+        return JSValue.FromString(ToStringJS());
     }
 }
 

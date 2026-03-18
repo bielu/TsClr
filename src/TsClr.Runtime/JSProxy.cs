@@ -13,7 +13,7 @@ public class JSProxy(JSObject target, JSObject handler) : JSObject
     {
         var trap = GetTrap("get");
         if (trap != null)
-            return trap.Call(Handler, [Target, propertyKey, this]);
+            return trap.Call(JSValue.FromObject(Handler), [JSValue.FromObject(Target), propertyKey, JSValue.FromObject(this)]);
         return Target.Get(propertyKey);
     }
 
@@ -21,7 +21,7 @@ public class JSProxy(JSObject target, JSObject handler) : JSObject
     {
         var trap = GetTrap("get");
         if (trap != null)
-            return trap.Call(Handler, [Target, new JSString(propertyKey), this]);
+            return trap.Call(JSValue.FromObject(Handler), [JSValue.FromObject(Target), JSValue.FromString(propertyKey), JSValue.FromObject(this)]);
         return Target.Get(propertyKey);
     }
 
@@ -29,7 +29,7 @@ public class JSProxy(JSObject target, JSObject handler) : JSObject
     {
         var trap = GetTrap("set");
         if (trap != null)
-            return trap.Call(Handler, [Target, propertyKey, value, this]).ToBoolean();
+            return trap.Call(JSValue.FromObject(Handler), [JSValue.FromObject(Target), propertyKey, value, JSValue.FromObject(this)]).ToBoolean();
         return Target.Set(propertyKey, value);
     }
 
@@ -37,7 +37,7 @@ public class JSProxy(JSObject target, JSObject handler) : JSObject
     {
         var trap = GetTrap("set");
         if (trap != null)
-            return trap.Call(Handler, [Target, new JSString(propertyKey), value, this]).ToBoolean();
+            return trap.Call(JSValue.FromObject(Handler), [JSValue.FromObject(Target), JSValue.FromString(propertyKey), value, JSValue.FromObject(this)]).ToBoolean();
         return Target.Set(propertyKey, value);
     }
 
@@ -45,7 +45,7 @@ public class JSProxy(JSObject target, JSObject handler) : JSObject
     {
         var trap = GetTrap("has");
         if (trap != null)
-            return trap.Call(Handler, [Target, propertyKey]).ToBoolean();
+            return trap.Call(JSValue.FromObject(Handler), [JSValue.FromObject(Target), propertyKey]).ToBoolean();
         return Target.Has(propertyKey);
     }
 
@@ -53,7 +53,7 @@ public class JSProxy(JSObject target, JSObject handler) : JSObject
     {
         var trap = GetTrap("has");
         if (trap != null)
-            return trap.Call(Handler, [Target, new JSString(propertyKey)]).ToBoolean();
+            return trap.Call(JSValue.FromObject(Handler), [JSValue.FromObject(Target), JSValue.FromString(propertyKey)]).ToBoolean();
         return Target.Has(propertyKey);
     }
 
@@ -61,37 +61,41 @@ public class JSProxy(JSObject target, JSObject handler) : JSObject
     {
         var trap = GetTrap("deleteProperty");
         if (trap != null)
-            return trap.Call(Handler, [Target, propertyKey]).ToBoolean();
+            return trap.Call(JSValue.FromObject(Handler), [JSValue.FromObject(Target), propertyKey]).ToBoolean();
         return Target.Delete(propertyKey);
     }
 
-    public override JSValue Call(JSValue thisArg, JSValue[] args)
+    public JSValue Call(JSValue thisArg, JSValue[] args)
     {
         var trap = GetTrap("apply");
         if (trap != null)
         {
             var argsArray = Environment.Realm.Current.CreateArray(args);
-            return trap.Call(Handler, [Target, thisArg, argsArray]);
+            return trap.Call(JSValue.FromObject(Handler), [JSValue.FromObject(Target), thisArg, JSValue.FromObject(argsArray)]);
         }
-        return Target.Call(thisArg, args);
+        if (Target is JSFunction targetFn)
+            return targetFn.Call(thisArg, args);
+        throw new JSTypeError("Proxy target is not callable");
     }
 
-    public override JSValue Construct(JSValue[] args, JSValue? newTarget = null)
+    public JSValue Construct(JSValue[] args, JSValue? newTarget = null)
     {
         var trap = GetTrap("construct");
         if (trap != null)
         {
             var argsArray = Environment.Realm.Current.CreateArray(args);
-            return trap.Call(Handler, [Target, argsArray, newTarget ?? this]);
+            return trap.Call(JSValue.FromObject(Handler), [JSValue.FromObject(Target), JSValue.FromObject(argsArray), newTarget ?? JSValue.FromObject(this)]);
         }
-        return Target.Construct(args, newTarget);
+        if (Target is JSFunction targetFn)
+            return targetFn.Construct(args, newTarget);
+        throw new JSTypeError("Proxy target is not a constructor");
     }
 
     private JSFunction? GetTrap(string name)
     {
-        var trap = Handler.Get(new JSString(name));
+        var trap = Handler.Get(name);
         if (trap.IsNullOrUndefined) return null;
-        if (trap is JSFunction fn) return fn;
+        if (trap.Type == JSType.Object && trap.AsObject() is JSFunction fn) return fn;
         throw new JSTypeError($"Proxy handler trap '{name}' is not a function");
     }
 

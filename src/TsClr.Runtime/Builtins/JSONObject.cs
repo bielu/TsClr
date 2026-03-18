@@ -27,7 +27,7 @@ public static class JSONObject
         json.DefineMethod("parse", (_, args) =>
         {
             if (args.Length == 0)
-                throw new JSException(new JSString("SyntaxError: Unexpected end of JSON input"));
+                throw new JSException(JSValue.FromString("SyntaxError: Unexpected end of JSON input"));
 
             var text = args[0].ToStringJS();
             try
@@ -37,7 +37,7 @@ public static class JSONObject
             }
             catch (JsonException)
             {
-                throw new JSException(new JSString("SyntaxError: Unexpected token in JSON"));
+                throw new JSException(JSValue.FromString("SyntaxError: Unexpected token in JSON"));
             }
         }, 1);
 
@@ -52,20 +52,21 @@ public static class JSONObject
             return null; // undefined returns undefined from stringify
         }
 
-        if (value is JSBoolean)
+        if (value.Type == JSType.Boolean)
             return value.ToBoolean() ? "true" : "false";
 
-        if (value is JSNumber num)
+        if (value.Type == JSType.Number)
         {
-            if (double.IsNaN(num.Value) || double.IsInfinity(num.Value))
+            var num = value.AsNumber();
+            if (double.IsNaN(num) || double.IsInfinity(num))
                 return "null";
-            return num.Value.ToString("G", CultureInfo.InvariantCulture);
+            return num.ToString("G", CultureInfo.InvariantCulture);
         }
 
-        if (value is JSString str)
-            return EscapeString(str.Value);
+        if (value.Type == JSType.String)
+            return EscapeString(value.AsString());
 
-        if (value is JSArray arr)
+        if (value.Type == JSType.Object && value.AsObject() is JSArray arr)
         {
             var sb = new StringBuilder("[");
             for (int i = 0; i < arr.ArrayLength; i++)
@@ -78,10 +79,10 @@ public static class JSONObject
             return sb.ToString();
         }
 
-        if (value is JSFunction)
+        if (value.IsCallable)
             return null; // functions are omitted
 
-        if (value is JSObject obj)
+        if (value.Type == JSType.Object && value.AsObject() is JSObject obj)
         {
             var sb = new StringBuilder("{");
             bool first = true;
@@ -89,7 +90,7 @@ public static class JSONObject
             {
                 if (!entry.Value.Enumerable) continue;
                 var val = entry.Value.Value ?? JSValue.Undefined;
-                if (val is JSFunction || val.Type == JSType.Undefined) continue;
+                if (val.IsCallable || val.Type == JSType.Undefined) continue;
 
                 var stringified = Stringify(val);
                 if (stringified == null) continue;
@@ -145,9 +146,9 @@ public static class JSONObject
             case JsonValueKind.False:
                 return JSValue.False;
             case JsonValueKind.Number:
-                return JSNumber.Create(element.GetDouble());
+                return JSValue.FromDouble(element.GetDouble());
             case JsonValueKind.String:
-                return new JSString(element.GetString() ?? "");
+                return JSValue.FromString(element.GetString() ?? "");
             case JsonValueKind.Array:
                 var arr = realm.CreateArray();
                 foreach (var item in element.EnumerateArray())

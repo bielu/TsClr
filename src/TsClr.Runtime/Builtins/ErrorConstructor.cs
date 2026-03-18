@@ -34,8 +34,8 @@ public static class ErrorConstructor
 
         proto.DefineMethod("toString", (thisArg, _) =>
         {
-            var errorName = thisArg.Get(new JSString("name")).ToStringJS();
-            var message = thisArg.Get(new JSString("message")).ToStringJS();
+            var errorName = thisArg.Get("name").ToStringJS();
+            var message = thisArg.Get("message").ToStringJS();
             if (message.Length == 0) return new JSString(errorName);
             return new JSString($"{errorName}: {message}");
         });
@@ -59,7 +59,7 @@ public static class ErrorConstructor
             var options = args[1];
             if (options.Type == JSType.Object)
             {
-                var cause = options.Get(new JSString("cause"));
+                var cause = options.Get("cause");
                 if (!cause.IsNullOrUndefined)
                     obj.Set("cause", cause);
             }
@@ -87,14 +87,15 @@ public static class ErrorConstructor
             {
                 if (args.Length == 0) return JSValue.False;
                 var val = args[0];
-                if (val is not JSObject obj) return JSValue.False;
+                if (val.Type != JSType.Object) return JSValue.False;
+                var obj = val.AsObject();
                 // Walk prototype chain looking for Error.prototype
                 var current = obj.Prototype;
-                while (current is JSObject currentObj)
+                while (current != null)
                 {
-                    if (ReferenceEquals(currentObj, _errorPrototype))
+                    if (ReferenceEquals(current, _errorPrototype))
                         return JSValue.True;
-                    current = currentObj.Prototype;
+                    current = current.Prototype;
                 }
                 return JSValue.False;
             }, 1);

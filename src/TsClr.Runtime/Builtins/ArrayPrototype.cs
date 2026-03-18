@@ -14,7 +14,7 @@ public static class ArrayPrototype
         {
             var arr = AsArray(thisArg);
             foreach (var a in args) arr.Push(a);
-            return JSNumber.Create(arr.ArrayLength);
+            return JSValue.FromDouble(arr.ArrayLength);
         });
 
         proto.DefineMethod("pop", (thisArg, _) => AsArray(thisArg).Pop());
@@ -25,8 +25,8 @@ public static class ArrayPrototype
             var search = args.Length > 0 ? args[0] : JSValue.Undefined;
             for (int i = 0; i < arr.ArrayLength; i++)
                 if (Operations.JSRuntime.StrictEquals(arr.GetIndex(i), search))
-                    return JSNumber.Create(i);
-            return JSNumber.Create(-1);
+                    return JSValue.FromDouble(i);
+            return JSValue.FromDouble(-1);
         }, 1);
 
         proto.DefineMethod("includes", (thisArg, args) =>
@@ -49,7 +49,7 @@ public static class ArrayPrototype
                 var elem = arr.GetIndex(i);
                 parts[i] = elem.IsNullOrUndefined ? "" : elem.ToStringJS();
             }
-            return new JSString(string.Join(sep, parts));
+            return JSValue.FromString(string.Join(sep, parts));
         }, 1);
 
         proto.DefineMethod("forEach", (thisArg, args) =>
@@ -58,7 +58,7 @@ public static class ArrayPrototype
             var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
             var callbackThis = args.Length > 1 ? args[1] : JSValue.Undefined;
             for (int i = 0; i < arr.ArrayLength; i++)
-                callback.Call(callbackThis, [arr.GetIndex(i), JSNumber.Create(i), arr]);
+                callback.Call(callbackThis, [arr.GetIndex(i), JSValue.FromDouble(i), arr]);
             return JSValue.Undefined;
         }, 1);
 
@@ -70,7 +70,7 @@ public static class ArrayPrototype
             var result = Environment.Realm.Current.CreateArray();
             for (int i = 0; i < arr.ArrayLength; i++)
             {
-                var mapped = callback.Call(callbackThis, [arr.GetIndex(i), JSNumber.Create(i), arr]);
+                var mapped = callback.Call(callbackThis, [arr.GetIndex(i), JSValue.FromDouble(i), arr]);
                 result.Push(mapped);
             }
             return result;
@@ -85,7 +85,7 @@ public static class ArrayPrototype
             for (int i = 0; i < arr.ArrayLength; i++)
             {
                 var elem = arr.GetIndex(i);
-                var keep = callback.Call(callbackThis, [elem, JSNumber.Create(i), arr]);
+                var keep = callback.Call(callbackThis, [elem, JSValue.FromDouble(i), arr]);
                 if (keep.ToBoolean()) result.Push(elem);
             }
             return result;
@@ -112,7 +112,7 @@ public static class ArrayPrototype
 
             for (int i = startIdx; i < arr.ArrayLength; i++)
                 accumulator = callback.Call(JSValue.Undefined,
-                    [accumulator, arr.GetIndex(i), JSNumber.Create(i), arr]);
+                    [accumulator, arr.GetIndex(i), JSValue.FromDouble(i), arr]);
 
             return accumulator;
         }, 1);
@@ -135,7 +135,7 @@ public static class ArrayPrototype
             var result = Environment.Realm.Current.CreateArray(arr.Elements);
             foreach (var arg in args)
             {
-                if (arg is JSArray otherArr)
+                if (arg.Type == JSType.Object && arg.AsObject() is JSArray otherArr)
                     foreach (var elem in otherArr.Elements)
                         result.Push(elem);
                 else
@@ -163,7 +163,7 @@ public static class ArrayPrototype
             for (int i = 0; i < arr.ArrayLength; i++)
             {
                 var elem = arr.GetIndex(i);
-                if (callback.Call(JSValue.Undefined, [elem, JSNumber.Create(i), arr]).ToBoolean())
+                if (callback.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i), arr]).ToBoolean())
                     return elem;
             }
             return JSValue.Undefined;
@@ -174,7 +174,7 @@ public static class ArrayPrototype
             var arr = AsArray(thisArg);
             var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
             for (int i = 0; i < arr.ArrayLength; i++)
-                if (callback.Call(JSValue.Undefined, [arr.GetIndex(i), JSNumber.Create(i), arr]).ToBoolean())
+                if (callback.Call(JSValue.Undefined, [arr.GetIndex(i), JSValue.FromDouble(i), arr]).ToBoolean())
                     return JSValue.True;
             return JSValue.False;
         }, 1);
@@ -184,7 +184,7 @@ public static class ArrayPrototype
             var arr = AsArray(thisArg);
             var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
             for (int i = 0; i < arr.ArrayLength; i++)
-                if (!callback.Call(JSValue.Undefined, [arr.GetIndex(i), JSNumber.Create(i), arr]).ToBoolean())
+                if (!callback.Call(JSValue.Undefined, [arr.GetIndex(i), JSValue.FromDouble(i), arr]).ToBoolean())
                     return JSValue.False;
             return JSValue.True;
         }, 1);
@@ -192,7 +192,7 @@ public static class ArrayPrototype
         proto.DefineMethod("sort", (thisArg, args) =>
         {
             var arr = AsArray(thisArg);
-            var compareFn = args.Length > 0 && args[0].IsCallable ? args[0] : null;
+            JSValue? compareFn = args.Length > 0 && args[0].IsCallable ? (JSValue?)args[0] : null;
             var elements = new List<JSValue>();
             for (int i = 0; i < arr.ArrayLength; i++)
                 elements.Add(arr.GetIndex(i));
@@ -205,7 +205,7 @@ public static class ArrayPrototype
 
                 if (compareFn != null)
                 {
-                    var result = compareFn.Call(JSValue.Undefined, [a, b]).ToNumber();
+                    var result = compareFn.Value.Call(JSValue.Undefined, [a, b]).ToNumber();
                     if (double.IsNaN(result)) return 0;
                     return result < 0 ? -1 : result > 0 ? 1 : 0;
                 }
@@ -235,10 +235,10 @@ public static class ArrayPrototype
             for (int i = 0; i < arr.ArrayLength; i++)
             {
                 var elem = arr.GetIndex(i);
-                if (callback.Call(JSValue.Undefined, [elem, JSNumber.Create(i), arr]).ToBoolean())
-                    return JSNumber.Create(i);
+                if (callback.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i), arr]).ToBoolean())
+                    return JSValue.FromDouble(i);
             }
-            return JSNumber.Create(-1);
+            return JSValue.FromDouble(-1);
         }, 1);
 
         proto.DefineMethod("fill", (thisArg, args) =>
@@ -267,7 +267,7 @@ public static class ArrayPrototype
         proto.DefineMethod("toSorted", (thisArg, args) =>
         {
             var arr = AsArray(thisArg);
-            var compareFn = args.Length > 0 && args[0].IsCallable ? args[0] : null;
+            JSValue? compareFn = args.Length > 0 && args[0].IsCallable ? (JSValue?)args[0] : null;
             var elements = new List<JSValue>();
             for (int i = 0; i < arr.ArrayLength; i++)
                 elements.Add(arr.GetIndex(i));
@@ -280,7 +280,7 @@ public static class ArrayPrototype
 
                 if (compareFn != null)
                 {
-                    var result = compareFn.Call(JSValue.Undefined, [a, b]).ToNumber();
+                    var result = compareFn.Value.Call(JSValue.Undefined, [a, b]).ToNumber();
                     if (double.IsNaN(result)) return 0;
                     return result < 0 ? -1 : result > 0 ? 1 : 0;
                 }
@@ -392,7 +392,7 @@ public static class ArrayPrototype
 
             for (int i = startIdx; i >= 0; i--)
                 accumulator = callback.Call(JSValue.Undefined,
-                    [accumulator, arr.GetIndex(i), JSNumber.Create(i), arr]);
+                    [accumulator, arr.GetIndex(i), JSValue.FromDouble(i), arr]);
 
             return accumulator;
         }, 1);
@@ -405,8 +405,8 @@ public static class ArrayPrototype
             var result = Environment.Realm.Current.CreateArray();
             for (int i = 0; i < arr.ArrayLength; i++)
             {
-                var mapped = callback.Call(JSValue.Undefined, [arr.GetIndex(i), JSNumber.Create(i), arr]);
-                if (mapped is JSArray mappedArr)
+                var mapped = callback.Call(JSValue.Undefined, [arr.GetIndex(i), JSValue.FromDouble(i), arr]);
+                if (mapped.Type == JSType.Object && mapped.AsObject() is JSArray mappedArr)
                     for (int j = 0; j < mappedArr.ArrayLength; j++)
                         result.Push(mappedArr.GetIndex(j));
                 else
@@ -421,7 +421,7 @@ public static class ArrayPrototype
             var arr = AsArray(thisArg);
             var result = Environment.Realm.Current.CreateArray();
             for (int i = 0; i < arr.ArrayLength; i++)
-                result.Push(JSNumber.Create(i));
+                result.Push(JSValue.FromDouble(i));
             return result;
         }, 0);
 
@@ -442,7 +442,7 @@ public static class ArrayPrototype
             for (int i = 0; i < arr.ArrayLength; i++)
             {
                 var pair = realm.CreateArray();
-                pair.Push(JSNumber.Create(i));
+                pair.Push(JSValue.FromDouble(i));
                 pair.Push(arr.GetIndex(i));
                 result.Push(pair);
             }
@@ -477,7 +477,7 @@ public static class ArrayPrototype
                 var elem = arr.GetIndex(i);
                 parts[i] = elem.IsNullOrUndefined ? "" : elem.ToStringJS();
             }
-            return new JSString(string.Join(",", parts));
+            return JSValue.FromString(string.Join(",", parts));
         }, 0);
 
         return proto;
@@ -489,10 +489,10 @@ public static class ArrayPrototype
             callTarget: (_, args) =>
             {
                 var realm = Environment.Realm.Current;
-                if (args.Length == 1 && args[0] is JSNumber num)
+                if (args.Length == 1 && args[0].Type == JSType.Number)
                 {
                     var arr = realm.CreateArray();
-                    var len = (int)num.Value;
+                    var len = (int)args[0].AsNumber();
                     for (int i = 0; i < len; i++)
                         arr.Push(JSValue.Undefined);
                     return arr;
@@ -502,10 +502,10 @@ public static class ArrayPrototype
             constructTarget: (args, _) =>
             {
                 var realm = Environment.Realm.Current;
-                if (args.Length == 1 && args[0] is JSNumber num)
+                if (args.Length == 1 && args[0].Type == JSType.Number)
                 {
                     var arr = realm.CreateArray();
-                    var len = (int)num.Value;
+                    var len = (int)args[0].AsNumber();
                     for (int i = 0; i < len; i++)
                         arr.Push(JSValue.Undefined);
                     return arr;
@@ -520,7 +520,7 @@ public static class ArrayPrototype
         arrayCtor.DefineMethod("isArray", (_, args) =>
         {
             if (args.Length == 0) return JSValue.False;
-            return JSValue.FromBool(args[0] is JSArray);
+            return JSValue.FromBool((args[0].Type == JSType.Object && args[0].AsObject() is JSArray));
         }, 1);
 
         // Array.of(...items)
@@ -540,26 +540,26 @@ public static class ArrayPrototype
             var result = realm.CreateArray();
             if (args.Length == 0) return result;
             var source = args[0];
-            var mapFn = args.Length > 1 && args[1].IsCallable ? args[1] : null;
+            JSValue? mapFn = args.Length > 1 && args[1].IsCallable ? (JSValue?)args[1] : null;
 
-            if (source is JSArray srcArr)
+            if (source.Type == JSType.Object && source.AsObject() is JSArray srcArr)
             {
                 for (int i = 0; i < srcArr.ArrayLength; i++)
                 {
                     var elem = srcArr.GetIndex(i);
                     if (mapFn != null)
-                        elem = mapFn.Call(JSValue.Undefined, [elem, JSNumber.Create(i)]);
+                        elem = mapFn.Value.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]);
                     result.Push(elem);
                 }
             }
-            else if (source is JSString srcStr)
+            else if (source.Type == JSType.String)
             {
-                var s = srcStr.ToStringJS();
+                var s = source.AsString();
                 for (int i = 0; i < s.Length; i++)
                 {
-                    JSValue elem = new JSString(s[i].ToString());
+                    JSValue elem = JSValue.FromString(s[i].ToString());
                     if (mapFn != null)
-                        elem = mapFn.Call(JSValue.Undefined, [elem, JSNumber.Create(i)]);
+                        elem = mapFn.Value.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]);
                     result.Push(elem);
                 }
             }
@@ -571,13 +571,13 @@ public static class ArrayPrototype
         {
             var realm = Environment.Realm.Current;
             var source = args.Length > 0 ? args[0] : JSValue.Undefined;
-            var mapFn = args.Length > 1 && args[1].IsCallable ? args[1] : null;
+            JSValue? mapFn = args.Length > 1 && args[1].IsCallable ? (JSValue?)args[1] : null;
 
             // Return a Promise that resolves to an array
             return PromiseConstructor.CreateResolvedPromise(realm, () =>
             {
                 var result = realm.CreateArray();
-                if (source is JSArray srcArr)
+                if (source.Type == JSType.Object && source.AsObject() is JSArray srcArr)
                 {
                     for (int i = 0; i < srcArr.ArrayLength; i++)
                     {
@@ -585,7 +585,7 @@ public static class ArrayPrototype
                         // If element is a promise/thenable, resolve it synchronously for MVP
                         elem = TryResolveValue(elem);
                         if (mapFn != null)
-                            elem = mapFn.Call(JSValue.Undefined, [elem, JSNumber.Create(i)]);
+                            elem = mapFn.Value.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]);
                         result.Push(elem);
                     }
                 }
@@ -608,7 +608,7 @@ public static class ArrayPrototype
         for (int i = 0; i < source.ArrayLength; i++)
         {
             var elem = source.GetIndex(i);
-            if (depth > 0 && elem is JSArray innerArr)
+            if (depth > 0 && elem.Type == JSType.Object && elem.AsObject() is JSArray innerArr)
                 FlattenArray(innerArr, target, depth - 1);
             else
                 target.Push(elem);
@@ -617,7 +617,7 @@ public static class ArrayPrototype
 
     private static JSArray AsArray(JSValue val)
     {
-        if (val is JSArray arr) return arr;
+        if (val.Type == JSType.Object && val.AsObject() is JSArray arr) return arr;
         throw new JSTypeError("Array.prototype method called on non-array");
     }
 

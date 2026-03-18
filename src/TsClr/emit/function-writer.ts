@@ -6,7 +6,7 @@
 import type { IRExpression, IRStatement, IRFunctionDecl, IRClassDecl } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSNUM, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV } from "./constants";
+import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV } from "./constants";
 import { EmitState, type FunctionHandler } from "./emit-state";
 
 export class FunctionWriter implements FunctionHandler {
@@ -125,11 +125,11 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`${hasArg}:`);
         this.s.w.emit(`ldarg.1`);
         this.s.w.emit(`ldc.i4 ${i}`);
-        this.s.w.emit(`ldelem.ref`);
+        this.s.w.emit(`ldelem ${JSV}`);
 
         if (p.defaultValue) {
           this.s.w.emit(`dup`);
-          this.s.w.emit(`callvirt instance valuetype [TsClr.Runtime]TsClr.Runtime.JSType ${JSV}::get_Type()`);
+          this.s.w.emit(`ldfld valuetype [TsClr.Runtime]TsClr.Runtime.JSType ${JSV}::Type`);
           this.s.w.emit(`ldc.i4.0`);
           const notUndef = this.s.w.newLabel("NOT_UNDEF");
           this.s.w.emit(`bne.un ${notUndef}`);
@@ -140,7 +140,7 @@ export class FunctionWriter implements FunctionHandler {
 
         this.s.w.emit(`${endArg}:`);
         if (this.s.staticNumberLocals.has(p.name)) {
-          this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
+          this.s.w.emit(`call float64 ${JSV}::ToNum(${JSV})`);
         }
         this.s.storeLocal(p.name);
       }
@@ -188,7 +188,7 @@ export class FunctionWriter implements FunctionHandler {
       }
       const paramTypes = fn.params.map(() => "float64").join(", ");
       this.s.w.emit(`call float64 ${this.s.currentModuleClass}::${sanitizeName(fn.name + "$fast")}(${paramTypes})`);
-      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSNumber [TsClr.Runtime]TsClr.Runtime.JSNumber::Create(float64)`);
+      this.s.w.emit(`call ${JSV} ${JSV}::FromDouble(float64)`);
       this.s.w.emit(`ret`);
     } else {
       for (const stmt of fn.body) {
@@ -323,20 +323,21 @@ export class FunctionWriter implements FunctionHandler {
     this.s.w.emit(`dup`);
     this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
     this.s.w.emit(`ldstr "prototype"`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
-    this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSObject::set_Prototype(${JSV})`);
+    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+    this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSObject::SetPrototype(${JSV})`);
 
     this.s.storeLocal("$obj");
 
     for (const prop of cls.properties) {
       this.s.loadLocal("$obj");
+      this.s.emitWrapObject();
       this.s.w.emit(`ldstr "${escapeILString(prop.name)}"`);
       if (prop.init) {
         this.s.expressions.emit(prop.init);
       } else {
         this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
       }
-      this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
+      this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
       this.s.w.emit(`pop`);
     }
 
@@ -354,13 +355,17 @@ export class FunctionWriter implements FunctionHandler {
       this.s.w.emit(`${hasArg}:`);
       this.s.w.emit(`ldarg.1`);
       this.s.w.emit(`ldc.i4 ${i}`);
-      this.s.w.emit(`ldelem.ref`);
+      this.s.w.emit(`ldelem ${JSV}`);
       this.s.w.emit(`${endArg}:`);
       this.s.storeLocal(ctorParams[i].name);
     }
 
     if (cls.constructor) {
-      this.s.locals.set("this", this.s.locals.get("$obj")!);
+      // Create a JSValue-typed 'this' local from the JSOBJ $obj
+      this.s.addLocal("this", JSV);
+      this.s.loadLocal("$obj");
+      this.s.emitWrapObject();
+      this.s.storeLocal("this");
       for (const stmt of cls.constructor.body) {
         this.s.statements.emit(stmt);
       }
@@ -410,6 +415,7 @@ export class FunctionWriter implements FunctionHandler {
       });
 
       this.s.loadLocal("$obj");
+      this.s.emitWrapObject();
       if (method.isComputed && method.computedKey) {
         this.s.expressions.emit(method.computedKey);
         this.s.w.emit(`ldnull`);
@@ -418,7 +424,8 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
         this.s.w.emit(`ldc.i4 ${method.params.length}`);
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
-        this.s.w.emit(`callvirt instance bool ${JSV}::Set(${JSV}, ${JSV})`);
+        this.s.emitWrapObject();
+        this.s.w.emit(`call bool ${JSV}::SetPropJSV(${JSV}, ${JSV}, ${JSV})`);
       } else {
         this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
         this.s.w.emit(`ldnull`);
@@ -427,7 +434,8 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
         this.s.w.emit(`ldc.i4 ${method.params.length}`);
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
-        this.s.w.emit(`callvirt instance bool ${JSV}::Set(string, ${JSV})`);
+        this.s.emitWrapObject();
+        this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
       }
       this.s.w.emit(`pop`);
     }
@@ -435,6 +443,7 @@ export class FunctionWriter implements FunctionHandler {
     // Install accessor properties
     for (const [name, acc] of classAccessors) {
       this.s.loadLocal("$obj");
+      this.s.emitWrapObject();
       this.s.w.emit(`ldstr "${escapeILString(name)}"`);
       if (acc.getterLambda) {
         this.s.w.emit(`ldnull`);
@@ -443,6 +452,7 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`ldstr "get ${escapeILString(name)}"`);
         this.s.w.emit(`ldc.i4.0`);
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.emitWrapObject();
       } else {
         this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
       }
@@ -453,6 +463,7 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`ldstr "set ${escapeILString(name)}"`);
         this.s.w.emit(`ldc.i4.1`);
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.emitWrapObject();
       } else {
         this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
       }
@@ -460,6 +471,7 @@ export class FunctionWriter implements FunctionHandler {
     }
 
     this.s.loadLocal("$obj");
+    this.s.emitWrapObject();
     this.s.w.emit(`ret`);
 
     // Write the method with header (deferred pattern)

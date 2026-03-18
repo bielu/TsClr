@@ -52,7 +52,7 @@ public static class FetchApi
         responseCtor.DefineMethod("json", (_, args) =>
         {
             var data = args.Length > 0 ? args[0] : JSValue.Undefined;
-            var init = args.Length > 1 && args[1] is JSObject o ? o : null;
+            var init = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject o ? o : null;
             var jsonStr = Stringify(data);
             var bodyBytes = Encoding.UTF8.GetBytes(jsonStr);
             var status = init != null ? (int)init.Get("status").ToNumber() : 200;
@@ -120,16 +120,16 @@ public static class FetchApi
         };
 
         var urlArg = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var options = args.Length > 1 && args[1] is JSObject o ? o : null;
+        var options = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject o ? o : null;
 
         string url;
         string method = "GET";
-        JSValue? bodyArg = null;
-        JSValue? headersArg = null;
+        JSValue bodyArg = JSValue.Undefined;
+        JSValue headersArg = JSValue.Undefined;
         CancellationToken ct = CancellationToken.None;
 
         // Handle Request object as first arg
-        if (urlArg is JSObject reqObj && reqObj.Get("url").Type == JSType.String
+        if (urlArg.Type == JSType.Object && urlArg.AsObject() is JSObject reqObj && reqObj.Get("url").Type == JSType.String
             && reqObj.Get("method").Type == JSType.String)
         {
             url = reqObj.Get("url").ToStringJS();
@@ -160,9 +160,9 @@ public static class FetchApi
         var requestMessage = new HttpRequestMessage(new HttpMethod(method.ToUpperInvariant()), url);
 
         // Set headers
-        if (headersArg != null && !headersArg.IsNullOrUndefined)
+        if (!headersArg.IsNullOrUndefined)
         {
-            if (headersArg is JSObject hObj)
+            if (headersArg.Type == JSType.Object && headersArg.AsObject() is JSObject hObj)
             {
                 var hMap = hObj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (hMap != null)
@@ -185,13 +185,13 @@ public static class FetchApi
         }
 
         // Set body
-        if (bodyArg is { IsNullOrUndefined: false })
+        if (!bodyArg.IsNullOrUndefined)
         {
             var bodyStr = bodyArg.ToStringJS();
             var content = new StringContent(bodyStr, Encoding.UTF8);
 
             // If content-type header was set, apply it
-            if (headersArg is JSObject hObj2)
+            if (headersArg.Type == JSType.Object && headersArg.AsObject() is JSObject hObj2)
             {
                 string? ct2 = null;
                 var hMap2 = hObj2.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
@@ -263,7 +263,7 @@ public static class FetchApi
             {
                 void Reject()
                 {
-                    promise.Reject(new JSString(ex.Message));
+                    promise.Reject(JSValue.FromString(ex.Message));
                 }
 
                 if (callerLoop != null) callerLoop.EnqueueMicrotask(Reject);
@@ -283,7 +283,7 @@ public static class FetchApi
         var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         obj.SetInternalSlot(HeadersSlot, map);
 
-        if (args.Length > 0 && args[0] is JSObject init)
+        if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject init)
         {
             var srcMap = init.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
             if (srcMap != null)
@@ -328,7 +328,7 @@ public static class FetchApi
     private static void MergeHeaders(JSObject target, JSValue source)
     {
         if (source.IsNullOrUndefined) return;
-        if (source is JSObject obj)
+        if (source.Type == JSType.Object && source.AsObject() is JSObject obj)
         {
             var srcMap = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
             if (srcMap != null)
@@ -360,14 +360,14 @@ public static class FetchApi
 
         proto.DefineMethod("get", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (map != null)
                 {
                     var name = args.Length > 0 ? args[0].ToStringJS().ToLowerInvariant() : "";
                     if (map.TryGetValue(name, out var vals))
-                        return new JSString(string.Join(", ", vals));
+                        return JSValue.FromString(string.Join(", ", vals));
                 }
             }
             return JSValue.Null;
@@ -375,7 +375,7 @@ public static class FetchApi
 
         proto.DefineMethod("set", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (map != null)
@@ -390,7 +390,7 @@ public static class FetchApi
 
         proto.DefineMethod("has", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (map != null)
@@ -404,7 +404,7 @@ public static class FetchApi
 
         proto.DefineMethod("delete", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (map != null)
@@ -418,7 +418,7 @@ public static class FetchApi
 
         proto.DefineMethod("append", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (map != null)
@@ -438,7 +438,7 @@ public static class FetchApi
 
         proto.DefineMethod("entries", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (map != null)
@@ -447,8 +447,8 @@ public static class FetchApi
                     foreach (var kvp in map.OrderBy(k => k.Key))
                     {
                         var entry = realm.CreateArray();
-                        entry.Push(new JSString(kvp.Key));
-                        entry.Push(new JSString(string.Join(", ", kvp.Value)));
+                        entry.Push(JSValue.FromString(kvp.Key));
+                        entry.Push(JSValue.FromString(string.Join(", ", kvp.Value)));
                         arr.Push(entry);
                     }
                     return arr;
@@ -459,14 +459,14 @@ public static class FetchApi
 
         proto.DefineMethod("keys", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (map != null)
                 {
                     var arr = realm.CreateArray();
                     foreach (var key in map.Keys.OrderBy(k => k))
-                        arr.Push(new JSString(key));
+                        arr.Push(JSValue.FromString(key));
                     return arr;
                 }
             }
@@ -475,14 +475,14 @@ public static class FetchApi
 
         proto.DefineMethod("values", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (map != null)
                 {
                     var arr = realm.CreateArray();
                     foreach (var kvp in map.OrderBy(k => k.Key))
-                        arr.Push(new JSString(string.Join(", ", kvp.Value)));
+                        arr.Push(JSValue.FromString(string.Join(", ", kvp.Value)));
                     return arr;
                 }
             }
@@ -491,7 +491,7 @@ public static class FetchApi
 
         proto.DefineMethod("forEach", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var map = obj.GetInternalSlot<Dictionary<string, List<string>>>(HeadersSlot);
                 if (map != null)
@@ -500,7 +500,7 @@ public static class FetchApi
                     if (callback.IsCallable)
                     {
                         foreach (var kvp in map.OrderBy(k => k.Key))
-                            callback.Call(thisArg, [new JSString(string.Join(", ", kvp.Value)), new JSString(kvp.Key), thisArg]);
+                            callback.Call(thisArg, [JSValue.FromString(string.Join(", ", kvp.Value)), JSValue.FromString(kvp.Key), thisArg]);
                     }
                 }
             }
@@ -518,7 +518,7 @@ public static class FetchApi
         req.Prototype = requestProto;
 
         var url = args.Length > 0 ? args[0].ToStringJS() : "";
-        var options = args.Length > 1 && args[1] is JSObject o ? o : null;
+        var options = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject o ? o : null;
 
         req.Set("url", url);
         req.Set("method", options?.Get("method").ToStringJS().ToUpperInvariant() ?? "GET");
@@ -526,15 +526,15 @@ public static class FetchApi
         req.Set("redirect", options?.Get("redirect").ToStringJS() ?? "follow");
 
         // Headers
-        var headersInit = options?.Get("headers");
-        var headers = headersInit is { IsNullOrUndefined: false }
+        var headersInit = options != null ? options.Get("headers") : JSValue.Undefined;
+        var headers = !headersInit.IsNullOrUndefined
             ? CreateHeaders(realm, headersProto, [headersInit])
             : CreateHeaders(realm, headersProto, []);
         req.Set("headers", headers);
 
         // Body
-        var bodyInit = options?.Get("body");
-        if (bodyInit is { IsNullOrUndefined: false })
+        var bodyInit = options != null ? options.Get("body") : JSValue.Undefined;
+        if (!bodyInit.IsNullOrUndefined)
         {
             var bodyStr = bodyInit.ToStringJS();
             req.SetInternalSlot(BodySlot, Encoding.UTF8.GetBytes(bodyStr));
@@ -547,8 +547,8 @@ public static class FetchApi
         }
 
         // Signal
-        var signal = options?.Get("signal");
-        if (signal is { IsNullOrUndefined: false })
+        var signal = options != null ? options.Get("signal") : JSValue.Undefined;
+        if (!signal.IsNullOrUndefined)
             req.Set("signal", signal);
 
         return req;
@@ -563,10 +563,11 @@ public static class FetchApi
 
         proto.DefineMethod("clone", (thisArg, _) =>
         {
-            if (thisArg is not JSObject obj)
+            if (thisArg.Type != JSType.Object)
             {
                 return JSValue.Undefined;
             }
+            var obj = thisArg.AsObject();
             var clone = realm.CreateObject();
             clone.Prototype = proto;
             clone.Set("url", obj.Get("url"));
@@ -584,23 +585,24 @@ public static class FetchApi
 
         proto.DefineMethod("text", (thisArg, _) =>
         {
-            if (thisArg is not JSObject obj)
+            if (thisArg.Type != JSType.Object)
             {
-                return JSPromise.Resolved(new JSString(""));
+                return JSPromise.Resolved(JSValue.FromString(""));
             }
-            
+            var obj = thisArg.AsObject();
+
             obj.Set("bodyUsed", JSValue.True);
             var body = obj.GetInternalSlot<byte[]>(BodySlot);
-            
+
             return JSPromise.Resolved(body != null
-                ? new JSString(Encoding.UTF8.GetString(body))
-                : new JSString("")
+                ? JSValue.FromString(Encoding.UTF8.GetString(body))
+                : JSValue.FromString("")
             );
         });
 
         proto.DefineMethod("json", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 obj.Set("bodyUsed", JSValue.True);
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
@@ -614,11 +616,11 @@ public static class FetchApi
                     }
                     catch
                     {
-                        return JSPromise.Rejected(new JSString("SyntaxError: Unexpected token in JSON"));
+                        return JSPromise.Rejected(JSValue.FromString("SyntaxError: Unexpected token in JSON"));
                     }
                 }
             }
-            return JSPromise.Rejected(new JSString("No body"));
+            return JSPromise.Rejected(JSValue.FromString("No body"));
         });
 
         return proto;
@@ -632,25 +634,25 @@ public static class FetchApi
         resp.Prototype = responseProto;
 
         var body = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
-        var init = args.Length > 1 && args[1] is JSObject o ? o : null;
+        var init = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject o ? o : null;
 
         resp.SetInternalSlot(BodySlot, Encoding.UTF8.GetBytes(body));
 
         var status = init != null ? (int)init.Get("status").ToNumber() : 200;
         if (status == 0) status = 200;
-        var statusText = init?.Get("statusText");
+        var statusText = init != null ? init.Get("statusText") : JSValue.Undefined;
 
         resp.Set("status", status);
-        resp.Set("statusText", statusText?.IsNullOrUndefined != false ? "" : statusText.ToStringJS());
+        resp.Set("statusText", statusText.IsNullOrUndefined ? "" : statusText.ToStringJS());
         resp.Set("ok", JSValue.FromBool(status >= 200 && status < 300));
         resp.Set("url", "");
         resp.Set("redirected", JSValue.False);
         resp.Set("type", "default");
         resp.Set("bodyUsed", JSValue.False);
 
-        var headersInit = init?.Get("headers");
-        var headers = (headersInit != null && !headersInit.IsNullOrUndefined)
-            ? CreateHeaders(realm, headersProto, [headersInit])
+        var headersInit2 = init != null ? init.Get("headers") : JSValue.Undefined;
+        var headers = !headersInit2.IsNullOrUndefined
+            ? CreateHeaders(realm, headersProto, [headersInit2])
             : CreateHeaders(realm, headersProto, []);
         resp.Set("headers", headers);
 
@@ -666,19 +668,19 @@ public static class FetchApi
 
         proto.DefineMethod("text", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 obj.Set("bodyUsed", JSValue.True);
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
                 if (body != null)
-                    return JSPromise.Resolved(new JSString(Encoding.UTF8.GetString(body)));
+                    return JSPromise.Resolved(JSValue.FromString(Encoding.UTF8.GetString(body)));
             }
-            return JSPromise.Resolved(new JSString(""));
+            return JSPromise.Resolved(JSValue.FromString(""));
         });
 
         proto.DefineMethod("json", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 obj.Set("bodyUsed", JSValue.True);
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
@@ -692,23 +694,23 @@ public static class FetchApi
                     }
                     catch
                     {
-                        return JSPromise.Rejected(new JSString("SyntaxError: Unexpected token in JSON"));
+                        return JSPromise.Rejected(JSValue.FromString("SyntaxError: Unexpected token in JSON"));
                     }
                 }
             }
-            return JSPromise.Rejected(new JSString("No body"));
+            return JSPromise.Rejected(JSValue.FromString("No body"));
         });
 
         proto.DefineMethod("arrayBuffer", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 obj.Set("bodyUsed", JSValue.True);
                 var body = obj.GetInternalSlot<byte[]>(BodySlot);
                 if (body != null)
                 {
                     var ab = realm.CreateArray();
-                    foreach (var b in body) ab.Push(JSNumber.Create(b));
+                    foreach (var b in body) ab.Push(JSValue.FromDouble(b));
                     return JSPromise.Resolved(ab);
                 }
             }
@@ -717,7 +719,7 @@ public static class FetchApi
 
         proto.DefineMethod("clone", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var clone = realm.CreateObject();
                 clone.Prototype = proto;
@@ -747,14 +749,14 @@ public static class FetchApi
         if (value.IsNullOrUndefined) return "null";
         if (value.Type == JSType.String) return $"\"{EscapeJsonString(value.ToStringJS())}\"";
         if (value.Type is JSType.Number or JSType.Boolean) return value.ToStringJS();
-        if (value is JSArray arr)
+        if (value.Type == JSType.Object && value.AsObject() is JSArray arr)
         {
             var items = new List<string>();
             for (int i = 0; i < arr.ArrayLength; i++)
                 items.Add(Stringify(arr.GetIndex(i)));
             return "[" + string.Join(",", items) + "]";
         }
-        if (value is JSObject obj)
+        if (value.Type == JSType.Object && value.AsObject() is JSObject obj)
         {
             var entries = new List<string>();
             foreach (var key in obj.OwnPropertyKeys())
@@ -786,8 +788,8 @@ public static class FetchApi
             case JsonValueKind.Null: return JSValue.Null;
             case JsonValueKind.True: return JSValue.True;
             case JsonValueKind.False: return JSValue.False;
-            case JsonValueKind.Number: return JSNumber.Create(elem.GetDouble());
-            case JsonValueKind.String: return new JSString(elem.GetString() ?? "");
+            case JsonValueKind.Number: return JSValue.FromDouble(elem.GetDouble());
+            case JsonValueKind.String: return JSValue.FromString(elem.GetString() ?? "");
             case JsonValueKind.Array:
                 var arr = Realm.Current.CreateArray();
                 foreach (var item in elem.EnumerateArray())

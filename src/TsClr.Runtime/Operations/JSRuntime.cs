@@ -9,51 +9,51 @@ public static partial class JSRuntime
     // === Addition (ES §13.15.3 — the most complex operator) ===
     public static JSValue Add(JSValue lhs, JSValue rhs)
     {
-        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Add(la, ra);
+        if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Add(lhs.AsBigInt(), rhs.AsBigInt()));
 
         var lprim = lhs.ToPrimitive();
         var rprim = rhs.ToPrimitive();
 
         if (lprim.Type == JSType.String || rprim.Type == JSType.String)
-            return new JSString(lprim.ToStringJS() + rprim.ToStringJS());
+            return JSValue.FromString(lprim.ToStringJS() + rprim.ToStringJS());
 
         return JSNumber.Create(lprim.ToNumber() + rprim.ToNumber());
     }
 
     public static JSValue Subtract(JSValue lhs, JSValue rhs)
     {
-        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Subtract(la, ra);
+        if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Subtract(lhs.AsBigInt(), rhs.AsBigInt()));
         return JSNumber.Create(lhs.ToNumber() - rhs.ToNumber());
     }
 
     public static JSValue Multiply(JSValue lhs, JSValue rhs)
     {
-        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Multiply(la, ra);
+        if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Multiply(lhs.AsBigInt(), rhs.AsBigInt()));
         return JSNumber.Create(lhs.ToNumber() * rhs.ToNumber());
     }
 
     public static JSValue Divide(JSValue lhs, JSValue rhs)
     {
-        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Divide(la, ra);
+        if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Divide(lhs.AsBigInt(), rhs.AsBigInt()));
         return JSNumber.Create(lhs.ToNumber() / rhs.ToNumber());
     }
 
     public static JSValue Remainder(JSValue lhs, JSValue rhs)
     {
-        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Remainder(la, ra);
+        if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Remainder(lhs.AsBigInt(), rhs.AsBigInt()));
         return JSNumber.Create(lhs.ToNumber() % rhs.ToNumber());
     }
 
     public static JSValue Exponentiate(JSValue lhs, JSValue rhs)
     {
-        if (lhs is JSBigInt la && rhs is JSBigInt ra) return JSBigInt.Exponentiate(la, ra);
+        if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSBigInt.Exponentiate(lhs.AsBigInt(), rhs.AsBigInt());
         return JSNumber.Create(Math.Pow(lhs.ToNumber(), rhs.ToNumber()));
     }
 
     // === Unary ===
     public static JSValue UnaryMinus(JSValue operand)
     {
-        if (operand is JSBigInt b) return JSBigInt.Negate(b);
+        if (operand.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Negate(operand.AsBigInt()));
         return JSNumber.Create(-operand.ToNumber());
     }
 
@@ -68,7 +68,7 @@ public static partial class JSRuntime
 
     public static JSValue TypeOf(JSValue value)
     {
-        return new JSString(value.Type switch
+        return JSValue.FromString(value.Type switch
         {
             JSType.Undefined => "undefined",
             JSType.Null => "object",  // yes, typeof null === "object"

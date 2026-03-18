@@ -90,7 +90,17 @@ export class EmitState {
   }
 
   emitToBoolean(): void {
-    this.w.emit(`callvirt instance bool ${JSV}::ToBoolean()`);
+    this.w.emit(`call bool ${JSV}::ToBool(${JSV})`);
+  }
+
+  /** Wrap a JSObject (class) on the stack into a JSValue (valuetype) */
+  emitWrapObject(): void {
+    this.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.JSObject)`);
+  }
+
+  /** Wrap a JSArray (class) on the stack into a JSValue (valuetype) */
+  emitWrapArray(): void {
+    this.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.JSObject)`);
   }
 
   syncVarToEnv(name: string): void {

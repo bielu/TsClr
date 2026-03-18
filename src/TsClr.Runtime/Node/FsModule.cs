@@ -34,8 +34,8 @@ public static class FsModule
             var data = args.Length > 1 ? args[1] : JSValue.Undefined;
             var encoding = GetEncoding(args, 2) ?? System.Text.Encoding.UTF8;
 
-            if (data is JSString str)
-                File.WriteAllText(filePath, str.Value, encoding);
+            if (data.Type == JSType.String)
+                File.WriteAllText(filePath, data.AsString(), encoding);
             else
                 File.WriteAllText(filePath, data.ToStringJS(), encoding);
 

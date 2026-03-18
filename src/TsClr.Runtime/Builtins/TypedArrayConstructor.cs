@@ -114,7 +114,7 @@ public static class TypedArrayConstructor
             length = args.Length > 0 ? (int)args[0].ToNumber() : 0;
             buffer = new byte[length * bytesPerElement];
         }
-        else if (args.Length >= 1 && args[0] is JSObject arrBufObj && ArrayBufferConstructor.HasBuffer(arrBufObj))
+        else if (args.Length >= 1 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject arrBufObj && ArrayBufferConstructor.HasBuffer(arrBufObj))
         {
             // From ArrayBuffer
             var abBuffer = ArrayBufferConstructor.GetBuffer(arrBufObj);
@@ -125,7 +125,7 @@ public static class TypedArrayConstructor
                 length = (abBuffer.Length - byteOffset) / bytesPerElement;
             buffer = abBuffer;
         }
-        else if (args.Length >= 1 && args[0] is JSArray srcArr)
+        else if (args.Length >= 1 && args[0].Type == JSType.Object && args[0].AsObject() is JSArray srcArr)
         {
             // From regular array
             length = srcArr.ArrayLength;
@@ -135,7 +135,7 @@ public static class TypedArrayConstructor
                 SetElement(data, i, srcArr.GetIndex(i).ToNumber());
             return BuildObject(realm, proto, name, bytesPerElement, data);
         }
-        else if (args.Length >= 1 && args[0] is JSObject srcTyped && srcTyped.HasInternalSlot(SlotName))
+        else if (args.Length >= 1 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject srcTyped && srcTyped.HasInternalSlot(SlotName))
         {
             // From another TypedArray
             var srcData = srcTyped.GetInternalSlot<TypedArrayData>(SlotName)!;
@@ -195,12 +195,12 @@ public static class TypedArrayConstructor
 
     internal static bool IsTypedArray(JSValue val)
     {
-        return val is JSObject obj && obj.HasInternalSlot(SlotName);
+        return val.Type == JSType.Object && val.AsObject() is JSObject obj && obj.HasInternalSlot(SlotName);
     }
 
     internal static TypedArrayData? GetData(JSValue val)
     {
-        if (val is JSObject obj)
+        if (val.Type == JSType.Object && val.AsObject() is JSObject obj)
             return obj.GetInternalSlot<TypedArrayData>(SlotName);
         return null;
     }
@@ -214,12 +214,12 @@ public static class TypedArrayConstructor
             var src = args[0];
             var offset = args.Length > 1 ? (int)args[1].ToNumber() : 0;
 
-            if (src is JSArray srcArr)
+            if (src.Type == JSType.Object && src.AsObject() is JSArray srcArr)
             {
                 for (int i = 0; i < srcArr.ArrayLength; i++)
                     SetElement(data, offset + i, srcArr.GetIndex(i).ToNumber());
             }
-            else if (src is JSObject srcObj && srcObj.HasInternalSlot(SlotName))
+            else if (src.Type == JSType.Object && src.AsObject() is JSObject srcObj && srcObj.HasInternalSlot(SlotName))
             {
                 var srcData = srcObj.GetInternalSlot<TypedArrayData>(SlotName)!;
                 for (int i = 0; i < srcData.Length; i++)
@@ -436,7 +436,7 @@ public static class TypedArrayConstructor
         proto.DefineMethod("sort", (thisArg, args) =>
         {
             var data = GetDataOrThrow(thisArg);
-            var compareFn = args.Length > 0 && args[0].IsCallable ? args[0] : null;
+            JSValue? compareFn = args.Length > 0 && args[0].IsCallable ? (JSValue?)args[0] : null;
             var arr = new double[data.Length];
             for (int i = 0; i < data.Length; i++)
                 arr[i] = GetElement(data, i);
@@ -445,7 +445,7 @@ public static class TypedArrayConstructor
             {
                 Array.Sort(arr, (a, b) =>
                 {
-                    var result = compareFn.Call(JSValue.Undefined, [JSNumber.Create(a), JSNumber.Create(b)]).ToNumber();
+                    var result = compareFn.Value.Call(JSValue.Undefined, [JSValue.FromDouble(a), JSValue.FromDouble(b)]).ToNumber();
                     return result < 0 ? -1 : result > 0 ? 1 : 0;
                 });
             }
@@ -462,7 +462,7 @@ public static class TypedArrayConstructor
 
     private static TypedArrayData GetDataOrThrow(JSValue val)
     {
-        if (val is JSObject obj)
+        if (val.Type == JSType.Object && val.AsObject() is JSObject obj)
         {
             var data = obj.GetInternalSlot<TypedArrayData>(SlotName);
             if (data != null) return data;

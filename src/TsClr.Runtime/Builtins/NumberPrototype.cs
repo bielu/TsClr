@@ -18,9 +18,9 @@ public static class NumberPrototype
             var digits = args.Length > 0 ? (int)args[0].ToNumber() : 0;
             if (digits is < 0 or > 100)
                 throw new JSRangeError("toFixed() digits argument must be between 0 and 100");
-            if (double.IsNaN(value)) return new JSString("NaN");
-            if (double.IsInfinity(value)) return new JSString(value > 0 ? "Infinity" : "-Infinity");
-            return new JSString(value.ToString("F" + digits, CultureInfo.InvariantCulture));
+            if (double.IsNaN(value)) return JSValue.FromString("NaN");
+            if (double.IsInfinity(value)) return JSValue.FromString(value > 0 ? "Infinity" : "-Infinity");
+            return JSValue.FromString(value.ToString("F" + digits, CultureInfo.InvariantCulture));
         }, 1);
 
         proto.DefineMethod("toString", (thisArg, args) =>
@@ -31,10 +31,10 @@ public static class NumberPrototype
                 var radix = (int)args[0].ToNumber();
                 if (radix is < 2 or > 36)
                     throw new JSRangeError("toString() radix must be between 2 and 36");
-                if (radix == 10) return new JSString(JSNumber.Create(value).ToStringJS());
-                return new JSString(Convert.ToString((long)value, radix));
+                if (radix == 10) return JSValue.FromString(JSNumber.Create(value).ToStringJS());
+                return JSValue.FromString(Convert.ToString((long)value, radix));
             }
-            return new JSString(JSNumber.Create(value).ToStringJS());
+            return JSValue.FromString(JSNumber.Create(value).ToStringJS());
         }, 1);
 
         proto.DefineMethod("valueOf", (thisArg, _) => JSNumber.Create(thisArg.ToNumber()));
@@ -67,9 +67,10 @@ public static class NumberPrototype
         {
             if (args.Length == 0) return JSValue.False;
             var val = args[0];
-            if (val is not JSNumber num) return JSValue.False;
-            if (double.IsNaN(num.Value) || double.IsInfinity(num.Value)) return JSValue.False;
-            return JSValue.FromBool(Math.Floor(num.Value) == num.Value);
+            if (val.Type != JSType.Number) return JSValue.False;
+            var num = val.AsNumber();
+            if (double.IsNaN(num) || double.IsInfinity(num)) return JSValue.False;
+            return JSValue.FromBool(Math.Floor(num) == num);
         }, 1);
 
         // Number.isNaN(value)
@@ -77,8 +78,9 @@ public static class NumberPrototype
         {
             if (args.Length == 0) return JSValue.False;
             var val = args[0];
-            if (val is not JSNumber num) return JSValue.False;
-            return JSValue.FromBool(double.IsNaN(num.Value));
+            if (val.Type != JSType.Number) return JSValue.False;
+            var num = val.AsNumber();
+            return JSValue.FromBool(double.IsNaN(num));
         }, 1);
 
         // Number.isFinite(value)
@@ -86,8 +88,9 @@ public static class NumberPrototype
         {
             if (args.Length == 0) return JSValue.False;
             var val = args[0];
-            if (val is not JSNumber num) return JSValue.False;
-            return JSValue.FromBool(!double.IsNaN(num.Value) && !double.IsInfinity(num.Value));
+            if (val.Type != JSType.Number) return JSValue.False;
+            var num = val.AsNumber();
+            return JSValue.FromBool(!double.IsNaN(num) && !double.IsInfinity(num));
         }, 1);
 
         // Number.parseFloat(string)
@@ -132,10 +135,11 @@ public static class NumberPrototype
         {
             if (args.Length == 0) return JSValue.False;
             var val = args[0];
-            if (val is not JSNumber num) return JSValue.False;
-            if (double.IsNaN(num.Value) || double.IsInfinity(num.Value)) return JSValue.False;
-            if (Math.Floor(num.Value) != num.Value) return JSValue.False;
-            return JSValue.FromBool(Math.Abs(num.Value) <= 9007199254740991.0);
+            if (val.Type != JSType.Number) return JSValue.False;
+            var num = val.AsNumber();
+            if (double.IsNaN(num) || double.IsInfinity(num)) return JSValue.False;
+            if (Math.Floor(num) != num) return JSValue.False;
+            return JSValue.FromBool(Math.Abs(num) <= 9007199254740991.0);
         }, 1);
 
         return numberCtor;

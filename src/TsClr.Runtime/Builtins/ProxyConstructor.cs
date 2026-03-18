@@ -13,8 +13,8 @@ public static class ProxyConstructor
             {
                 if (args.Length < 2)
                     throw new JSTypeError("Cannot create proxy with a non-object as target or handler");
-                var target = args[0] as JSObject ?? throw new JSTypeError("Cannot create proxy with a non-object as target");
-                var handler = args[1] as JSObject ?? throw new JSTypeError("Cannot create proxy with a non-object as handler");
+                var target = (args[0].Type == JSType.Object ? args[0].AsObject() : null) ?? throw new JSTypeError("Cannot create proxy with a non-object as target");
+                var handler = (args[1].Type == JSType.Object ? args[1].AsObject() : null) ?? throw new JSTypeError("Cannot create proxy with a non-object as handler");
                 return new JSProxy(target, handler);
             },
             "Proxy", 2
@@ -24,8 +24,8 @@ public static class ProxyConstructor
         {
             if (args.Length < 2)
                 throw new JSTypeError("Cannot create proxy with a non-object as target or handler");
-            var target = args[0] as JSObject ?? throw new JSTypeError("Cannot create proxy with a non-object as target");
-            var handler = args[1] as JSObject ?? throw new JSTypeError("Cannot create proxy with a non-object as handler");
+            var target = (args[0].Type == JSType.Object ? args[0].AsObject() : null) ?? throw new JSTypeError("Cannot create proxy with a non-object as target");
+            var handler = (args[1].Type == JSType.Object ? args[1].AsObject() : null) ?? throw new JSTypeError("Cannot create proxy with a non-object as handler");
 
             var proxy = new JSProxy(target, handler);
             var result = realm.CreateObject();

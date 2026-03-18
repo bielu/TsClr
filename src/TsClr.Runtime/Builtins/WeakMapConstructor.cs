@@ -16,7 +16,7 @@ public static class WeakMapConstructor
             var store = GetStorage(thisArg);
             if (args.Length == 0) return JSValue.Undefined;
             var key = args[0];
-            if (key is not JSObject) return JSValue.Undefined;
+            if (key.Type != JSType.Object) return JSValue.Undefined;
             var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key);
             return store.TryGetValue(id, out var val) ? val : JSValue.Undefined;
         }, 1);
@@ -26,7 +26,7 @@ public static class WeakMapConstructor
             var store = GetStorage(thisArg);
             if (args.Length == 0) throw new JSTypeError("Invalid value used as weak map key");
             var key = args[0];
-            if (key is not JSObject) throw new JSTypeError("Invalid value used as weak map key");
+            if (key.Type != JSType.Object) throw new JSTypeError("Invalid value used as weak map key");
             var value = args.Length > 1 ? args[1] : JSValue.Undefined;
             var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key);
             store[id] = value;
@@ -38,7 +38,7 @@ public static class WeakMapConstructor
             var store = GetStorage(thisArg);
             if (args.Length == 0) return JSValue.False;
             var key = args[0];
-            if (key is not JSObject) return JSValue.False;
+            if (key.Type != JSType.Object) return JSValue.False;
             var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key);
             return JSValue.FromBool(store.ContainsKey(id));
         }, 1);
@@ -48,7 +48,7 @@ public static class WeakMapConstructor
             var store = GetStorage(thisArg);
             if (args.Length == 0) return JSValue.False;
             var key = args[0];
-            if (key is not JSObject) return JSValue.False;
+            if (key.Type != JSType.Object) return JSValue.False;
             var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key);
             return JSValue.FromBool(store.Remove(id));
         }, 1);
@@ -72,7 +72,7 @@ public static class WeakMapConstructor
 
     private static Dictionary<int, JSValue> GetStorage(JSValue obj)
     {
-        if (obj is JSObject jsObj)
+        if (obj.Type == JSType.Object && obj.AsObject() is JSObject jsObj)
         {
             var storage = jsObj.GetInternalSlot<Dictionary<int, JSValue>>(SlotName);
             if (storage != null) return storage;

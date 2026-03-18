@@ -109,7 +109,7 @@ public class ModuleResolver
     public JSValue ResolveExport(string specifier, string exportName, string fromModule = "")
     {
         var moduleNs = Resolve(specifier, fromModule);
-        if (moduleNs is JSObject obj)
+        if (moduleNs.Type == JSType.Object && moduleNs.AsObject() is JSObject obj)
             return obj.Get(new JSString(exportName));
         return JSValue.Undefined;
     }

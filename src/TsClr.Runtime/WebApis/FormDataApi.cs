@@ -41,7 +41,7 @@ public static class FormDataApi
         {
             var key = args.Length > 0 ? args[0].ToStringJS() : "";
             var entry = entries.FirstOrDefault(e => e.key == key);
-            return entry.value ?? JSValue.Null;
+            return entry.key != null ? entry.value : JSValue.Null;
         }, 1);
 
         fd.DefineMethod("getAll", (_, args) =>

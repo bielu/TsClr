@@ -26,9 +26,9 @@ public class JSArray : JSObject
     public override JSValue Get(JSValue propertyKey)
     {
         // Fast path: numeric index avoids string conversion round-trip
-        if (propertyKey is JSNumber num)
+        if (propertyKey.Type == JSType.Number)
         {
-            var d = num.Value;
+            var d = propertyKey.AsNumber();
             var i = (int)d;
             if (i == d && i >= 0 && i < _elements.Count)
                 return _elements[i];
@@ -50,21 +50,21 @@ public class JSArray : JSObject
 
         // Check own properties (methods installed by runtime)
         var desc = GetOwnPropertyDescriptor(key);
-        if (desc != null) return desc.Value ?? Undefined;
+        if (desc != null) return desc.Value ?? JSValue.Undefined;
 
         // Prototype
-        if (Prototype != null && !Prototype.IsNullOrUndefined)
+        if (Prototype != null)
             return Prototype.Get(key);
 
-        return Undefined;
+        return JSValue.Undefined;
     }
 
     public override bool Set(JSValue propertyKey, JSValue value)
     {
         // Fast path: numeric index avoids string conversion round-trip
-        if (propertyKey is JSNumber num)
+        if (propertyKey.Type == JSType.Number)
         {
-            var d = num.Value;
+            var d = propertyKey.AsNumber();
             var i = (int)d;
             if (i == d && i >= 0)
             {
@@ -85,7 +85,7 @@ public class JSArray : JSObject
         {
             var newLen = (int)value.ToNumber();
             while (_elements.Count > newLen) _elements.RemoveAt(_elements.Count - 1);
-            while (_elements.Count < newLen) _elements.Add(Undefined);
+            while (_elements.Count < newLen) _elements.Add(JSValue.Undefined);
             return true;
         }
 
@@ -95,13 +95,13 @@ public class JSArray : JSObject
             return true;
         }
 
-        return base.Set(new JSString(key), value);
+        return base.Set(JSValue.FromString(key), value);
     }
 
     public void SetIndex(int index, JSValue value)
     {
         while (_elements.Count <= index)
-            _elements.Add(Undefined);
+            _elements.Add(JSValue.Undefined);
         _elements[index] = value;
     }
 
@@ -109,14 +109,14 @@ public class JSArray : JSObject
     {
         if (index >= 0 && index < _elements.Count)
             return _elements[index];
-        return Undefined;
+        return JSValue.Undefined;
     }
 
     public void Push(JSValue value) => _elements.Add(value);
 
     public JSValue Pop()
     {
-        if (_elements.Count == 0) return Undefined;
+        if (_elements.Count == 0) return JSValue.Undefined;
         var val = _elements[^1];
         _elements.RemoveAt(_elements.Count - 1);
         return val;

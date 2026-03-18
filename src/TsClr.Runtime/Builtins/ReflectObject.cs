@@ -42,7 +42,7 @@ public static class ReflectObject
         {
             var target = args.Length > 0 ? args[0] : JSValue.Undefined;
             var thisArg = args.Length > 1 ? args[1] : JSValue.Undefined;
-            var argsList = args.Length > 2 && args[2] is JSArray arr
+            var argsList = args.Length > 2 && args[2].Type == JSType.Object && args[2].AsObject() is JSArray arr
                 ? arr.Elements.ToArray() : [];
             return target.Call(thisArg, argsList);
         }, 3);
@@ -50,7 +50,7 @@ public static class ReflectObject
         reflect.DefineMethod("construct", (_, args) =>
         {
             var target = args.Length > 0 ? args[0] : JSValue.Undefined;
-            var argsList = args.Length > 1 && args[1] is JSArray arr
+            var argsList = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSArray arr
                 ? arr.Elements.ToArray() : [];
             var newTarget = args.Length > 2 ? args[2] : target;
             return target.Construct(argsList, newTarget);
@@ -58,7 +58,7 @@ public static class ReflectObject
 
         reflect.DefineMethod("ownKeys", (_, args) =>
         {
-            if (args.Length > 0 && args[0] is JSObject obj)
+            if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
             {
                 var result = realm.CreateArray();
                 foreach (var key in obj.OwnPropertyKeys())
@@ -70,16 +70,16 @@ public static class ReflectObject
 
         reflect.DefineMethod("getPrototypeOf", (_, args) =>
         {
-            if (args.Length > 0 && args[0] is JSObject obj)
+            if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
                 return obj.Prototype ?? JSValue.Null;
             return JSValue.Null;
         }, 1);
 
         reflect.DefineMethod("setPrototypeOf", (_, args) =>
         {
-            if (args.Length > 0 && args[0] is JSObject obj)
+            if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
             {
-                obj.Prototype = args.Length > 1 ? args[1] : null;
+                obj.Prototype = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
                 return JSValue.True;
             }
             return JSValue.False;
@@ -87,26 +87,26 @@ public static class ReflectObject
 
         reflect.DefineMethod("isExtensible", (_, args) =>
         {
-            if (args.Length > 0 && args[0] is JSObject obj)
+            if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
                 return JSValue.FromBool(obj.Extensible);
             return JSValue.False;
         }, 1);
 
         reflect.DefineMethod("preventExtensions", (_, args) =>
         {
-            if (args.Length > 0 && args[0] is JSObject obj)
+            if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
                 obj.Extensible = false;
             return JSValue.True;
         }, 1);
 
         reflect.DefineMethod("defineProperty", (_, args) =>
         {
-            if (args.Length >= 3 && args[0] is JSObject obj)
+            if (args.Length >= 3 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
             {
                 var key = args[1].ToStringJS();
                 // Basic descriptor conversion
                 var desc = new PropertyDescriptor();
-                if (args[2] is JSObject descObj)
+                if (args[2].Type == JSType.Object && args[2].AsObject() is JSObject descObj)
                 {
                     var val = descObj.Get("value");
                     if (!val.IsNullOrUndefined) desc.Value = val;
@@ -124,7 +124,7 @@ public static class ReflectObject
 
         reflect.DefineMethod("getOwnPropertyDescriptor", (_, args) =>
         {
-            if (args.Length >= 2 && args[0] is JSObject obj)
+            if (args.Length >= 2 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
             {
                 var key = args[1].ToStringJS();
                 var desc = obj.GetOwnPropertyDescriptor(key);

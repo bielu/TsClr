@@ -5,7 +5,7 @@
 
 import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSNUM, JSSTR, JSRT, CLOSURE_ENV, FUNC3 } from "./constants";
+import { JSV, JSSTR, JSRT, CLOSURE_ENV, FUNC3 } from "./constants";
 import { EmitState, type StatementHandler } from "./emit-state";
 
 export class StatementWriter implements StatementHandler {
@@ -335,7 +335,7 @@ export class StatementWriter implements StatementHandler {
     this.s.addLocal(nextFnLocal, JSV);
     this.s.loadLocal(iterLocal);
     this.s.w.emit(`ldstr "next"`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
+    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
     this.s.storeLocal(nextFnLocal);
 
     const condLabel = this.s.w.newLabel("FOROF_COND");
@@ -352,20 +352,20 @@ export class StatementWriter implements StatementHandler {
     // result = nextFn.call(iterator) — uses hoisted next function + 0-arg Call overload
     this.s.loadLocal(nextFnLocal);
     this.s.loadLocal(iterLocal);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Call(${JSV})`);
+    this.s.w.emit(`call ${JSV} ${JSV}::CallFunc0(${JSV}, ${JSV})`);
     this.s.storeLocal(resultLocal);
 
     // Check result.done
     this.s.loadLocal(resultLocal);
     this.s.w.emit(`ldstr "done"`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
-    this.s.w.emit(`callvirt instance bool ${JSV}::ToBoolean()`);
+    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+    this.s.w.emit(`call bool ${JSV}::ToBool(${JSV})`);
     this.s.w.emit(`brtrue ${endLabel}`);
 
     // variable = result.value
     this.s.loadLocal(resultLocal);
     this.s.w.emit(`ldstr "value"`);
-    this.s.w.emit(`callvirt instance ${JSV} ${JSV}::Get(string)`);
+    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
     // for-await-of: unwrap the Promise value
     if (stmt.isAwait) {
       this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers::AwaitSync(${JSV})`);
@@ -478,6 +478,7 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`ldstr "${escapeILString(fn.name)}"`);
     this.s.w.emit(`ldc.i4 ${fn.params.length}`);
     this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+    this.s.emitWrapObject();
     this.s.storeLocal(fn.name);
   }
 }

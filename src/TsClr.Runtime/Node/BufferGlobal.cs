@@ -38,7 +38,7 @@ public static class BufferGlobal
             }
 
             // Buffer.from(array)
-            if (first is JSArray arr)
+            if (first.Type == JSType.Object && first.AsObject() is JSArray arr)
             {
                 var result = realm.CreateArray();
                 for (int i = 0; i < arr.ArrayLength; i++)
@@ -63,12 +63,12 @@ public static class BufferGlobal
         ctor.DefineMethod("concat", (_, args) =>
         {
             var result = realm.CreateArray();
-            if (args.Length > 0 && args[0] is JSArray buffers)
+            if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSArray buffers)
             {
                 for (int i = 0; i < buffers.ArrayLength; i++)
                 {
                     var buf = buffers.GetIndex(i);
-                    if (buf is JSArray arr)
+                    if (buf.Type == JSType.Object && buf.AsObject() is JSArray arr)
                     {
                         for (int j = 0; j < arr.ArrayLength; j++)
                             result.Push(arr.GetIndex(j));
@@ -82,7 +82,7 @@ public static class BufferGlobal
         ctor.DefineMethod("isBuffer", (_, args) =>
         {
             // Simplified check
-            return JSValue.FromBool(args.Length > 0 && args[0] is JSArray);
+            return JSValue.FromBool(args.Length > 0 && (args[0].Type == JSType.Object && args[0].AsObject() is JSArray));
         }, 1);
 
         realm.GlobalObject.Set("Buffer", ctor);
@@ -115,7 +115,7 @@ public static class BufferGlobal
         arr.DefineMethod("toString", (thisArg, args) =>
         {
             var encoding = args.Length > 0 ? args[0].ToStringJS() : "utf-8";
-            if (thisArg is JSArray a)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSArray a)
             {
                 var byteArr = new byte[a.ArrayLength];
                 for (int i = 0; i < a.ArrayLength; i++)

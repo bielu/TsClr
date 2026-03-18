@@ -20,15 +20,15 @@ public static class PromiseConstructor
         var ctor = new JSFunction(
             (_, args) =>
             {
-                var executor = args.Length > 0 ? args[0] : null;
-                var p = executor != null ? JSPromise.FromExecutor(executor) : new JSPromise();
+                var executor = args.Length > 0 ? args[0] : JSValue.Undefined;
+                var p = executor.IsCallable ? JSPromise.FromExecutor(executor) : new JSPromise();
                 p.Prototype = proto;
                 return p;
             },
             (args, _) =>
             {
-                var executor = args.Length > 0 ? args[0] : null;
-                var p = executor != null ? JSPromise.FromExecutor(executor) : new JSPromise();
+                var executor = args.Length > 0 ? args[0] : JSValue.Undefined;
+                var p = executor.IsCallable ? JSPromise.FromExecutor(executor) : new JSPromise();
                 p.Prototype = proto;
                 return p;
             },
@@ -38,7 +38,7 @@ public static class PromiseConstructor
         ctor.DefineMethod("resolve", (_, args) =>
         {
             var value = args.Length > 0 ? args[0] : JSValue.Undefined;
-            if (value is JSPromise existingPromise) return existingPromise;
+            if (value.Type == JSType.Object && value.AsObject() is JSPromise existingPromise) return existingPromise;
             var p = JSPromise.Resolved(value);
             p.Prototype = proto;
             return p;
@@ -55,7 +55,7 @@ public static class PromiseConstructor
         ctor.DefineMethod("all", (_, args) =>
         {
             var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
-            if (iterable is JSArray arr)
+            if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
             {
                 var results = new JSValue[arr.ArrayLength];
                 var remaining = arr.ArrayLength;
@@ -74,7 +74,7 @@ public static class PromiseConstructor
                 {
                     var idx = i;
                     var item = arr.GetIndex(i);
-                    if (item is JSPromise itemPromise)
+                    if (item.Type == JSType.Object && item.AsObject() is JSPromise itemPromise)
                     {
                         itemPromise.Then(
                             new JSNativeFunction((__, a) =>
@@ -111,12 +111,12 @@ public static class PromiseConstructor
                 Prototype = proto
             };
 
-            if (iterable is JSArray arr)
+            if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
             {
                 for (int i = 0; i < arr.ArrayLength; i++)
                 {
                     var item = arr.GetIndex(i);
-                    if (item is JSPromise itemPromise)
+                    if (item.Type == JSType.Object && item.AsObject() is JSPromise itemPromise)
                     {
                         itemPromise.Then(
                             new JSNativeFunction((__, a) => { resultPromise.Resolve(a.Length > 0 ? a[0] : JSValue.Undefined); return JSValue.Undefined; }),
@@ -141,7 +141,7 @@ public static class PromiseConstructor
                 Prototype = proto
             };
 
-            if (iterable is JSArray arr)
+            if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
             {
                 var results = new JSValue[arr.ArrayLength];
                 var remaining = arr.ArrayLength;
@@ -156,7 +156,7 @@ public static class PromiseConstructor
                 {
                     var idx = i;
                     var item = arr.GetIndex(i);
-                    if (item is JSPromise itemPromise)
+                    if (item.Type == JSType.Object && item.AsObject() is JSPromise itemPromise)
                     {
                         itemPromise.Then(
                             new JSNativeFunction((__, a) =>
@@ -207,7 +207,7 @@ public static class PromiseConstructor
                 Prototype = proto
             };
 
-            if (iterable is JSArray arr)
+            if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
             {
                 if (arr.ArrayLength == 0)
                 {
@@ -226,7 +226,7 @@ public static class PromiseConstructor
                 {
                     var idx = i;
                     var item = arr.GetIndex(i);
-                    if (item is JSPromise itemPromise)
+                    if (item.Type == JSType.Object && item.AsObject() is JSPromise itemPromise)
                     {
                         itemPromise.Then(
                             new JSNativeFunction((__, a) =>
@@ -303,7 +303,7 @@ public static class PromiseConstructor
         }
         catch (Exception ex)
         {
-            return JSPromise.Rejected(new JSString(ex.Message));
+            return JSPromise.Rejected(JSValue.FromString(ex.Message));
         }
     }
 }

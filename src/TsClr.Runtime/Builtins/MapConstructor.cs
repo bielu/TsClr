@@ -116,7 +116,7 @@ public static class MapConstructor
             var mapObj = CreateMap(realm, proto);
             var storage = GetStorage(mapObj);
 
-            if (iterable is JSArray arr)
+            if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
             {
                 for (int i = 0; i < arr.ArrayLength; i++)
                 {
@@ -127,7 +127,7 @@ public static class MapConstructor
                         group = realm.CreateArray();
                         storage[key] = group;
                     }
-                    ((JSArray)group).Push(elem);
+                    ((JSArray)group.AsObject()).Push(elem);
                 }
             }
             UpdateSize(mapObj, storage.Count);
@@ -149,13 +149,13 @@ public static class MapConstructor
 
     private static Dictionary<string, JSValue> GetStorage(JSValue obj)
     {
-        if (obj is JSObject jsObj)
+        if (obj.Type == JSType.Object && obj.AsObject() is JSObject jsObj)
         {
             var storage = jsObj.GetInternalSlot<Dictionary<string, JSValue>>(SlotName);
             if (storage != null) return storage;
         }
         var newStorage = new Dictionary<string, JSValue>();
-        if (obj is JSObject o) o.SetInternalSlot(SlotName, newStorage);
+        if (obj.Type == JSType.Object && obj.AsObject() is JSObject o) o.SetInternalSlot(SlotName, newStorage);
         return newStorage;
     }
 

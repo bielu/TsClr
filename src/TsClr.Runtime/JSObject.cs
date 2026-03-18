@@ -2,31 +2,19 @@ namespace TsClr.Runtime;
 
 /// <summary>
 /// JavaScript Object with prototype chain and property map.
+/// No longer extends JSValue (JSValue is now a struct).
+/// Wrapped in JSValue via JSValue.FromObject(obj) or implicit conversion.
 /// Spec reference: 03-runtime-library.md §2
 /// </summary>
-public class JSObject : JSValue
+public class JSObject
 {
-    /// <summary>
-    /// [[Prototype]] internal slot.
-    /// </summary>
-    public JSValue? Prototype { get; set; }
+    public JSObject? Prototype { get; set; }
 
-    /// <summary>
-    /// Own properties. Uses ordered dictionary to maintain insertion order (ES2015+).
-    /// </summary>
     protected readonly Collections.OrderedDictionary<string, PropertyDescriptor> Properties = new();
 
-    /// <summary>
-    /// [[Extensible]] internal slot.
-    /// </summary>
     public bool Extensible { get; set; } = true;
 
-    /// <summary>
-    /// Internal slots for storing arbitrary .NET objects (e.g., Map storage, TypedArray backing data).
-    /// </summary>
     private Dictionary<string, object>? _internalSlots;
-
-    public override JSType Type => JSType.Object;
 
     // === Internal slots ===
 
@@ -47,22 +35,14 @@ public class JSObject : JSValue
         => _internalSlots != null && _internalSlots.ContainsKey(name);
 
     // === Type conversions ===
-    public override bool ToBoolean() => true; // all objects are truthy
-
-    public override double ToNumber()
-    {
-        var prim = ToPrimitive("number");
-        return prim.ToNumber();
-    }
-
-    public override string ToStringJS()
+    public virtual string ToStringJS()
     {
         var prim = ToPrimitive("string");
-        if (prim != this) return prim.ToStringJS();
+        if (prim.Type != JSType.Object) return prim.ToStringJS();
         return "[object Object]";
     }
 
-    public override JSValue ToPrimitive(string hint = "default")
+    public virtual JSValue ToPrimitive(string hint = "default")
     {
         var methodNames = hint == "number"
             ? new[] { "valueOf", "toString" }
@@ -70,10 +50,10 @@ public class JSObject : JSValue
 
         foreach (var name in methodNames)
         {
-            var method = Get(name); // uses optimized string-keyed Get
+            var method = Get(name);
             if (method.IsCallable)
             {
-                var result = method.Call(this, []);
+                var result = method.Call(JSValue.FromObject(this), Array.Empty<JSValue>());
                 if (result.Type != JSType.Object) return result;
             }
         }
@@ -81,31 +61,35 @@ public class JSObject : JSValue
         throw new JSTypeError("Cannot convert object to primitive value");
     }
 
-    /// <summary>
-    /// Convert a property key to a string, using a unique internal key for symbols.
-    /// </summary>
+    // === Property key conversion ===
     internal static string ToPropertyKey(JSValue propertyKey)
     {
-        if (propertyKey is JSSymbol sym)
-            return "@@sym:" + sym.SymbolId;
+        if (propertyKey.Type == JSType.Symbol)
+            return "@@sym:" + propertyKey.AsSymbol().SymbolId;
         return propertyKey.ToStringJS();
     }
 
-    // === JSValue-keyed property access (prototype chain) ===
+    // === Property access ===
 
-    public override JSValue Get(JSValue propertyKey)
+    public virtual JSValue Get(JSValue propertyKey)
     {
         var key = ToPropertyKey(propertyKey);
         return GetByStringKey(key);
     }
 
-    public override bool Set(JSValue propertyKey, JSValue value)
+    public virtual JSValue Get(string key)
+        => GetByStringKey(key);
+
+    public virtual bool Set(JSValue propertyKey, JSValue value)
     {
         var key = ToPropertyKey(propertyKey);
         return SetByStringKey(key, value);
     }
 
-    public override bool Delete(JSValue propertyKey)
+    public virtual bool Set(string key, JSValue value)
+        => SetByStringKey(key, value);
+
+    public virtual bool Delete(JSValue propertyKey)
     {
         var key = ToPropertyKey(propertyKey);
         if (!Properties.TryGetValue(key, out var desc)) return true;
@@ -114,24 +98,16 @@ public class JSObject : JSValue
         return true;
     }
 
-    public override bool Has(JSValue propertyKey)
+    public virtual bool Has(JSValue propertyKey)
     {
         var key = ToPropertyKey(propertyKey);
         return HasByStringKey(key);
     }
 
-    // === String-keyed property access (zero allocation hot path) ===
-
-    public override JSValue Get(string key)
-        => GetByStringKey(key);
-
-    public override bool Set(string propertyKey, JSValue value)
-        => SetByStringKey(propertyKey, value);
-
-    public override bool Has(string key)
+    public virtual bool Has(string key)
         => HasByStringKey(key);
 
-    // === Core property access implementation (shared by both JSValue and string overloads) ===
+    // === Core implementation ===
 
     private JSValue GetByStringKey(string key)
     {
@@ -139,15 +115,14 @@ public class JSObject : JSValue
         if (desc != null)
         {
             if (desc.IsAccessorDescriptor && desc.Getter != null)
-                return desc.Getter.Call(this, []);
-            return desc.Value ?? Undefined;
+                return desc.Getter.Call(JSValue.FromObject(this), Array.Empty<JSValue>());
+            return desc.Value ?? JSValue.Undefined;
         }
 
-        // Walk prototype chain using string-keyed Get to avoid JSString allocation
-        if (Prototype != null && !Prototype.IsNullOrUndefined)
-            return Prototype.Get(key);
+        if (Prototype != null)
+            return JSValue.FromObject(Prototype).Get(key);
 
-        return Undefined;
+        return JSValue.Undefined;
     }
 
     private bool SetByStringKey(string key, JSValue value)
@@ -158,7 +133,7 @@ public class JSObject : JSValue
         {
             if (ownDesc.IsAccessorDescriptor && ownDesc.Setter != null)
             {
-                ownDesc.Setter.Call(this, [value]);
+                ownDesc.Setter.Call(JSValue.FromObject(this), [value]);
                 return true;
             }
             if (!ownDesc.Writable) return false;
@@ -174,15 +149,23 @@ public class JSObject : JSValue
     private bool HasByStringKey(string key)
     {
         if (Properties.ContainsKey(key)) return true;
-        if (Prototype != null && !Prototype.IsNullOrUndefined)
-            return Prototype.Has(key);
+        if (Prototype != null)
+            return JSValue.FromObject(Prototype).Has(key);
         return false;
     }
 
-    // === Internal access for inline caching ===
-    internal Collections.OrderedDictionary<string, PropertyDescriptor> GetProperties() => Properties;
+    /// <summary>
+    /// Set prototype from a JSValue (for CIL emitter compatibility).
+    /// Extracts the JSObject if the value is an object, otherwise sets null.
+    /// </summary>
+    public void SetPrototype(JSValue proto)
+    {
+        Prototype = proto.Type == JSType.Object ? proto.AsObject() : null;
+    }
 
     // === Own property operations ===
+    internal Collections.OrderedDictionary<string, PropertyDescriptor> GetProperties() => Properties;
+
     public PropertyDescriptor? GetOwnPropertyDescriptor(string key)
     {
         Properties.TryGetValue(key, out var desc);
@@ -196,38 +179,29 @@ public class JSObject : JSValue
     }
 
     public string[] OwnPropertyKeys()
-    {
-        return Properties.Keys.ToArray();
-    }
+        => Properties.Keys.ToArray();
 
     public IEnumerable<KeyValuePair<string, PropertyDescriptor>> OwnPropertyEntries()
-    {
-        return Properties.Entries;
-    }
+        => Properties.Entries;
 
     // === Helper for defining native methods ===
     public void DefineMethod(string name, Func<JSValue, JSValue[], JSValue> implementation, int length = 0)
     {
         var fn = new JSFunction(implementation, name, length);
-        Properties[name] = PropertyDescriptor.Data(fn, writable: true, enumerable: false, configurable: true);
+        Properties[name] = PropertyDescriptor.Data(JSValue.FromObject(fn), writable: true, enumerable: false, configurable: true);
     }
 
-    // === Additional string-key convenience overloads ===
+    // === String-key convenience overloads ===
+    public bool Set(string key, string value) => SetByStringKey(key, JSValue.FromString(value));
+    public bool Set(string key, double value) => SetByStringKey(key, JSValue.FromDouble(value));
+    public bool Set(string key, bool value) => SetByStringKey(key, JSValue.FromBool(value));
 
-    public bool Set(string propertyKey, string value)
-        => SetByStringKey(propertyKey, new JSString(value));
-
-    public bool Set(string propertyKey, double value)
-        => SetByStringKey(propertyKey, JSNumber.Create(value));
-
-    public bool Set(string propertyKey, bool value)
-        => SetByStringKey(propertyKey, FromBool(value));
-
-    public bool Delete(string propertyKey)
+    public bool Delete(string key)
     {
-        if (!Properties.TryGetValue(propertyKey, out var desc)) return true;
+        if (!Properties.TryGetValue(key, out var desc)) return true;
         if (!desc.Configurable) return false;
-        Properties.Remove(propertyKey);
+        Properties.Remove(key);
         return true;
     }
+
 }

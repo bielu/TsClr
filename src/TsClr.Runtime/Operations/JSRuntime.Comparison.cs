@@ -9,7 +9,7 @@ public static partial class JSRuntime
     // === Comparison (ES §7.2.14 — Abstract Relational Comparison) ===
     public static JSValue LessThan(JSValue x, JSValue y)
     {
-        if (x is JSBigInt bx && y is JSBigInt by) return JSValue.FromBool(JSBigInt.LessThan(bx, by));
+        if (x.Type == JSType.BigInt && y.Type == JSType.BigInt) return JSValue.FromBool(JSBigInt.LessThan(x.AsBigInt(), y.AsBigInt()));
 
         var px = x.ToPrimitive("number");
         var py = y.ToPrimitive("number");
@@ -29,14 +29,14 @@ public static partial class JSRuntime
     public static JSValue LessThanOrEqual(JSValue x, JSValue y)
     {
         var result = GreaterThan(x, y);
-        if (result == JSValue.Undefined) return JSValue.False;
+        if (result.Type == JSType.Undefined) return JSValue.False;
         return JSValue.FromBool(!result.ToBoolean());
     }
 
     public static JSValue GreaterThanOrEqual(JSValue x, JSValue y)
     {
         var result = LessThan(x, y);
-        if (result == JSValue.Undefined) return JSValue.False;
+        if (result.Type == JSType.Undefined) return JSValue.False;
         return JSValue.FromBool(!result.ToBoolean());
     }
 
@@ -77,11 +77,11 @@ public static partial class JSRuntime
             JSType.Undefined => true,
             JSType.Null => true,
             JSType.Boolean => x.ToBoolean() == y.ToBoolean(),
-            JSType.Number => StrictNumberEquals(((JSNumber)x).Value, ((JSNumber)y).Value),
-            JSType.String => ((JSString)x).Value == ((JSString)y).Value,
-            JSType.BigInt => x is JSBigInt bx && y is JSBigInt by && JSBigInt.Equal(bx, by),
-            JSType.Object => ReferenceEquals(x, y),
-            _ => ReferenceEquals(x, y)
+            JSType.Number => StrictNumberEquals(x.AsNumber(), y.AsNumber()),
+            JSType.String => x.AsString() == y.AsString(),
+            JSType.BigInt => JSBigInt.Equal(x.AsBigInt(), y.AsBigInt()),
+            JSType.Object => ReferenceEquals(x.AsObject(), y.AsObject()),
+            _ => x.Equals(y)
         };
     }
 

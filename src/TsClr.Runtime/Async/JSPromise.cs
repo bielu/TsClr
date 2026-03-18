@@ -26,21 +26,21 @@ public class JSPromise : JSObject
         {
             var resolve = new JSNativeFunction((_, args) =>
             {
-                if (promise.State != PromiseState.Pending) return Undefined;
-                var value = args.Length > 0 ? args[0] : Undefined;
+                if (promise.State != PromiseState.Pending) return JSValue.Undefined;
+                var value = args.Length > 0 ? args[0] : JSValue.Undefined;
                 promise.Resolve(value);
-                return Undefined;
+                return JSValue.Undefined;
             }, "resolve");
 
             var reject = new JSNativeFunction((_, args) =>
             {
-                if (promise.State != PromiseState.Pending) return Undefined;
-                var reason = args.Length > 0 ? args[0] : Undefined;
+                if (promise.State != PromiseState.Pending) return JSValue.Undefined;
+                var reason = args.Length > 0 ? args[0] : JSValue.Undefined;
                 promise.Reject(reason);
-                return Undefined;
+                return JSValue.Undefined;
             }, "reject");
 
-            try { executor.Call(Undefined, [resolve, reject]); }
+            try { executor.Call(JSValue.Undefined, [resolve, reject]); }
             catch (JSException ex) { promise.Reject(ex.ErrorValue); }
         }
 
@@ -55,11 +55,11 @@ public class JSPromise : JSObject
         if (State != PromiseState.Pending) return;
 
         // If value is a thenable, chain to it
-        if (value is JSPromise otherPromise)
+        if (value.Type == JSType.Object && value.AsObject() is JSPromise otherPromise)
         {
             otherPromise.Then(
-                new JSNativeFunction((_, args) => { Resolve(args.Length > 0 ? args[0] : Undefined); return Undefined; }),
-                new JSNativeFunction((_, args) => { Reject(args.Length > 0 ? args[0] : Undefined); return Undefined; })
+                new JSNativeFunction((_, args) => { Resolve(args.Length > 0 ? args[0] : JSValue.Undefined); return JSValue.Undefined; }),
+                new JSNativeFunction((_, args) => { Reject(args.Length > 0 ? args[0] : JSValue.Undefined); return JSValue.Undefined; })
             );
             return;
         }
@@ -101,26 +101,26 @@ public class JSPromise : JSObject
                 {
                     if (State == PromiseState.Fulfilled)
                     {
-                        if (onFulfilled != null && onFulfilled.IsCallable)
+                        if (onFulfilled.HasValue && onFulfilled.Value.IsCallable)
                         {
-                            var result = onFulfilled.Call(Undefined, [ResultValue ?? Undefined]);
+                            var result = onFulfilled.Value.Call(JSValue.Undefined, [ResultValue ?? JSValue.Undefined]);
                             next.Resolve(result);
                         }
                         else
                         {
-                            next.Resolve(ResultValue ?? Undefined);
+                            next.Resolve(ResultValue ?? JSValue.Undefined);
                         }
                     }
                     else if (State == PromiseState.Rejected)
                     {
-                        if (onRejected != null && onRejected.IsCallable)
+                        if (onRejected.HasValue && onRejected.Value.IsCallable)
                         {
-                            var result = onRejected.Call(Undefined, [ResultValue ?? Undefined]);
+                            var result = onRejected.Value.Call(JSValue.Undefined, [ResultValue ?? JSValue.Undefined]);
                             next.Resolve(result);
                         }
                         else
                         {
-                            next.Reject(ResultValue ?? Undefined);
+                            next.Reject(ResultValue ?? JSValue.Undefined);
                         }
                     }
                 }
@@ -168,41 +168,41 @@ public class JSPromise : JSObject
     {
         proto.DefineMethod("then", (thisArg, args) =>
         {
-            if (thisArg is JSPromise p)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSPromise p)
             {
-                var onFulfilled = args.Length > 0 ? args[0] : null;
-                var onRejected = args.Length > 1 ? args[1] : null;
+                JSValue? onFulfilled = args.Length > 0 ? (JSValue?)args[0] : null;
+                JSValue? onRejected = args.Length > 1 ? (JSValue?)args[1] : null;
                 return p.Then(onFulfilled, onRejected);
             }
-            return Undefined;
+            return JSValue.Undefined;
         }, 2);
 
         proto.DefineMethod("catch", (thisArg, args) =>
         {
-            if (thisArg is JSPromise p)
-                return p.Then(null, args.Length > 0 ? args[0] : null);
-            return Undefined;
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSPromise p)
+                return p.Then(null, args.Length > 0 ? (JSValue?)args[0] : null);
+            return JSValue.Undefined;
         }, 1);
 
         proto.DefineMethod("finally", (thisArg, args) =>
         {
-            if (thisArg is JSPromise p)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSPromise p)
             {
-                var onFinally = args.Length > 0 ? args[0] : null;
+                JSValue? onFinally = args.Length > 0 ? (JSValue?)args[0] : null;
                 return p.Then(
                     new JSNativeFunction((_, a) =>
                     {
-                        if (onFinally?.IsCallable == true) onFinally.Call(Undefined, []);
-                        return a.Length > 0 ? a[0] : Undefined;
+                        if (onFinally.HasValue && onFinally.Value.IsCallable) onFinally.Value.Call(JSValue.Undefined, []);
+                        return a.Length > 0 ? a[0] : JSValue.Undefined;
                     }),
                     new JSNativeFunction((_, a) =>
                     {
-                        if (onFinally?.IsCallable == true) onFinally.Call(Undefined, []);
-                        throw new JSException(a.Length > 0 ? a[0] : Undefined);
+                        if (onFinally.HasValue && onFinally.Value.IsCallable) onFinally.Value.Call(JSValue.Undefined, []);
+                        throw new JSException(a.Length > 0 ? a[0] : JSValue.Undefined);
                     })
                 );
             }
-            return Undefined;
+            return JSValue.Undefined;
         }, 1);
     }
 

@@ -187,13 +187,13 @@ public static class SetConstructor
 
     private static HashSet<string> GetStorage(JSValue obj)
     {
-        if (obj is JSObject jsObj)
+        if (obj.Type == JSType.Object && obj.AsObject() is JSObject jsObj)
         {
             var storage = jsObj.GetInternalSlot<HashSet<string>>(SlotName);
             if (storage != null) return storage;
         }
         var newStorage = new HashSet<string>();
-        if (obj is JSObject o) o.SetInternalSlot(SlotName, newStorage);
+        if (obj.Type == JSType.Object && obj.AsObject() is JSObject o) o.SetInternalSlot(SlotName, newStorage);
         return newStorage;
     }
 }

@@ -53,7 +53,7 @@ public static class EventTargetApi
 
         proto.DefineMethod("preventDefault", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var cancelable = obj.Get("cancelable");
                 if (cancelable.ToBoolean())
@@ -64,14 +64,14 @@ public static class EventTargetApi
 
         proto.DefineMethod("stopPropagation", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
                 obj.Set("_propagationStopped", JSValue.True);
             return JSValue.Undefined;
         });
 
         proto.DefineMethod("stopImmediatePropagation", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 obj.Set("_propagationStopped", JSValue.True);
                 obj.Set("_immediateStopped", JSValue.True);
@@ -94,7 +94,7 @@ public static class EventTargetApi
     internal static JSObject CreateEvent(Realm realm, JSObject proto, JSValue[] args)
     {
         var type = args.Length > 0 ? args[0].ToStringJS() : "";
-        var options = args.Length > 1 && args[1] is JSObject opts ? opts : null;
+        var options = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject opts ? opts : null;
 
         var evt = realm.CreateObject();
         evt.Prototype = proto;
@@ -111,7 +111,7 @@ public static class EventTargetApi
     private static JSObject CreateCustomEvent(Realm realm, JSObject proto, JSValue[] args)
     {
         var type = args.Length > 0 ? args[0].ToStringJS() : "";
-        var options = args.Length > 1 && args[1] is JSObject opts ? opts : null;
+        var options = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject opts ? opts : null;
 
         var evt = realm.CreateObject();
         evt.Prototype = proto;
@@ -143,7 +143,8 @@ public static class EventTargetApi
 
         proto.DefineMethod("addEventListener", (thisArg, args) =>
         {
-            if (thisArg is not JSObject obj) return JSValue.Undefined;
+            if (thisArg.Type != JSType.Object) return JSValue.Undefined;
+            var obj = thisArg.AsObject();
             var type = args.Length > 0 ? args[0].ToStringJS() : "";
             var listener = args.Length > 1 ? args[1] : JSValue.Undefined;
             if (!listener.IsCallable) return JSValue.Undefined;
@@ -166,7 +167,8 @@ public static class EventTargetApi
 
         proto.DefineMethod("removeEventListener", (thisArg, args) =>
         {
-            if (thisArg is not JSObject obj) return JSValue.Undefined;
+            if (thisArg.Type != JSType.Object) return JSValue.Undefined;
+            var obj = thisArg.AsObject();
             var type = args.Length > 0 ? args[0].ToStringJS() : "";
             var listener = args.Length > 1 ? args[1] : JSValue.Undefined;
 
@@ -180,12 +182,13 @@ public static class EventTargetApi
 
         proto.DefineMethod("dispatchEvent", (thisArg, args) =>
         {
-            if (thisArg is not JSObject obj) return JSValue.False;
-            var evt = args.Length > 0 ? args[0] as JSObject : null;
+            if (thisArg.Type != JSType.Object) return JSValue.False;
+            var obj = thisArg.AsObject();
+            var evt = args.Length > 0 ? (args[0].Type == JSType.Object ? args[0].AsObject() : null) : null;
             if (evt == null) return JSValue.False;
 
-            evt.Set("target", obj);
-            evt.Set("currentTarget", obj);
+            evt.Set("target", JSValue.FromObject(obj));
+            evt.Set("currentTarget", JSValue.FromObject(obj));
 
             var type = evt.Get("type").ToStringJS();
             var map = obj.GetInternalSlot<Dictionary<string, List<JSValue>>>(ListenersSlot);
@@ -194,7 +197,7 @@ public static class EventTargetApi
                 foreach (var listener in list.ToArray())
                 {
                     if (evt.Get("_immediateStopped").ToBoolean()) break;
-                    listener.Call(obj, [evt]);
+                    listener.Call(JSValue.FromObject(obj), [JSValue.FromObject(evt)]);
                 }
             }
 

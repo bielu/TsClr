@@ -60,7 +60,7 @@ public static class SharedArrayBufferConstructor
 
     private static byte[] GetBufferOrThrow(JSValue val)
     {
-        if (val is JSObject obj)
+        if (val.Type == JSType.Object && val.AsObject() is JSObject obj)
         {
             var buf = obj.GetInternalSlot<byte[]>(SlotName);
             if (buf != null) return buf;

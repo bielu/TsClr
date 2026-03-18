@@ -40,7 +40,7 @@ public class Realm
         ObjectPrototype.DefineMethod("valueOf", (thisArg, _) => thisArg);
         ObjectPrototype.DefineMethod("hasOwnProperty", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var key = args.Length > 0 ? args[0].ToStringJS() : "undefined";
                 return JSValue.FromBool(obj.GetOwnPropertyDescriptor(key) != null);

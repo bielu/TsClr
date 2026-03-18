@@ -15,7 +15,7 @@ public static class FinalizationRegistryConstructor
             // Basic validation
             if (args.Length == 0) throw new JSTypeError("FinalizationRegistry.register requires a target");
             var target = args[0];
-            if (target is not JSObject) throw new JSTypeError("target must be an object");
+            if (target.Type != JSType.Object) throw new JSTypeError("target must be an object");
             // We simply do nothing — GC callback integration is future work
             return JSValue.Undefined;
         }, 2);

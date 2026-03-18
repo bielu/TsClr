@@ -14,7 +14,7 @@ public static class CryptoApi
         // crypto.getRandomValues(typedArray)
         crypto.DefineMethod("getRandomValues", (_, args) =>
         {
-            if (args.Length > 0 && args[0] is JSObject obj)
+            if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
             {
                 // Try TypedArray first
                 var data = Builtins.TypedArrayConstructor.GetData(obj);
@@ -25,7 +25,7 @@ public static class CryptoApi
                     return obj;
                 }
                 // Fallback to JSArray
-                if (args[0] is JSArray arr)
+                if (args[0].Type == JSType.Object && args[0].AsObject() is JSArray arr)
                 {
                     var bytes = RandomNumberGenerator.GetBytes(arr.ArrayLength);
                     for (int i = 0; i < arr.ArrayLength && i < bytes.Length; i++)
@@ -135,15 +135,15 @@ public static class CryptoApi
 
     private static byte[] ExtractBytes(JSValue value)
     {
-        if (value is JSArray arr)
+        if (value.Type == JSType.Object && value.AsObject() is JSArray arr)
         {
             var bytes = new byte[arr.ArrayLength];
             for (int i = 0; i < arr.ArrayLength; i++)
                 bytes[i] = (byte)arr.GetIndex(i).ToNumber();
             return bytes;
         }
-        if (value is JSString str)
-            return System.Text.Encoding.UTF8.GetBytes(str.Value);
+        if (value.Type == JSType.String)
+            return System.Text.Encoding.UTF8.GetBytes(value.AsString());
         return [];
     }
 }

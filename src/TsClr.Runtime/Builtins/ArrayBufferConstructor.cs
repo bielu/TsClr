@@ -74,7 +74,7 @@ public static class ArrayBufferConstructor
 
     private static byte[] GetBufferOrThrow(JSValue val)
     {
-        if (val is JSObject obj)
+        if (val.Type == JSType.Object && val.AsObject() is JSObject obj)
         {
             var buf = obj.GetInternalSlot<byte[]>(BufferSlot);
             if (buf != null) return buf;
@@ -97,7 +97,7 @@ public static class ArrayBufferConstructor
     }
 
     private static bool IsDataView(JSValue val) =>
-        val is JSObject obj && obj.HasInternalSlot(DataViewSlot);
+        val.Type == JSType.Object && val.AsObject() is JSObject obj && obj.HasInternalSlot(DataViewSlot);
 
     private static void InstallDataView(Environment.Realm realm)
     {
@@ -150,7 +150,7 @@ public static class ArrayBufferConstructor
     private static JSObject CreateDataView(Environment.Realm realm, JSObject proto, JSValue[] args)
     {
         if (args.Length == 0) throw new JSTypeError("DataView requires an ArrayBuffer argument");
-        var abObj = args[0] as JSObject ?? throw new JSTypeError("First argument must be an ArrayBuffer");
+        var abObj = (args[0].Type == JSType.Object ? args[0].AsObject() : null) ?? throw new JSTypeError("First argument must be an ArrayBuffer");
         var buf = GetBufferOrThrow(abObj);
         var byteOffset = args.Length > 1 ? (int)args[1].ToNumber() : 0;
         var byteLength = args.Length > 2 ? (int)args[2].ToNumber() : buf.Length - byteOffset;
@@ -198,7 +198,7 @@ public static class ArrayBufferConstructor
 
     private static DataViewData GetDVOrThrow(JSValue val)
     {
-        if (val is JSObject obj)
+        if (val.Type == JSType.Object && val.AsObject() is JSObject obj)
         {
             var dv = obj.GetInternalSlot<DataViewData>(DataViewSlot);
             if (dv != null) return dv;

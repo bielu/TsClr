@@ -8,7 +8,7 @@ public static partial class JSRuntime
     // === Spread helpers ===
     public static void SpreadIntoArray(JSArray target, JSValue source)
     {
-        if (source is JSArray srcArr)
+        if (source.Type == JSType.Object && source.AsObject() is JSArray srcArr)
         {
             for (int i = 0; i < srcArr.ArrayLength; i++)
                 target.Push(srcArr.GetIndex(i));
@@ -26,15 +26,15 @@ public static partial class JSRuntime
     // === Accessor properties (getters/setters) ===
     public static void DefineAccessor(JSValue obj, string name, JSValue getter, JSValue setter)
     {
-        if (obj is JSObject jsObj)
+        if (obj.Type == JSType.Object && obj.AsObject() is JSObject jsObj)
         {
             var desc = new PropertyDescriptor
             {
                 Enumerable = true,
                 Configurable = true,
             };
-            if (getter is JSFunction getterFn) desc.Getter = getterFn;
-            if (setter is JSFunction setterFn) desc.Setter = setterFn;
+            if (getter.Type == JSType.Object && getter.AsObject() is JSFunction getterFn) desc.Getter = getterFn;
+            if (setter.Type == JSType.Object && setter.AsObject() is JSFunction setterFn) desc.Setter = setterFn;
             jsObj.DefineOwnProperty(name, desc);
         }
     }
@@ -54,13 +54,13 @@ public static partial class JSRuntime
     {
         var realm = Environment.Realm.Current;
         var arr = realm.CreateArray();
-        if (obj is JSObject jsObj)
+        if (obj.Type == JSType.Object && obj.AsObject() is JSObject jsObj)
         {
             foreach (var key in jsObj.OwnPropertyKeys())
             {
                 var desc = jsObj.GetOwnPropertyDescriptor(key);
                 if (desc != null && desc.Enumerable)
-                    arr.Push(new JSString(key));
+                    arr.Push(JSValue.FromString(key));
             }
         }
         return arr;
@@ -71,10 +71,10 @@ public static partial class JSRuntime
     {
         var realm = Environment.Realm.Current;
         var result = realm.CreateObject();
-        if (source is JSObject sourceObj)
+        if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj)
         {
             var exclude = new System.Collections.Generic.HashSet<string>();
-            if (excludeKeys is JSArray exArr)
+            if (excludeKeys.Type == JSType.Object && excludeKeys.AsObject() is JSArray exArr)
             {
                 for (int i = 0; i < exArr.ArrayLength; i++)
                 {
@@ -98,16 +98,16 @@ public static partial class JSRuntime
     public static JSValue GetIterator(JSValue iterable)
     {
         // Check for Symbol.iterator method first
-        var symbolIteratorMethod = iterable.Get(JSSymbol.Iterator);
+        var symbolIteratorMethod = iterable.Get(JSValue.FromSymbol(JSSymbol.Iterator));
         if (symbolIteratorMethod.IsCallable)
         {
             return symbolIteratorMethod.Call(iterable, []);
         }
 
-        var nextMethod = iterable.Get(new JSString("next"));
+        var nextMethod = iterable.Get("next");
         if (nextMethod.IsCallable) return iterable;
 
-        if (iterable is JSArray arr)
+        if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
         {
             var realm = Environment.Realm.Current;
             int index = 0;
@@ -136,7 +136,7 @@ public static partial class JSRuntime
     // === Object property copying (for class inheritance super() calls) ===
     public static void CopyProperties(JSObject target, JSValue source)
     {
-        if (source is JSObject sourceObj)
+        if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj)
         {
             foreach (var entry in sourceObj.OwnPropertyEntries())
             {
@@ -162,15 +162,16 @@ public static partial class JSRuntime
         // Walk prototype chain
         if (obj.Type != JSType.Object) return false;
 
-        var proto = constructor.Get(new JSString("prototype"));
+        var proto = constructor.Get("prototype");
         if (proto.Type != JSType.Object)
             throw new JSTypeError("Function has non-object prototype in instanceof check");
 
-        var current = obj is JSObject jsObj ? jsObj.Prototype : null;
-        while (current != null && !current.IsNullOrUndefined)
+        var current = obj.Type == JSType.Object ? obj.AsObject().Prototype : null;
+        var protoObj = proto.Type == JSType.Object ? proto.AsObject() : null;
+        while (current != null)
         {
-            if (ReferenceEquals(current, proto)) return true;
-            current = current is JSObject co ? co.Prototype : null;
+            if (ReferenceEquals(current, protoObj)) return true;
+            current = current.Prototype;
         }
 
         return false;

@@ -66,11 +66,11 @@ public static class WebApisInstaller
         if (value.Type != JSType.Object || value.IsNullOrUndefined)
             return value;
 
-        var obj = (JSObject)value;
+        var obj = value.AsObject();
         if (visited.TryGetValue(obj, out var existing))
             return existing;
 
-        if (value is JSArray srcArr)
+        if (value.Type == JSType.Object && value.AsObject() is JSArray srcArr)
         {
             var realm = Realm.Current;
             var newArr = realm.CreateArray();

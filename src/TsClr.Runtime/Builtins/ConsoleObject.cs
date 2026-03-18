@@ -58,11 +58,11 @@ public static class ConsoleObject
         writer.WriteLine(string.Join(" ", parts));
     }
 
-    private static string FormatValue(JSValue? value)
+    private static string FormatValue(JSValue value)
     {
-        if (value == null) return "undefined";
+        if (value.IsNullOrUndefined) return value.ToStringJS();
 
-        if (value is JSArray arr)
+        if (value.Type == JSType.Object && value.AsObject() is JSArray arr)
         {
             var items = new List<string>();
             for (int i = 0; i < arr.ArrayLength; i++)

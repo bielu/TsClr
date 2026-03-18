@@ -16,7 +16,7 @@ public static class AsyncHelpers
     public static JSValue AwaitSync(JSValue value)
     {
         // Real JSPromise — check if already resolved
-        if (value is JSPromise promise)
+        if (value.Type == JSType.Object && value.AsObject() is JSPromise promise)
         {
             if (promise.State == JSPromise.PromiseState.Fulfilled)
                 return promise.ResultValue ?? JSValue.Undefined;

@@ -1,12 +1,19 @@
 {
     "cSpell.words": [
         "bootstrapper",
+        "brfalse",
+        "brtrue",
         "callvirt",
+        "endfinally",
+        "forof",
         "hidebysig",
         "ilproj",
+        "JSRT",
+        "JSSTR",
         "ldarg",
         "ldftn",
         "ldnull",
+        "ldsfld",
         "ldstr",
         "Lowerer",
         "maxstack",
@@ -14,6 +21,8 @@
         "newobj",
         "nums",
         "resp",
-        "tsclr"
+        "stsfld",
+        "tsclr",
+        "Vars"
     ]
 }

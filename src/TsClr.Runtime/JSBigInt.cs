@@ -4,20 +4,18 @@ namespace TsClr.Runtime;
 
 /// <summary>
 /// JavaScript BigInt primitive type.
-/// Backed by .NET System.Numerics.BigInteger.
+/// No longer extends JSValue — wrapped via JSValue.FromBigInt().
 /// </summary>
-public class JSBigInt(BigInteger value) : JSValue
+public class JSBigInt(BigInteger value)
 {
     public BigInteger Value { get; } = value;
 
-    public override JSType Type => JSType.BigInt;
-    public override bool ToBoolean() => Value != 0;
-    public override double ToNumber() => (double)Value;
-    public override string ToStringJS() => Value.ToString();
+    public bool ToBoolean() => Value != 0;
+    public double ToNumber() => (double)Value;
+    public string ToStringJS() => Value.ToString();
 
     public static JSBigInt From(string text)
     {
-        // Remove trailing 'n' if present
         var clean = text.EndsWith("n") ? text[..^1] : text;
         return new JSBigInt(BigInteger.Parse(clean));
     }
@@ -28,7 +26,7 @@ public class JSBigInt(BigInteger value) : JSValue
     public static JSBigInt Multiply(JSBigInt a, JSBigInt b) => new(a.Value * b.Value);
     public static JSBigInt Divide(JSBigInt a, JSBigInt b) => new(a.Value / b.Value);
     public static JSBigInt Remainder(JSBigInt a, JSBigInt b) => new(a.Value % b.Value);
-    public static JSValue Exponentiate(JSBigInt a, JSBigInt b) => new JSBigInt(BigInteger.Pow(a.Value, (int)b.Value));
+    public static JSValue Exponentiate(JSBigInt a, JSBigInt b) => JSValue.FromBigInt(new JSBigInt(BigInteger.Pow(a.Value, (int)b.Value)));
 
     // Comparison
     public static bool LessThan(JSBigInt a, JSBigInt b) => a.Value < b.Value;

@@ -200,7 +200,7 @@ public static class StringPrototype
         {
             var s = thisArg.ToStringJS();
             if (args.Length == 0) return JSValue.Null;
-            if (args[0] is JSRegExp regex)
+            if (args[0].Type == JSType.Object && args[0].AsObject() is JSRegExp regex)
             {
                 return regex.Get("exec").Call(regex, [new JSString(s)]);
             }
@@ -213,7 +213,7 @@ public static class StringPrototype
         {
             var s = thisArg.ToStringJS();
             if (args.Length == 0) return JSNumber.Create(-1);
-            if (args[0] is JSRegExp regex)
+            if (args[0].Type == JSType.Object && args[0].AsObject() is JSRegExp regex)
             {
                 var match = regex.DotNetRegex.Match(s);
                 return JSNumber.Create(match.Success ? match.Index : -1);
@@ -255,7 +255,7 @@ public static class StringPrototype
             if (args.Length == 0) throw new JSTypeError("matchAll requires an argument");
 
             Regex dotnetRegex;
-            if (args[0] is JSRegExp jsRegex)
+            if (args[0].Type == JSType.Object && args[0].AsObject() is JSRegExp jsRegex)
             {
                 // matchAll requires the global flag
                 var flags = jsRegex.Flags;

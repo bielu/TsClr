@@ -11,14 +11,11 @@ public static class WeakRefConstructor
 
         proto.DefineMethod("deref", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
-                var weakRef = obj.GetOwnPropertyDescriptor("$weakRef")?.Value;
-                if (weakRef is WeakRefHolder holder)
-                {
-                    if (holder.TryGetTarget(out var target))
-                        return target;
-                }
+                var holder = obj.GetInternalSlot<WeakRefHolder>("$weakRefHolder");
+                if (holder != null && holder.TryGetTarget(out var target))
+                    return target;
             }
             return JSValue.Undefined;
         }, 0);
@@ -28,7 +25,7 @@ public static class WeakRefConstructor
             var target = args.Length > 0 ? args[0] : JSValue.Undefined;
             var obj = realm.CreateObject();
             obj.Prototype = proto;
-            obj.DefineOwnProperty("$weakRef", PropertyDescriptor.Data(new WeakRefHolder(target), writable: false, enumerable: false, configurable: false));
+            obj.SetInternalSlot("$weakRefHolder", new WeakRefHolder(target));
             return obj;
         };
 
@@ -43,24 +40,29 @@ public static class WeakRefConstructor
 }
 
 /// <summary>
-/// Internal holder for a weak reference to a JSValue.
+/// Internal holder for a weak reference to a JS object.
+/// WeakRef targets must be objects (per spec), so we use WeakReference&lt;JSObject&gt;.
 /// </summary>
-internal class WeakRefHolder : JSValue
+internal class WeakRefHolder
 {
-    private readonly WeakReference<JSValue> _ref;
+    private readonly WeakReference<JSObject>? _ref;
 
     public WeakRefHolder(JSValue target)
     {
-        _ref = new WeakReference<JSValue>(target);
+        if (target.Type == JSType.Object)
+            _ref = new WeakReference<JSObject>(target.AsObject());
+        else
+            _ref = null;
     }
 
     public bool TryGetTarget(out JSValue target)
     {
-        return _ref.TryGetTarget(out target!);
+        if (_ref != null && _ref.TryGetTarget(out var obj))
+        {
+            target = JSValue.FromObject(obj);
+            return true;
+        }
+        target = JSValue.Undefined;
+        return false;
     }
-
-    public override JSType Type => JSType.Object;
-    public override bool ToBoolean() => true;
-    public override double ToNumber() => double.NaN;
-    public override string ToStringJS() => "[WeakRefHolder]";
 }

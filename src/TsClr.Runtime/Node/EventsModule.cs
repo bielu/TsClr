@@ -59,14 +59,14 @@ public static class EventsModule
         ee.DefineMethod("off", (thisArg, args) =>
         {
             var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
-            var fn = args.Length > 1 ? args[1] : null;
-            if (listeners.TryGetValue(eventName, out var list) && fn != null)
+            var fn = args.Length > 1 ? args[1] : JSValue.Undefined;
+            if (listeners.TryGetValue(eventName, out var list) && !fn.IsNullOrUndefined)
                 list.Remove(fn);
             return thisArg;
         }, 2);
 
         ee.DefineMethod("removeListener", (thisArg, args) =>
-            thisArg.Get(new JSString("off")).Call(thisArg, args), 2);
+            thisArg.Get("off").Call(thisArg, args), 2);
 
         ee.DefineMethod("removeAllListeners", (thisArg, args) =>
         {

@@ -7,27 +7,30 @@ public static class SymbolConstructor
         var ctor = new JSFunction((_, args) =>
         {
             var desc = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : null;
-            return new JSSymbol(desc);
+            return JSValue.FromSymbol(new JSSymbol(desc));
         }, "Symbol", 0);
 
         // Well-known symbols as static properties
-        ctor.Set("iterator", JSSymbol.Iterator);
-        ctor.Set("asyncIterator", JSSymbol.AsyncIterator);
-        ctor.Set("hasInstance", JSSymbol.HasInstance);
-        ctor.Set("toPrimitive", JSSymbol.ToPrimitive);
-        ctor.Set("toStringTag", JSSymbol.ToStringTag);
-        ctor.Set("dispose", JSSymbol.Dispose);
+        ctor.Set("iterator", JSValue.FromSymbol(JSSymbol.Iterator));
+        ctor.Set("asyncIterator", JSValue.FromSymbol(JSSymbol.AsyncIterator));
+        ctor.Set("hasInstance", JSValue.FromSymbol(JSSymbol.HasInstance));
+        ctor.Set("toPrimitive", JSValue.FromSymbol(JSSymbol.ToPrimitive));
+        ctor.Set("toStringTag", JSValue.FromSymbol(JSSymbol.ToStringTag));
+        ctor.Set("dispose", JSValue.FromSymbol(JSSymbol.Dispose));
 
         ctor.DefineMethod("for", (_, args) =>
         {
             var key = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-            return JSSymbol.For(key);
+            return JSValue.FromSymbol(JSSymbol.For(key));
         }, 1);
 
         ctor.DefineMethod("keyFor", (_, args) =>
         {
-            if (args.Length > 0 && args[0] is JSSymbol sym)
-                return JSSymbol.KeyFor(sym) ?? JSValue.Undefined;
+            if (args.Length > 0 && args[0].Type == JSType.Symbol)
+            {
+                var sym = args[0].AsSymbol();
+                return JSSymbol.KeyFor(sym);
+            }
             return JSValue.Undefined;
         }, 1);
 

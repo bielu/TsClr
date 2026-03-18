@@ -110,7 +110,7 @@ public static class MathObject
             double c = 0.0; // compensation
 
             // Support arrays and iterables with next()
-            if (iterable is JSArray arr)
+            if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
             {
                 for (int i = 0; i < arr.ArrayLength; i++)
                 {
@@ -120,7 +120,7 @@ public static class MathObject
                     sum = t;
                 }
             }
-            else if (iterable is JSObject obj && obj.Has("next"))
+            else if (iterable.Type == JSType.Object && iterable.AsObject() is JSObject obj && obj.Has("next"))
             {
                 while (true)
                 {

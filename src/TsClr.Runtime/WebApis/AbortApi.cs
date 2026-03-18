@@ -88,7 +88,7 @@ public static class AbortApi
 
     internal static CancellationTokenSource? GetCts(JSValue signal)
     {
-        if (signal is JSObject obj)
+        if (signal.Type == JSType.Object && signal.AsObject() is JSObject obj)
             return obj.GetInternalSlot<CancellationTokenSource>(CtsSlot);
         return null;
     }
@@ -153,9 +153,10 @@ public static class AbortApi
 
         proto.DefineMethod("abort", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
-                var signal = obj.Get("signal") as JSObject;
+                var signalVal = obj.Get("signal");
+                var signal = signalVal.Type == JSType.Object ? signalVal.AsObject() : null;
                 if (signal != null)
                 {
                     var reason = args.Length > 0 ? args[0] : new JSString("AbortError: The operation was aborted.");
@@ -177,7 +178,7 @@ public static class AbortApi
 
         proto.DefineMethod("throwIfAborted", (thisArg, _) =>
         {
-            if (thisArg is JSObject obj && obj.Get("aborted").ToBoolean())
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj && obj.Get("aborted").ToBoolean())
             {
                 var reason = obj.Get("reason");
                 throw new JSException(reason.IsNullOrUndefined ? new JSString("AbortError") : reason);
@@ -187,7 +188,7 @@ public static class AbortApi
 
         proto.DefineMethod("addEventListener", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var listeners = obj.GetInternalSlot<Dictionary<string, List<JSValue>>>(SignalListenersSlot);
                 if (listeners != null)
@@ -208,7 +209,7 @@ public static class AbortApi
 
         proto.DefineMethod("removeEventListener", (thisArg, args) =>
         {
-            if (thisArg is JSObject obj)
+            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
             {
                 var listeners = obj.GetInternalSlot<Dictionary<string, List<JSValue>>>(SignalListenersSlot);
                 if (listeners != null)
