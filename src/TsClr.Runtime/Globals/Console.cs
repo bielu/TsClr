@@ -12,30 +12,27 @@ namespace TsClr.Runtime.Globals;
 ///   JSBindingRegistry.Install(realm, console);
 /// </summary>
 [JSExport("console", AsScope = true)]
-public class ConsoleBindings(TextWriter stdout, TextWriter stderr)
+public class Console(TextWriter stdout, TextWriter stderr)
 {
-    private readonly TextWriter _stdout = stdout;
-    private readonly TextWriter _stderr = stderr;
-
     /// <summary>
     /// Default constructor using Console.Out/Error.
     /// </summary>
-    public ConsoleBindings() : this(Console.Out, Console.Error) { }
+    public Console() : this(System.Console.Out, System.Console.Error) { }
 
     [JSExport("log")]
-    public void Log(JSValue[] args) => PrintArgs(args, _stdout);
+    public void Log(JSValue[] args) => PrintArgs(args, stdout);
 
     [JSExport("error")]
-    public void Error(JSValue[] args) => PrintArgs(args, _stderr);
+    public void Error(JSValue[] args) => PrintArgs(args, stderr);
 
     [JSExport("warn")]
-    public void Warn(JSValue[] args) => PrintArgs(args, _stderr);
+    public void Warn(JSValue[] args) => PrintArgs(args, stderr);
 
     [JSExport("info")]
-    public void Info(JSValue[] args) => PrintArgs(args, _stdout);
+    public void Info(JSValue[] args) => PrintArgs(args, stdout);
 
     [JSExport("debug")]
-    public void Debug(JSValue[] args) => PrintArgs(args, _stdout);
+    public void Debug(JSValue[] args) => PrintArgs(args, stdout);
 
     private static void PrintArgs(JSValue[] args, TextWriter writer)
     {

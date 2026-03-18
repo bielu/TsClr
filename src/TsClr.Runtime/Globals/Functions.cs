@@ -9,7 +9,7 @@ namespace TsClr.Runtime.Globals;
 /// Registered via [JSExport] — automatically installed by JSBindingRegistry.
 /// </summary>
 [JSExport]
-public static class GlobalFunctions
+public static class Functions
 {
     [JSExport("eval")]
     public static JSValue Eval(JSValue value)

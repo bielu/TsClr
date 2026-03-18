@@ -70,7 +70,7 @@ public class Realm
         // Static bindings (Math, JSON, global functions, encoding, navigator, etc.)
         JSBindingRegistry.InstallBuiltins(this);
         // Instance bindings (need dependencies)
-        JSBindingRegistry.Install(this, new Globals.ConsoleBindings());
+        JSBindingRegistry.Install(this, new Globals.Console());
         JSBindingRegistry.Install(this, new WebApis.PerformanceBindings());
     }
 

@@ -10,7 +10,7 @@ namespace TsClr.Runtime.Globals;
 /// Registered via [JSExport("JSON")] — automatically installed by JSBindingRegistry.
 /// </summary>
 [JSExport("JSON")]
-public static class JSONBindings
+public static class Json
 {
     [JSExport("stringify")]
     public static JSValue StringifyExport(JSValue[] args)

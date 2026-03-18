@@ -3,6 +3,7 @@ using TsClr.Runtime.Async;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 using TsClr.Runtime.Globals;
+using Math = System.Math;
 
 namespace TsClr.Runtime.WebApis;
 

@@ -9,7 +9,7 @@ namespace TsClr.Runtime.Globals;
 /// Note: globalThis is a self-reference to the global object and cannot use this pattern.
 /// </summary>
 [JSExport]
-public static class GlobalConstants
+public static class Constants
 {
     [JSExport("NaN")]
     public static double NaN => double.NaN;

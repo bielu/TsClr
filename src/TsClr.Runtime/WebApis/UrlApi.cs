@@ -1,5 +1,6 @@
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Globals;
+using Math = System.Math;
 
 namespace TsClr.Runtime.WebApis;
 

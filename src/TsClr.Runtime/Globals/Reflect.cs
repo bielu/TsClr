@@ -7,7 +7,7 @@ namespace TsClr.Runtime.Globals;
 /// All methods are static — pure operations on objects.
 /// </summary>
 [JSExport("Reflect")]
-public static class ReflectBindings
+public static class Reflect
 {
     [JSExport("get")]
     public static JSValue Get(JSValue[] args)

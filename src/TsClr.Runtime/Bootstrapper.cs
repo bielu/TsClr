@@ -25,8 +25,8 @@ public class Bootstrapper
         Realm = Realm.CreateDefault();
         EventLoop = new EventLoop().Install();
 
-        JSBindingRegistry.Install(Realm, new Globals.TimerBindings(EventLoop));
-        JSBindingRegistry.Install(Realm, new Globals.ConsoleBindings());
+        JSBindingRegistry.Install(Realm, new Globals.Timer(EventLoop));
+        JSBindingRegistry.Install(Realm, new Globals.Console());
         foreach (var plugin in Plugins)
         {
             var assembly = plugin.GetType().Assembly;
