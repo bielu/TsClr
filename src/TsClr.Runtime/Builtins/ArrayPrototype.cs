@@ -132,7 +132,7 @@ public class ArrayPrototype : ICreatePrototype
 
         for (int i = startIdx; i < arr.ArrayLength; i++)
             accumulator = callback.Call(JSValue.Undefined,
-                [accumulator, arr.GetIndex(i), JSValue.FromDouble(i), arr]);
+                accumulator, arr.GetIndex(i), JSValue.FromDouble(i), arr);
 
         return accumulator;
     }
@@ -410,7 +410,7 @@ public class ArrayPrototype : ICreatePrototype
 
         for (int i = startIdx; i >= 0; i--)
             accumulator = callback.Call(JSValue.Undefined,
-                [accumulator, arr.GetIndex(i), JSValue.FromDouble(i), arr]);
+                accumulator, arr.GetIndex(i), JSValue.FromDouble(i), arr);
 
         return accumulator;
     }

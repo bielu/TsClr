@@ -10,7 +10,10 @@ public class JSObject
 {
     public JSObject? Prototype { get; set; }
 
-    protected readonly OrderedDictionary<string, PropertyDescriptor> Properties = new();
+    protected readonly OrderedDictionary<string, PropertyDescriptor> Properties;
+
+    public JSObject() { Properties = new(); }
+    public JSObject(int propertyCapacity) { Properties = new(propertyCapacity); }
 
     public bool Extensible { get; set; } = true;
 

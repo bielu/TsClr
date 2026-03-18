@@ -8,8 +8,20 @@ namespace TsClr.Runtime.CilBinding;
 /// </summary>
 public class OrderedDictionary<TKey, TValue> where TKey : notnull
 {
-    private readonly List<KeyValuePair<TKey, TValue>> _list = new();
-    private readonly Dictionary<TKey, int> _index = new();
+    private readonly List<KeyValuePair<TKey, TValue>> _list;
+    private readonly Dictionary<TKey, int> _index;
+
+    public OrderedDictionary()
+    {
+        _list = new();
+        _index = new();
+    }
+
+    public OrderedDictionary(int capacity)
+    {
+        _list = new(capacity);
+        _index = new(capacity);
+    }
 
     /// <summary>
     /// Shape version — incremented when keys are added or removed.

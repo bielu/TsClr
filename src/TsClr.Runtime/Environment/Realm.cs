@@ -97,9 +97,27 @@ public class Realm
         return obj;
     }
 
+    public JSObject CreateObject(int propertyCapacity)
+    {
+        var obj = new JSObject(propertyCapacity)
+        {
+            Prototype = ObjectPrototype
+        };
+        return obj;
+    }
+
     public JSArray CreateArray()
     {
         var arr = new JSArray
+        {
+            Prototype = ArrayPrototype
+        };
+        return arr;
+    }
+
+    public JSArray CreateArray(JSValue[] elements)
+    {
+        var arr = new JSArray(elements)
         {
             Prototype = ArrayPrototype
         };

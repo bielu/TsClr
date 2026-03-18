@@ -37,7 +37,7 @@ public readonly struct JSValue
     // === Factory methods ===
     // Number caching: small integers avoid boxing
     private const int CacheMin = -128;
-    private const int CacheMax = 255;
+    private const int CacheMax = 1000;
     private static readonly object[] _numCache;
     static JSValue()
     {

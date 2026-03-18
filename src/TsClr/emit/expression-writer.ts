@@ -868,8 +868,17 @@ export class ExpressionWriter implements ExpressionHandler {
   }
 
   private emitObjectLiteral(expr: { properties: Array<{ key: string | IRExpression; value: IRExpression; isComputed: boolean; isSpread: boolean }> }): void {
+    // Count non-spread, non-accessor properties for capacity hint
+    const propCount = expr.properties.filter(p => !p.isSpread && typeof p.key === "string"
+        && !((p.key as string).startsWith("$getter$") || (p.key as string).startsWith("$setter$"))).length;
+
     this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
-    this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
+    if (propCount > 0) {
+      this.s.w.emit(`ldc.i4 ${propCount}`);
+      this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject(int32)`);
+    } else {
+      this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::CreateObject()`);
+    }
 
     // Collect getters/setters by property name so we can pair them
     const accessors = new Map<string, { getter?: any; setter?: any }>();
@@ -908,7 +917,7 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`dup`);
         this.s.emitWrapObject();
         if (typeof prop.key === "string") {
-          this.s.w.emit(`ldstr "${escapeILString(prop.key)}"`);
+          this.emitPropertyNameLoad(prop.key);
           this.s.loadLocal(tmpVal);
           this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
         } else {
@@ -920,7 +929,7 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`dup`);
         this.s.emitWrapObject();
         if (typeof prop.key === "string") {
-          this.s.w.emit(`ldstr "${escapeILString(prop.key)}"`);
+          this.emitPropertyNameLoad(prop.key);
           this.emit(prop.value);
           this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
         } else {
@@ -955,6 +964,36 @@ export class ExpressionWriter implements ExpressionHandler {
   }
 
   private emitArrayLiteral(expr: { elements: (IRExpression | null)[] }): void {
+    const hasSpread = expr.elements.some(e => e && e.kind === "Spread");
+
+    if (!hasSpread) {
+      // Optimized path: build a JSValue[] then call Realm.CreateArray(JSValue[])
+      const arrTmp = "$arr_" + this.s.w.newLabel("");
+      this.s.addLocal(arrTmp, `${JSV}[]`);
+
+      this.s.w.emit(`ldc.i4 ${expr.elements.length}`);
+      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
+      this.s.storeLocal(arrTmp);
+
+      for (let i = 0; i < expr.elements.length; i++) {
+        this.s.loadLocal(arrTmp);
+        this.s.w.emit(`ldc.i4 ${i}`);
+        if (expr.elements[i]) {
+          this.emit(expr.elements[i]!);
+        } else {
+          this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+        }
+        this.s.w.emit(`stelem ${JSV}`);
+      }
+
+      this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
+      this.s.loadLocal(arrTmp);
+      this.s.w.emit(`callvirt instance ${JSARR} ${REALM}::CreateArray(${JSV}[])`);
+      this.s.emitWrapObject();
+      return;
+    }
+
+    // Fallback path for arrays with spread elements
     this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
     this.s.w.emit(`callvirt instance ${JSARR} ${REALM}::CreateArray()`);
 

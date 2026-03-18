@@ -3,59 +3,111 @@ using System.Runtime.CompilerServices;
 namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
-/// Monomorphic inline cache for property access.
-/// Caches the last {object shape version, slot index} pair for a property name.
-/// When the same property is accessed on an object with the same shape,
-/// the cached slot index is used directly — skipping the dictionary lookup.
-///
-/// This is the runtime component of V8's "hidden class" optimization.
-/// The compiler emits InlineCache instances as static fields, one per property access site.
+/// Polymorphic inline cache for property access.
+/// First entry is stored inline (monomorphic fast path — zero indirection).
+/// Additional entries stored in lazily-allocated overflow arrays.
 /// </summary>
 public class InlineCache
 {
-    // Cached state — volatile for thread safety (JS is single-threaded but .NET JIT may reorder)
-    private int _cachedShapeVersion = -1;
-    private int _cachedSlotIndex = -1;
-    private OrderedDictionary<string, PropertyDescriptor>? _cachedProperties;
+    // Monomorphic fast path — inline fields
+    private OrderedDictionary<string, PropertyDescriptor>? _props0;
+    private int _version0;
+    private int _slot0;
 
-    /// <summary>
-    /// Try to get a property value using the inline cache.
-    /// Returns true if cache hit, false if miss (caller must fall back to full lookup).
-    /// </summary>
+    // State: 0=empty, 1=mono, 2-4=poly, 5+=mega (stop caching)
+    private byte _state;
+
+    // Polymorphic overflow (lazily allocated)
+    private long[]? _overflow; // packed: [props-hash, version, slot] × 3
+
+    // Overflow storage (separate to keep _overflow as value-type-only for cache line)
+    private OrderedDictionary<string, PropertyDescriptor>?[]? _overflowProps;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryGet(JSObject obj, string key, out JSValue value)
     {
         var props = obj.GetProperties();
-        if (ReferenceEquals(props, _cachedProperties) && props.ShapeVersion == _cachedShapeVersion)
+
+        // Monomorphic fast path — single check, no branches beyond this
+        if (ReferenceEquals(props, _props0) && props.ShapeVersion == _version0)
         {
-            var desc = props.GetByIndex(_cachedSlotIndex);
-            if (desc.IsAccessorDescriptor && desc.Getter != null)
-            {
-                value = desc.Getter.Call(obj, []);
-                return true;
-            }
-            value = desc.Value ?? JSValue.Undefined;
+            var desc = props.GetByIndex(_slot0);
+            value = desc.IsAccessorDescriptor && desc.Getter != null
+                ? desc.Getter.Call(obj, [])
+                : desc.Value ?? JSValue.Undefined;
             return true;
         }
 
-        // Cache miss — do full lookup and update cache
-        if (props.TryGetIndex(key, out var index))
-        {
-            _cachedProperties = props;
-            _cachedShapeVersion = props.ShapeVersion;
-            _cachedSlotIndex = index;
+        // Slow path for poly/mega/miss
+        return TryGetSlow(obj, props, key, out value);
+    }
 
-            var desc = props.GetByIndex(index);
-            if (desc.IsAccessorDescriptor && desc.Getter != null)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryGetSlow(JSObject obj, OrderedDictionary<string, PropertyDescriptor> props, string key, out JSValue value)
+    {
+        var version = props.ShapeVersion;
+
+        // Check overflow entries
+        if (_state > 1 && _overflowProps != null)
+        {
+            var n = Math.Min(_state - 1, 3);
+            for (int i = 0; i < n; i++)
             {
-                value = desc.Getter.Call(obj, []);
-                return true;
+                if (ReferenceEquals(_overflowProps[i], props) && _overflow![i * 2] == version)
+                {
+                    var slot = (int)_overflow[i * 2 + 1];
+                    var desc = props.GetByIndex(slot);
+                    value = desc.IsAccessorDescriptor && desc.Getter != null
+                        ? desc.Getter.Call(obj, [])
+                        : desc.Value ?? JSValue.Undefined;
+                    return true;
+                }
             }
-            value = desc.Value ?? JSValue.Undefined;
-            return true;
         }
 
-        value = JSValue.Undefined;
-        return false; // Property not found on this object — caller walks prototype chain
+        // Megamorphic — bail
+        if (_state > 4)
+        {
+            value = JSValue.Undefined;
+            return false;
+        }
+
+        // Full lookup
+        if (!props.TryGetIndex(key, out var index))
+        {
+            value = JSValue.Undefined;
+            return false;
+        }
+
+        // Record
+        if (_state == 0)
+        {
+            _props0 = props;
+            _version0 = version;
+            _slot0 = index;
+            _state = 1;
+        }
+        else
+        {
+            if (_overflowProps == null)
+            {
+                _overflowProps = new OrderedDictionary<string, PropertyDescriptor>?[3];
+                _overflow = new long[6]; // 3 entries × 2 longs (version + slot)
+            }
+            var n = _state - 1;
+            if (n < 3)
+            {
+                _overflowProps[n] = props;
+                _overflow![n * 2] = version;
+                _overflow[n * 2 + 1] = index;
+            }
+            _state++;
+        }
+
+        var foundDesc = props.GetByIndex(index);
+        value = foundDesc.IsAccessorDescriptor && foundDesc.Getter != null
+            ? foundDesc.Getter.Call(obj, [])
+            : foundDesc.Value ?? JSValue.Undefined;
+        return true;
     }
 }
