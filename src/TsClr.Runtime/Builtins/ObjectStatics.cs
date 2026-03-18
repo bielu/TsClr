@@ -13,7 +13,7 @@ public class ObjectStatics : ICreatePrototype
         realm.GlobalObject.Set("Object", Create());
     }
 
-    public static JSObject Create()
+    private static JSFunction Create()
     {
         var objectCtor = new JSFunction(
             callTarget: CallTarget,

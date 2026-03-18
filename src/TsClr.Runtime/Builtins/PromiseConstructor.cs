@@ -11,29 +11,12 @@ public class PromiseConstructor : ICreatePrototype
 {
     public static void Register(Environment.Realm realm)
     {
-        var proto = new JSObject
-        {
-            Prototype = realm.ObjectPrototype
-        };
-
-        // Install .then, .catch, .finally on the prototype
+        var proto = new JSObject { Prototype = realm.ObjectPrototype };
         JSPromise.InstallPrototypeMethods(proto);
 
         var ctor = new JSFunction(
-            (_, args) =>
-            {
-                var executor = args.Length > 0 ? args[0] : JSValue.Undefined;
-                var p = executor.IsCallable ? JSPromise.FromExecutor(executor) : new JSPromise();
-                p.Prototype = proto;
-                return p;
-            },
-            (args, _) =>
-            {
-                var executor = args.Length > 0 ? args[0] : JSValue.Undefined;
-                var p = executor.IsCallable ? JSPromise.FromExecutor(executor) : new JSPromise();
-                p.Prototype = proto;
-                return p;
-            },
+            (_, args) => Construct(args, proto),
+            (args, _) => Construct(args, proto),
             "Promise", 1
         );
 
@@ -49,83 +32,96 @@ public class PromiseConstructor : ICreatePrototype
         realm.GlobalObject.Set("Promise", ctor);
     }
 
+    // === Helpers ===
+
+    private static JSPromise MakePromise(JSObject proto) => new() { Prototype = proto };
+    private static JSValue Arg0(JSValue[] args) => args.Length > 0 ? args[0] : JSValue.Undefined;
+
+    private static JSObject Construct(JSValue[] args, JSObject proto)
+    {
+        var executor = Arg0(args);
+        var p = executor.IsCallable ? JSPromise.FromExecutor(executor) : new JSPromise();
+        p.Prototype = proto;
+        return p;
+    }
+
+    // === Static methods ===
+
     private static JSValue Resolve(JSValue[] args, JSObject proto)
     {
-        var value = args.Length > 0 ? args[0] : JSValue.Undefined;
-        if (value.AsPromise() is { } existingPromise) return existingPromise;
-        var p = JSPromise.Resolved(value);
-        p.Prototype = proto;
+        var value = Arg0(args);
+        if (value.AsPromise() is { }) return value;
+        var p = MakePromise(proto);
+        p.Resolve(value);
         return p;
     }
 
     private static JSValue Reject(JSValue[] args, JSObject proto)
     {
-        var reason = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var p = JSPromise.Rejected(reason);
-        p.Prototype = proto;
+        var p = MakePromise(proto);
+        p.Reject(Arg0(args));
         return p;
     }
 
+    private static JSValue WithResolvers(JSObject proto, Environment.Realm realm)
+    {
+        var p = MakePromise(proto);
+        var result = realm.CreateObject();
+        result.Set("promise", p);
+        result.Set("resolve", new JSNativeFunction((_, a) => { p.Resolve(Arg0(a)); return JSValue.Undefined; }));
+        result.Set("reject", new JSNativeFunction((_, a) => { p.Reject(Arg0(a)); return JSValue.Undefined; }));
+        return result;
+    }
+
+    // === Combinators ===
+
     private static JSValue All(JSValue[] args, JSObject proto, Environment.Realm realm)
     {
-        var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
-        if (iterable.AsArray() is { } arr)
+        var iterable = Arg0(args);
+        if (iterable.AsArray() is not { } arr)
+            return JSPromise.Resolved(realm.CreateArray());
+
+        if (arr.ArrayLength == 0)
+            return JSPromise.Resolved(realm.CreateArray());
+
+        var results = new JSValue[arr.ArrayLength];
+        var remaining = arr.ArrayLength;
+        var resultPromise = MakePromise(proto);
+
+        for (int i = 0; i < arr.ArrayLength; i++)
         {
-            var results = new JSValue[arr.ArrayLength];
-            var remaining = arr.ArrayLength;
-            var resultPromise = new JSPromise
+            var idx = i;
+            var item = arr.GetIndex(i);
+            if (item.AsPromise() is { } itemPromise)
             {
-                Prototype = proto
-            };
-
-            if (remaining == 0)
-            {
-                resultPromise.Resolve(realm.CreateArray());
-                return resultPromise;
+                itemPromise.Then(
+                    new JSNativeFunction((_, a) =>
+                    {
+                        results[idx] = Arg0(a);
+                        if (Interlocked.Decrement(ref remaining) == 0)
+                            resultPromise.Resolve(realm.CreateArray(results));
+                        return JSValue.Undefined;
+                    }),
+                    new JSNativeFunction((_, a) =>
+                    {
+                        resultPromise.Reject(Arg0(a));
+                        return JSValue.Undefined;
+                    }));
             }
-
-            for (int i = 0; i < arr.ArrayLength; i++)
+            else
             {
-                var idx = i;
-                var item = arr.GetIndex(i);
-                if (item.AsPromise() is { } itemPromise)
-                {
-                    itemPromise.Then(
-                        new JSNativeFunction((__, a) =>
-                        {
-                            results[idx] = a.Length > 0 ? a[0] : JSValue.Undefined;
-                            if (Interlocked.Decrement(ref remaining) == 0)
-                                resultPromise.Resolve(realm.CreateArray(results));
-                            return JSValue.Undefined;
-                        }),
-                        new JSNativeFunction((__, a) =>
-                        {
-                            resultPromise.Reject(a.Length > 0 ? a[0] : JSValue.Undefined);
-                            return JSValue.Undefined;
-                        })
-                    );
-                }
-                else
-                {
-                    results[idx] = item;
-                    if (Interlocked.Decrement(ref remaining) == 0)
-                        resultPromise.Resolve(realm.CreateArray(results));
-                }
+                results[idx] = item;
+                if (Interlocked.Decrement(ref remaining) == 0)
+                    resultPromise.Resolve(realm.CreateArray(results));
             }
-            return resultPromise;
         }
-        return JSPromise.Resolved(realm.CreateArray());
+        return resultPromise;
     }
 
     private static JSValue Race(JSValue[] args, JSObject proto)
     {
-        var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var resultPromise = new JSPromise
-        {
-            Prototype = proto
-        };
-
-        if (iterable.AsArray() is { } arr)
+        var resultPromise = MakePromise(proto);
+        if (Arg0(args).AsArray() is { } arr)
         {
             for (int i = 0; i < arr.ArrayLength; i++)
             {
@@ -133,9 +129,8 @@ public class PromiseConstructor : ICreatePrototype
                 if (item.AsPromise() is { } itemPromise)
                 {
                     itemPromise.Then(
-                        new JSNativeFunction((__, a) => { resultPromise.Resolve(a.Length > 0 ? a[0] : JSValue.Undefined); return JSValue.Undefined; }),
-                        new JSNativeFunction((__, a) => { resultPromise.Reject(a.Length > 0 ? a[0] : JSValue.Undefined); return JSValue.Undefined; })
-                    );
+                        new JSNativeFunction((_, a) => { resultPromise.Resolve(Arg0(a)); return JSValue.Undefined; }),
+                        new JSNativeFunction((_, a) => { resultPromise.Reject(Arg0(a)); return JSValue.Undefined; }));
                 }
                 else
                 {
@@ -149,155 +144,102 @@ public class PromiseConstructor : ICreatePrototype
 
     private static JSValue AllSettled(JSValue[] args, JSObject proto, Environment.Realm realm)
     {
-        var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var resultPromise = new JSPromise
+        var iterable = Arg0(args);
+        if (iterable.AsArray() is not { } arr)
         {
-            Prototype = proto
-        };
-
-        if (iterable.AsArray() is { } arr)
-        {
-            var results = new JSValue[arr.ArrayLength];
-            var remaining = arr.ArrayLength;
-
-            if (remaining == 0)
-            {
-                resultPromise.Resolve(realm.CreateArray());
-                return resultPromise;
-            }
-
-            for (int i = 0; i < arr.ArrayLength; i++)
-            {
-                var idx = i;
-                var item = arr.GetIndex(i);
-                if (item.AsPromise() is { } itemPromise)
-                {
-                    itemPromise.Then(
-                        new JSNativeFunction((__, a) =>
-                        {
-                            var obj = realm.CreateObject();
-                            obj.Set("status", "fulfilled");
-                            obj.Set("value", a.Length > 0 ? a[0] : JSValue.Undefined);
-                            results[idx] = obj;
-                            if (Interlocked.Decrement(ref remaining) == 0)
-                                resultPromise.Resolve(realm.CreateArray(results));
-                            return JSValue.Undefined;
-                        }),
-                        new JSNativeFunction((__, a) =>
-                        {
-                            var obj = realm.CreateObject();
-                            obj.Set("status", "rejected");
-                            obj.Set("reason", a.Length > 0 ? a[0] : JSValue.Undefined);
-                            results[idx] = obj;
-                            if (Interlocked.Decrement(ref remaining) == 0)
-                                resultPromise.Resolve(realm.CreateArray(results));
-                            return JSValue.Undefined;
-                        })
-                    );
-                }
-                else
-                {
-                    var obj = realm.CreateObject();
-                    obj.Set("status", "fulfilled");
-                    obj.Set("value", item);
-                    results[idx] = obj;
-                    if (Interlocked.Decrement(ref remaining) == 0)
-                        resultPromise.Resolve(realm.CreateArray(results));
-                }
-            }
+            var empty = MakePromise(proto);
+            empty.Resolve(realm.CreateArray());
+            return empty;
         }
-        else
+
+        if (arr.ArrayLength == 0)
         {
-            resultPromise.Resolve(realm.CreateArray());
+            var empty = MakePromise(proto);
+            empty.Resolve(realm.CreateArray());
+            return empty;
+        }
+
+        var results = new JSValue[arr.ArrayLength];
+        var remaining = arr.ArrayLength;
+        var resultPromise = MakePromise(proto);
+
+        JSObject MakeSettled(string status, string valueKey, JSValue val)
+        {
+            var obj = realm.CreateObject();
+            obj.Set("status", status);
+            obj.Set(valueKey, val);
+            return obj;
+        }
+
+        void CheckDone()
+        {
+            if (Interlocked.Decrement(ref remaining) == 0)
+                resultPromise.Resolve(realm.CreateArray(results));
+        }
+
+        for (int i = 0; i < arr.ArrayLength; i++)
+        {
+            var idx = i;
+            var item = arr.GetIndex(i);
+            if (item.AsPromise() is { } itemPromise)
+            {
+                itemPromise.Then(
+                    new JSNativeFunction((_, a) => { results[idx] = MakeSettled("fulfilled", "value", Arg0(a)); CheckDone(); return JSValue.Undefined; }),
+                    new JSNativeFunction((_, a) => { results[idx] = MakeSettled("rejected", "reason", Arg0(a)); CheckDone(); return JSValue.Undefined; }));
+            }
+            else
+            {
+                results[idx] = MakeSettled("fulfilled", "value", item);
+                CheckDone();
+            }
         }
         return resultPromise;
     }
 
     private static JSValue Any(JSValue[] args, JSObject proto, Environment.Realm realm)
     {
-        var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var resultPromise = new JSPromise
+        var resultPromise = MakePromise(proto);
+        var iterable = Arg0(args);
+
+        if (iterable.AsArray() is not { } arr || arr.ArrayLength == 0)
         {
-            Prototype = proto
-        };
-
-        if (iterable.AsArray() is { } arr)
-        {
-            if (arr.ArrayLength == 0)
-            {
-                // Reject with AggregateError
-                var errObj = realm.CreateObject();
-                errObj.Set("message", "All promises were rejected");
-                errObj.Set("errors", realm.CreateArray());
-                resultPromise.Reject(errObj);
-                return resultPromise;
-            }
-
-            var errors = new JSValue[arr.ArrayLength];
-            var remaining = arr.ArrayLength;
-
-            for (int i = 0; i < arr.ArrayLength; i++)
-            {
-                var idx = i;
-                var item = arr.GetIndex(i);
-                if (item.AsPromise() is { } itemPromise)
-                {
-                    itemPromise.Then(
-                        new JSNativeFunction((__, a) =>
-                        {
-                            resultPromise.Resolve(a.Length > 0 ? a[0] : JSValue.Undefined);
-                            return JSValue.Undefined;
-                        }),
-                        new JSNativeFunction((__, a) =>
-                        {
-                            errors[idx] = a.Length > 0 ? a[0] : JSValue.Undefined;
-                            if (Interlocked.Decrement(ref remaining) == 0)
-                            {
-                                var errObj = realm.CreateObject();
-                                errObj.Set("message", "All promises were rejected");
-                                errObj.Set("errors", realm.CreateArray(errors));
-                                resultPromise.Reject(errObj);
-                            }
-                            return JSValue.Undefined;
-                        })
-                    );
-                }
-                else
-                {
-                    // Non-promise value resolves immediately
-                    resultPromise.Resolve(item);
-                }
-            }
+            RejectWithAggregateError(resultPromise, realm, []);
+            return resultPromise;
         }
-        else
+
+        var errors = new JSValue[arr.ArrayLength];
+        var remaining = arr.ArrayLength;
+
+        for (int i = 0; i < arr.ArrayLength; i++)
         {
-            var errObj = realm.CreateObject();
-            errObj.Set("message", "All promises were rejected");
-            errObj.Set("errors", realm.CreateArray());
-            resultPromise.Reject(errObj);
+            var idx = i;
+            var item = arr.GetIndex(i);
+            if (item.AsPromise() is { } itemPromise)
+            {
+                itemPromise.Then(
+                    new JSNativeFunction((_, a) => { resultPromise.Resolve(Arg0(a)); return JSValue.Undefined; }),
+                    new JSNativeFunction((_, a) =>
+                    {
+                        errors[idx] = Arg0(a);
+                        if (Interlocked.Decrement(ref remaining) == 0)
+                            RejectWithAggregateError(resultPromise, realm, errors);
+                        return JSValue.Undefined;
+                    }));
+            }
+            else
+            {
+                resultPromise.Resolve(item);
+            }
         }
         return resultPromise;
     }
 
-    private static JSValue WithResolvers(JSObject proto, Environment.Realm realm)
+    private static void RejectWithAggregateError(JSPromise p, Environment.Realm realm, JSValue[] errors)
     {
-        var result = realm.CreateObject();
-        var p = new JSPromise
-        {
-            Prototype = proto
-        };
-        result.Set("promise", p);
-        result.Set("resolve", new JSNativeFunction((___, a) =>
-        {
-            p.Resolve(a.Length > 0 ? a[0] : JSValue.Undefined);
-            return JSValue.Undefined;
-        }));
-        result.Set("reject", new JSNativeFunction((___, a) =>
-        {
-            p.Reject(a.Length > 0 ? a[0] : JSValue.Undefined);
-            return JSValue.Undefined;
-        }));
-        return result;
+        var errObj = realm.CreateObject();
+        errObj.Set("message", "All promises were rejected");
+        errObj.Set("errors", realm.CreateArray(errors));
+        p.Reject(errObj);
     }
 
     /// <summary>
@@ -306,14 +248,7 @@ public class PromiseConstructor : ICreatePrototype
     /// </summary>
     public static JSPromise CreateResolvedPromise(Environment.Realm realm, Func<JSValue> fn)
     {
-        try
-        {
-            var result = fn();
-            return JSPromise.Resolved(result);
-        }
-        catch (Exception ex)
-        {
-            return JSPromise.Rejected(JSValue.FromString(ex.Message));
-        }
+        try { return JSPromise.Resolved(fn()); }
+        catch (Exception ex) { return JSPromise.Rejected(JSValue.FromString(ex.Message)); }
     }
 }
