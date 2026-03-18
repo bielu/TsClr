@@ -13,41 +13,60 @@ namespace TsClr.Runtime;
 /// </summary>
 public readonly struct JSValue
 {
-    // === Layout: 24 bytes (8 + 8 + 8) ===
+    // === Layout: 16 bytes (8 + 8) — JIT-friendly size ===
+    // Numbers are boxed as Double objects in _ref to keep the struct at 16 bytes.
+    // This trades a small boxing cost for correct JIT codegen with the .NET runtime.
     public readonly JSType Type;
-    private readonly double _number;  // Number value, or 1.0/0.0 for bool
-    private readonly object? _ref;    // JSObject, string, JSSymbol, JSBigInt
+    private readonly object? _ref;    // JSObject, string, JSSymbol, JSBigInt, or boxed Double for numbers
 
     // === Singletons ===
     public static readonly JSValue Undefined = default; // Type=0 (Undefined)
     public static readonly JSValue Null = new(JSType.Null);
-    public static readonly JSValue True = new(JSType.Boolean, 1.0);
-    public static readonly JSValue False = new(JSType.Boolean, 0.0);
+    public static readonly JSValue True = new(JSType.Boolean, (object)(double)1.0);
+    public static readonly JSValue False = new(JSType.Boolean, (object)(double)0.0);
 
     // === Constructors (private — use factories) ===
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private JSValue(JSType type, double number = 0, object? ref_ = null)
+    private JSValue(JSType type, object? ref_ = null)
     {
         Type = type;
-        _number = number;
         _ref = ref_;
     }
 
     // === Factory methods ===
+    // Number caching: small integers avoid boxing
+    private const int CacheMin = -128;
+    private const int CacheMax = 255;
+    private static readonly object[] _numCache;
+    static JSValue()
+    {
+        _numCache = new object[CacheMax - CacheMin + 1];
+        for (int i = CacheMin; i <= CacheMax; i++)
+            _numCache[i - CacheMin] = (double)i;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue FromDouble(double d) => new(JSType.Number, d);
+    public static JSValue FromDouble(double d)
+    {
+        if (d >= CacheMin && d <= CacheMax)
+        {
+            int i = (int)d;
+            if (i == d) return new(JSType.Number, _numCache[i - CacheMin]);
+        }
+        return new(JSType.Number, (object)d);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue FromBool(bool b) => b ? True : False;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue FromString(string s) => new(JSType.String, 0, s);
+    public static JSValue FromString(string s) => new(JSType.String, s);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue FromObject(JSObject obj) => new(JSType.Object, 0, obj);
+    public static JSValue FromObject(JSObject obj) => new(JSType.Object, obj);
 
-    public static JSValue FromSymbol(JSSymbol sym) => new(JSType.Symbol, 0, sym);
-    public static JSValue FromBigInt(JSBigInt bi) => new(JSType.BigInt, 0, bi);
+    public static JSValue FromSymbol(JSSymbol sym) => new(JSType.Symbol, sym);
+    public static JSValue FromBigInt(JSBigInt bi) => new(JSType.BigInt, bi);
 
     // === Implicit conversions (for C# ergonomics) ===
     public static implicit operator JSValue(JSObject obj) => FromObject(obj);
@@ -57,7 +76,7 @@ public readonly struct JSValue
 
     // === Accessors ===
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public double AsNumber() => _number;
+    public double AsNumber() => (double)_ref!;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string AsString() => (string)_ref!;
@@ -141,8 +160,8 @@ public readonly struct JSValue
     {
         JSType.Undefined => false,
         JSType.Null => false,
-        JSType.Boolean => self._number != 0,
-        JSType.Number => self._number != 0 && !double.IsNaN(self._number),
+        JSType.Boolean => (double)self._ref! != 0,
+        JSType.Number => (double)self._ref! != 0 && !double.IsNaN((double)self._ref!),
         JSType.String => ((string)self._ref!).Length > 0,
         JSType.Symbol => true,
         JSType.BigInt => ((JSBigInt)self._ref!).ToBoolean(),
@@ -154,8 +173,8 @@ public readonly struct JSValue
     {
         JSType.Undefined => double.NaN,
         JSType.Null => 0,
-        JSType.Boolean => self._number,
-        JSType.Number => self._number,
+        JSType.Boolean => (double)self._ref!,
+        JSType.Number => (double)self._ref!,
         JSType.String => ParseNumber((string)self._ref!),
         JSType.Symbol => throw new JSTypeError("Cannot convert a Symbol value to a number"),
         JSType.BigInt => ((JSBigInt)self._ref!).ToNumber(),
@@ -167,8 +186,8 @@ public readonly struct JSValue
     {
         JSType.Undefined => "undefined",
         JSType.Null => "null",
-        JSType.Boolean => self._number != 0 ? "true" : "false",
-        JSType.Number => FormatNumber(self._number),
+        JSType.Boolean => (double)self._ref! != 0 ? "true" : "false",
+        JSType.Number => FormatNumber((double)self._ref!),
         JSType.String => (string)self._ref!,
         JSType.Symbol => ((JSSymbol)self._ref!).ToStringJS(),
         JSType.BigInt => ((JSBigInt)self._ref!).ToStringJS(),
@@ -188,15 +207,16 @@ public readonly struct JSValue
     {
         JSType.Object => ((JSObject)self._ref!).Get(key),
         JSType.String => GetStringProp((string)self._ref!, key),
-        JSType.Number => GetNumberProp(self._number, key),
+        JSType.Number => GetNumberProp((double)self._ref!, key),
         _ => Undefined
     };
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JSValue GetPropJSV(JSValue self, JSValue key) => self.Type switch
     {
         JSType.Object => ((JSObject)self._ref!).Get(key),
         JSType.String => GetStringProp((string)self._ref!, key.ToStringJS()),
-        JSType.Number => GetNumberProp(self._number, key.ToStringJS()),
+        JSType.Number => GetNumberProp((double)self._ref!, key.ToStringJS()),
         _ => Undefined
     };
 
@@ -206,9 +226,10 @@ public readonly struct JSValue
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool SetPropJSV(JSValue self, JSValue key, JSValue value)
     {
-        if (self.Type == JSType.Object) return ((JSObject)self._ref!).Set(key, value);
+        if (self.Type == JSType.Object && self._ref is JSObject obj) return obj.Set(key, value);
         return false;
     }
 
@@ -231,6 +252,25 @@ public readonly struct JSValue
     {
         if (self.Type == JSType.Object) return ((JSObject)self._ref!).Delete(key);
         return true;
+    }
+
+    /// <summary>
+    /// Fast element access by integer index. Used by CIL emitter for arr[i] when index is numeric.
+    /// Avoids JSValue struct copies and type dispatch overhead.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue GetElement(JSValue arr, int index)
+    {
+        if (arr.Type == JSType.Object && arr._ref is JSArray jsArr)
+            return jsArr.GetIndex(index);
+        return Undefined;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void SetElement(JSValue arr, int index, JSValue value)
+    {
+        if (arr.Type == JSType.Object && arr._ref is JSArray jsArr)
+            jsArr.SetIndex(index, value);
     }
 
     // === Call (static methods for CIL emitter) ===
@@ -342,11 +382,11 @@ public readonly struct JSValue
         {
             JSType.Undefined => true,
             JSType.Null => true,
-            JSType.Boolean or JSType.Number => _number == other._number,
+            JSType.Boolean or JSType.Number => (double)_ref! == (double)other._ref!,
             JSType.String => (string)_ref! == (string)other._ref!,
             _ => ReferenceEquals(_ref, other._ref)
         };
     }
 
-    public override int GetHashCode() => HashCode.Combine(Type, _number, _ref);
+    public override int GetHashCode() => HashCode.Combine(Type, _ref);
 }

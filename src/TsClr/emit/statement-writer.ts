@@ -26,9 +26,15 @@ export class StatementWriter implements StatementHandler {
         this.emitVarDecl(stmt);
         break;
       case "ExpressionStmt":
-        this.s.expressions.emit(stmt.expression);
-        // Discard result unless void
-        this.s.w.emit(`pop`);
+        // For assignments in statement position, avoid dup+pop of large JSValue struct
+        if (stmt.expression.kind === "Assignment" && (stmt.expression as any).op === "=") {
+          const assign = stmt.expression as any;
+          this.s.expressions.emit(assign.value);
+          this.s.expressions.emitStoreTarget(assign.target);
+        } else {
+          this.s.expressions.emit(stmt.expression);
+          this.s.w.emit(`pop`);
+        }
         break;
       case "Return":
         if (this.s.currentFastVariant) {
@@ -263,8 +269,15 @@ export class StatementWriter implements StatementHandler {
         }
       }
 
-      this.s.expressions.emit(stmt.update);
-      this.s.w.emit(`pop`);
+      // For assignments in update position, avoid dup+pop of large JSValue struct
+      if (stmt.update.kind === "Assignment" && (stmt.update as any).op === "=") {
+        const assign = stmt.update as any;
+        this.s.expressions.emit(assign.value);
+        this.s.expressions.emitStoreTarget(assign.target);
+      } else {
+        this.s.expressions.emit(stmt.update);
+        this.s.w.emit(`pop`);
+      }
 
       // Restore capturedVars
       for (const [name, slot] of savedSlots) {

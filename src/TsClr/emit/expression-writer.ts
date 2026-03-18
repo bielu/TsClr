@@ -34,6 +34,8 @@ export class ExpressionWriter implements ExpressionHandler {
     const producesFloat64 =
       (expr.kind === "Literal" && expr.strategy?.clrType === "float64" && expr.strategy?.mode === "static") ||
       (expr.kind === "BinaryOp" && expr.strategy?.clrType === "float64" && expr.strategy?.mode === "static") ||
+      (expr.kind === "BinaryOp" && this.s.isEffectivelyFloat64((expr as any).left) && this.s.isEffectivelyFloat64((expr as any).right)
+        && ["+", "-", "*", "/", "%", "**"].includes((expr as any).op)) ||
       (expr.kind === "Identifier" && this.s.staticNumberLocals.has((expr as any).name)) ||
       (expr.kind === "UpdateOp" && (expr as any).operand?.kind === "Identifier" && this.s.staticNumberLocals.has((expr as any).operand.name));
 

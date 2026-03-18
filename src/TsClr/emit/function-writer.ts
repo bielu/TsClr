@@ -58,16 +58,10 @@ export class FunctionWriter implements FunctionHandler {
       }
     }
 
-    // Reserve locals for parameters
-    const canPromoteParams = fn.params.length > 0
-      && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
-      && fn.closureCaptures.length === 0
-      && this.s.moduleVarNames.has(fn.name)
-      && !fn.name.startsWith("$")
-      && this.s.isPureNumericBody(fn.body, fn.name);
-
+    // Reserve locals for parameters — promote typed number params to float64
     for (const p of fn.params) {
-      if (canPromoteParams) {
+      if (p.strategy?.mode === "static" && p.strategy?.clrType === "float64"
+          && !p.isRest && !this.s.capturedVars.has(p.name)) {
         this.s.addLocal(p.name, "float64");
         this.s.staticNumberLocals.add(p.name);
       } else {

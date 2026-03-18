@@ -111,8 +111,7 @@ export class EmitState {
   }
 
   canPromoteToFloat64(name: string, strategy: any): boolean {
-    return this.allowFloat64Promotion
-      && strategy?.mode === "static"
+    return strategy?.mode === "static"
       && strategy?.clrType === "float64"
       && !this.moduleVarNames.has(name)
       && !this.capturedVars.has(name)
@@ -122,7 +121,15 @@ export class EmitState {
   isEffectivelyFloat64(expr: IRExpression): boolean {
     if (expr.kind === "Literal" && expr.strategy?.mode === "static" && expr.strategy.clrType === "float64") return true;
     if (expr.kind === "BinaryOp" && expr.strategy?.mode === "static" && expr.strategy.clrType === "float64") return true;
+    if (expr.kind === "UnaryOp" && expr.strategy?.mode === "static" && expr.strategy.clrType === "float64") return true;
     if (expr.kind === "Identifier" && this.staticNumberLocals.has((expr as any).name)) return true;
+    return false;
+  }
+
+  /** Check if an expression is known to be numeric (stored as JSValue but guaranteed number type) */
+  isKnownNumeric(expr: IRExpression): boolean {
+    if (this.isEffectivelyFloat64(expr)) return true;
+    if (expr.strategy?.mode === "static" && expr.strategy.clrType === "float64") return true;
     return false;
   }
 
