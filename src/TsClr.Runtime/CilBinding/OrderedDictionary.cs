@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 
-namespace TsClr.Runtime.Collections;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// Simple ordered dictionary preserving insertion order (for ES property enumeration).

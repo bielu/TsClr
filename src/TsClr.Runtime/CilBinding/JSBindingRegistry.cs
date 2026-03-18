@@ -72,7 +72,7 @@ public static class JSBindingRegistry
     /// Static classes → members installed directly on the module.
     /// [JSExport("Name")] classes → installed as named constructors on the module.
     /// </summary>
-    public static void InstallModules(Realm realm, Modules.ModuleResolver resolver, Assembly assembly)
+    public static void InstallModules(Realm realm, ModuleResolver resolver, Assembly assembly)
     {
         // Group classes by Package property
         var packages = new Dictionary<string, List<Type>>();

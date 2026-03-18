@@ -1,6 +1,6 @@
 using TsClr.Runtime.CilBinding;
 
-namespace TsClr.Runtime.Modules;
+namespace TsClr.Runtime;
 
 /// <summary>
 /// Resolves import specifiers to module namespace objects at runtime.

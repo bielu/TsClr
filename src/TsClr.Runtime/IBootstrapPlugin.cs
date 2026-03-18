@@ -1,6 +1,6 @@
-namespace TsClr.Runtime.Modules;
-
 using TsClr.Runtime.Environment;
+
+namespace TsClr.Runtime;
 
 /// <summary>
 /// Plugin interface for extending the TsClr bootstrapper.

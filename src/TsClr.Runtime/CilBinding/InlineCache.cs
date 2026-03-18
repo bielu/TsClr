@@ -16,7 +16,7 @@ public class InlineCache
     // Cached state — volatile for thread safety (JS is single-threaded but .NET JIT may reorder)
     private int _cachedShapeVersion = -1;
     private int _cachedSlotIndex = -1;
-    private Collections.OrderedDictionary<string, PropertyDescriptor>? _cachedProperties;
+    private OrderedDictionary<string, PropertyDescriptor>? _cachedProperties;
 
     /// <summary>
     /// Try to get a property value using the inline cache.

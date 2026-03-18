@@ -10,7 +10,7 @@ public class JSObject
 {
     public JSObject? Prototype { get; set; }
 
-    protected readonly Collections.OrderedDictionary<string, PropertyDescriptor> Properties = new();
+    protected readonly OrderedDictionary<string, PropertyDescriptor> Properties = new();
 
     public bool Extensible { get; set; } = true;
 
@@ -171,7 +171,7 @@ public class JSObject
     }
 
     // === Own property operations ===
-    internal Collections.OrderedDictionary<string, PropertyDescriptor> GetProperties() => Properties;
+    internal OrderedDictionary<string, PropertyDescriptor> GetProperties() => Properties;
 
     public PropertyDescriptor? GetOwnPropertyDescriptor(string key)
     {

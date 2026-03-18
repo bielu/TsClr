@@ -1,6 +1,6 @@
 using TsClr.Runtime.CilBinding;
 
-namespace TsClr.Runtime.Modules;
+namespace TsClr.Runtime;
 
 /// <summary>
 /// Interface implemented by each compiled TypeScript module.

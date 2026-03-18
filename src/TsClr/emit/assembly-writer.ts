@@ -410,8 +410,8 @@ export class AssemblyWriter {
   }
 
   emitEntryPoint(): void {
-    const BOOTSTRAPPER = "[TsClr.Runtime]TsClr.Runtime.Modules.Bootstrapper";
-    const CONFIG = "[TsClr.Runtime]TsClr.Runtime.Modules.TsClrConfig";
+    const BOOTSTRAPPER = "[TsClr.Runtime]TsClr.Runtime.Bootstrapper";
+    const CONFIG = "[TsClr.Runtime]TsClr.Runtime.TsClrConfig";
 
     this.s.w.emit(`.class public auto ansi beforefieldinit 'TsClr.EntryPoint'`);
     this.s.w.emit(`  extends [System.Runtime]System.Object`);

@@ -1,9 +1,8 @@
-using TsClr.Runtime.CilBinding;
-
-namespace TsClr.Runtime.Modules;
-
 using TsClr.Runtime.Async;
+using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
+
+namespace TsClr.Runtime;
 
 /// <summary>
 /// Main entry point for all TsClr programs.

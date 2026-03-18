@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace TsClr.Runtime.Modules;
+namespace TsClr.Runtime;
 
 /// <summary>
 /// Configuration loaded from tsclr.imports.json.
