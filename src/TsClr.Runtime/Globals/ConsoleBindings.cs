@@ -10,16 +10,10 @@ namespace TsClr.Runtime.Globals;
 ///   JSBindingRegistry.Install(realm, console);
 /// </summary>
 [JSExport("console", AsScope = true)]
-public class ConsoleBindings
+public class ConsoleBindings(TextWriter stdout, TextWriter stderr)
 {
-    private readonly TextWriter _stdout;
-    private readonly TextWriter _stderr;
-
-    public ConsoleBindings(TextWriter stdout, TextWriter stderr)
-    {
-        _stdout = stdout;
-        _stderr = stderr;
-    }
+    private readonly TextWriter _stdout = stdout;
+    private readonly TextWriter _stderr = stderr;
 
     /// <summary>
     /// Default constructor using Console.Out/Error.
