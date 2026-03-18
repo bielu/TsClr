@@ -188,7 +188,7 @@ export class FunctionWriter implements FunctionHandler {
       }
       const paramTypes = fn.params.map(() => "float64").join(", ");
       this.s.w.emit(`call float64 ${this.s.currentModuleClass}::${sanitizeName(fn.name + "$fast")}(${paramTypes})`);
-      this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSNumber [TsClr.Runtime]TsClr.Runtime.JSNumber::Create(float64)`);
       this.s.w.emit(`ret`);
     } else {
       for (const stmt of fn.body) {

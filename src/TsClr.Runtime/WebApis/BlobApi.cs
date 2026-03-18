@@ -87,7 +87,7 @@ public static class BlobApi
         }
 
         blob.SetInternalSlot(BlobSlot, data);
-        blob.DefineOwnProperty("size", PropertyDescriptor.Data(new JSNumber(data.Bytes.Length), writable: false, enumerable: true));
+        blob.DefineOwnProperty("size", PropertyDescriptor.Data(JSNumber.Create(data.Bytes.Length), writable: false, enumerable: true));
         blob.DefineOwnProperty("type", PropertyDescriptor.Data(new JSString(data.Type), writable: false, enumerable: true));
 
         return blob;
@@ -136,10 +136,10 @@ public static class BlobApi
         }
 
         file.SetInternalSlot(BlobSlot, data);
-        file.DefineOwnProperty("size", PropertyDescriptor.Data(new JSNumber(data.Bytes.Length), writable: false, enumerable: true));
+        file.DefineOwnProperty("size", PropertyDescriptor.Data(JSNumber.Create(data.Bytes.Length), writable: false, enumerable: true));
         file.DefineOwnProperty("type", PropertyDescriptor.Data(new JSString(data.Type), writable: false, enumerable: true));
         file.DefineOwnProperty("name", PropertyDescriptor.Data(new JSString(name), writable: false, enumerable: true));
-        file.DefineOwnProperty("lastModified", PropertyDescriptor.Data(new JSNumber(data.LastModified), writable: false, enumerable: true));
+        file.DefineOwnProperty("lastModified", PropertyDescriptor.Data(JSNumber.Create(data.LastModified), writable: false, enumerable: true));
 
         return file;
     }
@@ -170,7 +170,7 @@ public static class BlobApi
                 if (data != null)
                 {
                     var ab = realm.CreateArray();
-                    foreach (var b in data.Bytes) ab.Push(new JSNumber(b));
+                    foreach (var b in data.Bytes) ab.Push(JSNumber.Create(b));
                     return JSPromise.Resolved(ab);
                 }
             }
@@ -199,7 +199,7 @@ public static class BlobApi
                     var sliceBlob = realm.CreateObject();
                     sliceBlob.Prototype = proto;
                     sliceBlob.SetInternalSlot(BlobSlot, new BlobData { Bytes = sliced, Type = contentType });
-                    sliceBlob.DefineOwnProperty("size", PropertyDescriptor.Data(new JSNumber(sliced.Length), writable: false, enumerable: true));
+                    sliceBlob.DefineOwnProperty("size", PropertyDescriptor.Data(JSNumber.Create(sliced.Length), writable: false, enumerable: true));
                     sliceBlob.DefineOwnProperty("type", PropertyDescriptor.Data(new JSString(contentType), writable: false, enumerable: true));
                     return sliceBlob;
                 }

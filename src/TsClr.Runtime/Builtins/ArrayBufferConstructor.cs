@@ -55,7 +55,7 @@ public static class ArrayBufferConstructor
         var obj = realm.CreateObject();
         obj.Prototype = proto;
         obj.SetInternalSlot(BufferSlot, buf);
-        obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(new JSNumber(byteLength), writable: false, enumerable: false));
+        obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(JSNumber.Create(byteLength), writable: false, enumerable: false));
         obj.DefineOwnProperty("$isArrayBuffer", PropertyDescriptor.Data(JSValue.True, writable: false, enumerable: false));
         return obj;
     }
@@ -64,7 +64,7 @@ public static class ArrayBufferConstructor
     {
         var obj = realm.CreateObject();
         obj.SetInternalSlot(BufferSlot, buf);
-        obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(new JSNumber(buf.Length), writable: false, enumerable: false));
+        obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(JSNumber.Create(buf.Length), writable: false, enumerable: false));
         obj.DefineOwnProperty("$isArrayBuffer", PropertyDescriptor.Data(JSValue.True, writable: false, enumerable: false));
         return obj;
     }
@@ -158,8 +158,8 @@ public static class ArrayBufferConstructor
         var obj = realm.CreateObject();
         obj.Prototype = proto;
         obj.SetInternalSlot(DataViewSlot, new DataViewData(buf, byteOffset, byteLength));
-        obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(new JSNumber(byteLength), writable: false, enumerable: false));
-        obj.DefineOwnProperty("byteOffset", PropertyDescriptor.Data(new JSNumber(byteOffset), writable: false, enumerable: false));
+        obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(JSNumber.Create(byteLength), writable: false, enumerable: false));
+        obj.DefineOwnProperty("byteOffset", PropertyDescriptor.Data(JSNumber.Create(byteOffset), writable: false, enumerable: false));
         obj.DefineOwnProperty("buffer", PropertyDescriptor.Data(abObj, writable: false, enumerable: false));
         return obj;
     }
@@ -173,9 +173,9 @@ public static class ArrayBufferConstructor
             var littleEndian = args.Length > 1 && args[1].ToBoolean();
             var actualOffset = dv.ByteOffset + offset;
             if (BitConverter.IsLittleEndian)
-                return new JSNumber(reader(dv.Buffer, actualOffset, littleEndian));
+                return JSNumber.Create(reader(dv.Buffer, actualOffset, littleEndian));
             else
-                return new JSNumber(reader(dv.Buffer, actualOffset, !littleEndian));
+                return JSNumber.Create(reader(dv.Buffer, actualOffset, !littleEndian));
         });
     }
 

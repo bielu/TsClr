@@ -31,7 +31,7 @@ public class JSRegExp : JSObject
         // lastIndex as getter/setter
         DefineOwnProperty("lastIndex", new PropertyDescriptor
         {
-            Getter = new JSNativeFunction((_, __) => new JSNumber(_lastIndex)),
+            Getter = new JSNativeFunction((_, __) => JSNumber.Create(_lastIndex)),
             Setter = new JSNativeFunction((_, args) =>
             {
                 _lastIndex = args.Length > 0 ? (int)args[0].ToNumber() : 0;
@@ -85,7 +85,7 @@ public class JSRegExp : JSObject
             result.Push(new JSString(match.Value));
             for (int i = 1; i < match.Groups.Count; i++)
                 result.Push(match.Groups[i].Success ? new JSString(match.Groups[i].Value) : Undefined);
-            result.Set(new JSString("index"), new JSNumber(match.Index));
+            result.Set(new JSString("index"), JSNumber.Create(match.Index));
             result.Set(new JSString("input"), new JSString(input));
 
             // Named groups -> result.groups object

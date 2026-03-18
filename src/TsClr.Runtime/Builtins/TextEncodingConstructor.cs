@@ -20,7 +20,7 @@ public static class TextEncodingConstructor
             var str = args.Length > 0 ? args[0].ToStringJS() : "";
             var bytes = Encoding.UTF8.GetBytes(str);
             // Return a Uint8Array
-            var arr = new JSValue[] { new JSNumber(bytes.Length) };
+            var arr = new JSValue[] { JSNumber.Create(bytes.Length) };
             var uint8Ctor = realm.GlobalObject.Get("Uint8Array");
             var result = uint8Ctor.Construct(arr);
             // Set the bytes

@@ -145,7 +145,7 @@ public static class JSONObject
             case JsonValueKind.False:
                 return JSValue.False;
             case JsonValueKind.Number:
-                return new JSNumber(element.GetDouble());
+                return JSNumber.Create(element.GetDouble());
             case JsonValueKind.String:
                 return new JSString(element.GetString() ?? "");
             case JsonValueKind.Array:

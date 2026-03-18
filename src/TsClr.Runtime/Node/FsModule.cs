@@ -238,7 +238,7 @@ public static class FsModule
         var realm = Realm.Current;
         var arr = realm.CreateArray();
         foreach (var b in bytes)
-            arr.Push(new JSNumber(b));
+            arr.Push(JSNumber.Create(b));
         arr.Set("length", (double)bytes.Length);
         return arr;
     }

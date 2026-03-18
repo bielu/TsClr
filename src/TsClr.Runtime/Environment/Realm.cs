@@ -179,7 +179,7 @@ public class Realm
             var radix = args.Length > 1 ? (int)args[1].ToNumber() : 0;
             if (radix == 0) radix = 10;
             if (radix is < 2 or > 36) return JSNumber.NaN;
-            try { return new JSNumber(Convert.ToInt64(str, radix)); }
+            try { return JSNumber.Create(Convert.ToInt64(str, radix)); }
             catch { return JSNumber.NaN; }
         }, 2);
 
@@ -188,7 +188,7 @@ public class Realm
             var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
             if (double.TryParse(str, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var result))
-                return new JSNumber(result);
+                return JSNumber.Create(result);
             return JSNumber.NaN;
         }, 1);
 

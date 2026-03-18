@@ -17,25 +17,25 @@ public static class MathObject
         math.Set("SQRT2", Math.Sqrt(2));
 
         // Methods
-        math.DefineMethod("abs", (_, args) => new JSNumber(Math.Abs(Arg(args, 0))), 1);
-        math.DefineMethod("ceil", (_, args) => new JSNumber(Math.Ceiling(Arg(args, 0))), 1);
-        math.DefineMethod("floor", (_, args) => new JSNumber(Math.Floor(Arg(args, 0))), 1);
-        math.DefineMethod("round", (_, args) => new JSNumber(Math.Round(Arg(args, 0), MidpointRounding.AwayFromZero)), 1);
-        math.DefineMethod("trunc", (_, args) => new JSNumber(Math.Truncate(Arg(args, 0))), 1);
-        math.DefineMethod("sign", (_, args) => new JSNumber(Math.Sign(Arg(args, 0))), 1);
-        math.DefineMethod("sqrt", (_, args) => new JSNumber(Math.Sqrt(Arg(args, 0))), 1);
-        math.DefineMethod("cbrt", (_, args) => new JSNumber(Math.Cbrt(Arg(args, 0))), 1);
-        math.DefineMethod("pow", (_, args) => new JSNumber(Math.Pow(Arg(args, 0), Arg(args, 1))), 2);
-        math.DefineMethod("log", (_, args) => new JSNumber(Math.Log(Arg(args, 0))), 1);
-        math.DefineMethod("log2", (_, args) => new JSNumber(Math.Log2(Arg(args, 0))), 1);
-        math.DefineMethod("log10", (_, args) => new JSNumber(Math.Log10(Arg(args, 0))), 1);
-        math.DefineMethod("sin", (_, args) => new JSNumber(Math.Sin(Arg(args, 0))), 1);
-        math.DefineMethod("cos", (_, args) => new JSNumber(Math.Cos(Arg(args, 0))), 1);
-        math.DefineMethod("tan", (_, args) => new JSNumber(Math.Tan(Arg(args, 0))), 1);
-        math.DefineMethod("asin", (_, args) => new JSNumber(Math.Asin(Arg(args, 0))), 1);
-        math.DefineMethod("acos", (_, args) => new JSNumber(Math.Acos(Arg(args, 0))), 1);
-        math.DefineMethod("atan", (_, args) => new JSNumber(Math.Atan(Arg(args, 0))), 1);
-        math.DefineMethod("atan2", (_, args) => new JSNumber(Math.Atan2(Arg(args, 0), Arg(args, 1))), 2);
+        math.DefineMethod("abs", (_, args) => JSNumber.Create(Math.Abs(Arg(args, 0))), 1);
+        math.DefineMethod("ceil", (_, args) => JSNumber.Create(Math.Ceiling(Arg(args, 0))), 1);
+        math.DefineMethod("floor", (_, args) => JSNumber.Create(Math.Floor(Arg(args, 0))), 1);
+        math.DefineMethod("round", (_, args) => JSNumber.Create(Math.Round(Arg(args, 0), MidpointRounding.AwayFromZero)), 1);
+        math.DefineMethod("trunc", (_, args) => JSNumber.Create(Math.Truncate(Arg(args, 0))), 1);
+        math.DefineMethod("sign", (_, args) => JSNumber.Create(Math.Sign(Arg(args, 0))), 1);
+        math.DefineMethod("sqrt", (_, args) => JSNumber.Create(Math.Sqrt(Arg(args, 0))), 1);
+        math.DefineMethod("cbrt", (_, args) => JSNumber.Create(Math.Cbrt(Arg(args, 0))), 1);
+        math.DefineMethod("pow", (_, args) => JSNumber.Create(Math.Pow(Arg(args, 0), Arg(args, 1))), 2);
+        math.DefineMethod("log", (_, args) => JSNumber.Create(Math.Log(Arg(args, 0))), 1);
+        math.DefineMethod("log2", (_, args) => JSNumber.Create(Math.Log2(Arg(args, 0))), 1);
+        math.DefineMethod("log10", (_, args) => JSNumber.Create(Math.Log10(Arg(args, 0))), 1);
+        math.DefineMethod("sin", (_, args) => JSNumber.Create(Math.Sin(Arg(args, 0))), 1);
+        math.DefineMethod("cos", (_, args) => JSNumber.Create(Math.Cos(Arg(args, 0))), 1);
+        math.DefineMethod("tan", (_, args) => JSNumber.Create(Math.Tan(Arg(args, 0))), 1);
+        math.DefineMethod("asin", (_, args) => JSNumber.Create(Math.Asin(Arg(args, 0))), 1);
+        math.DefineMethod("acos", (_, args) => JSNumber.Create(Math.Acos(Arg(args, 0))), 1);
+        math.DefineMethod("atan", (_, args) => JSNumber.Create(Math.Atan(Arg(args, 0))), 1);
+        math.DefineMethod("atan2", (_, args) => JSNumber.Create(Math.Atan2(Arg(args, 0), Arg(args, 1))), 2);
 
         math.DefineMethod("max", (_, args) =>
         {
@@ -47,7 +47,7 @@ public static class MathObject
                 if (double.IsNaN(n)) return JSNumber.NaN;
                 if (n > result) result = n;
             }
-            return new JSNumber(result);
+            return JSNumber.Create(result);
         });
 
         math.DefineMethod("min", (_, args) =>
@@ -60,35 +60,35 @@ public static class MathObject
                 if (double.IsNaN(n)) return JSNumber.NaN;
                 if (n < result) result = n;
             }
-            return new JSNumber(result);
+            return JSNumber.Create(result);
         });
 
         var rng = new Random();
-        math.DefineMethod("random", (_, _) => new JSNumber(rng.NextDouble()));
+        math.DefineMethod("random", (_, _) => JSNumber.Create(rng.NextDouble()));
 
         math.DefineMethod("clz32", (_, args) =>
         {
             var n = args.Length > 0 ? (uint)(int)args[0].ToNumber() : 0u;
-            if (n == 0) return new JSNumber(32);
-            return new JSNumber(System.Numerics.BitOperations.LeadingZeroCount(n));
+            if (n == 0) return JSNumber.Create(32);
+            return JSNumber.Create(System.Numerics.BitOperations.LeadingZeroCount(n));
         }, 1);
 
         math.DefineMethod("imul", (_, args) =>
         {
             var a = args.Length > 0 ? (int)args[0].ToNumber() : 0;
             var b = args.Length > 1 ? (int)args[1].ToNumber() : 0;
-            return new JSNumber(a * b);
+            return JSNumber.Create(a * b);
         }, 2);
 
         math.DefineMethod("fround", (_, args) =>
         {
             var n = args.Length > 0 ? args[0].ToNumber() : double.NaN;
-            return new JSNumber((float)n);
+            return JSNumber.Create((float)n);
         }, 1);
 
         math.DefineMethod("hypot", (_, args) =>
         {
-            if (args.Length == 0) return new JSNumber(0);
+            if (args.Length == 0) return JSNumber.Create(0);
             double sum = 0;
             foreach (var a in args)
             {
@@ -96,13 +96,13 @@ public static class MathObject
                 if (double.IsInfinity(n)) return JSNumber.PositiveInfinity;
                 sum += n * n;
             }
-            return new JSNumber(Math.Sqrt(sum));
+            return JSNumber.Create(Math.Sqrt(sum));
         });
 
         // Math.sumPrecise — Kahan compensated summation on an iterable of numbers
         math.DefineMethod("sumPrecise", (_, args) =>
         {
-            if (args.Length == 0) return new JSNumber(0);
+            if (args.Length == 0) return JSNumber.Create(0);
             var iterable = args[0];
 
             // Kahan summation
@@ -133,7 +133,7 @@ public static class MathObject
                 }
             }
 
-            return new JSNumber(sum);
+            return JSNumber.Create(sum);
         }, 1);
 
         return math;

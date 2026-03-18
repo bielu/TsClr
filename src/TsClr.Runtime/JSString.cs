@@ -35,7 +35,7 @@ public sealed class JSString(string value) : JSValue
 
     private JSValue GetByKey(string key, JSValue? originalKey)
     {
-        if (key == "length") return new JSNumber(Value.Length);
+        if (key == "length") return JSNumber.Create(Value.Length);
 
         // Numeric index access
         if (int.TryParse(key, out var index) && index >= 0 && index < Value.Length)

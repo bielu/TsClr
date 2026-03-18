@@ -31,13 +31,13 @@ public static class NumberPrototype
                 var radix = (int)args[0].ToNumber();
                 if (radix is < 2 or > 36)
                     throw new JSRangeError("toString() radix must be between 2 and 36");
-                if (radix == 10) return new JSString(new JSNumber(value).ToStringJS());
+                if (radix == 10) return new JSString(JSNumber.Create(value).ToStringJS());
                 return new JSString(Convert.ToString((long)value, radix));
             }
-            return new JSString(new JSNumber(value).ToStringJS());
+            return new JSString(JSNumber.Create(value).ToStringJS());
         }, 1);
 
-        proto.DefineMethod("valueOf", (thisArg, _) => new JSNumber(thisArg.ToNumber()));
+        proto.DefineMethod("valueOf", (thisArg, _) => JSNumber.Create(thisArg.ToNumber()));
 
         return proto;
     }
@@ -48,13 +48,13 @@ public static class NumberPrototype
             callTarget: (_, args) =>
             {
                 if (args.Length == 0) return JSNumber.Zero;
-                return new JSNumber(args[0].ToNumber());
+                return JSNumber.Create(args[0].ToNumber());
             },
             constructTarget: (args, _) =>
             {
                 // new Number() returns a Number object wrapper (simplified: just return number)
                 if (args.Length == 0) return JSNumber.Zero;
-                return new JSNumber(args[0].ToNumber());
+                return JSNumber.Create(args[0].ToNumber());
             },
             name: "Number",
             length: 1
@@ -95,7 +95,7 @@ public static class NumberPrototype
         {
             var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
             if (double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var result))
-                return new JSNumber(result);
+                return JSNumber.Create(result);
             return JSNumber.NaN;
         }, 1);
 
@@ -109,7 +109,7 @@ public static class NumberPrototype
 
             try
             {
-                return new JSNumber(Convert.ToInt64(str, radix));
+                return JSNumber.Create(Convert.ToInt64(str, radix));
             }
             catch
             {

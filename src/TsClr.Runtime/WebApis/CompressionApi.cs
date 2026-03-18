@@ -62,7 +62,7 @@ public static class CompressionApi
             {
                 var compressed = Compress(inputChunks.ToArray(), format);
                 var arr = realm.CreateArray();
-                foreach (var b in compressed) arr.Push(new JSNumber(b));
+                foreach (var b in compressed) arr.Push(JSNumber.Create(b));
                 result.Set("value", arr);
                 result.Set("done", JSValue.False);
                 readDone = true;
@@ -109,7 +109,7 @@ public static class CompressionApi
             {
                 var decompressed = Decompress(inputChunks.ToArray(), format);
                 var arr = realm.CreateArray();
-                foreach (var b in decompressed) arr.Push(new JSNumber(b));
+                foreach (var b in decompressed) arr.Push(JSNumber.Create(b));
                 result.Set("value", arr);
                 result.Set("done", JSValue.False);
                 readDone = true;

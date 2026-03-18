@@ -179,6 +179,9 @@ public class JSObject : JSValue
         return false;
     }
 
+    // === Internal access for inline caching ===
+    internal Collections.OrderedDictionary<string, PropertyDescriptor> GetProperties() => Properties;
+
     // === Own property operations ===
     public PropertyDescriptor? GetOwnPropertyDescriptor(string key)
     {
@@ -215,7 +218,7 @@ public class JSObject : JSValue
         => SetByStringKey(propertyKey, new JSString(value));
 
     public bool Set(string propertyKey, double value)
-        => SetByStringKey(propertyKey, new JSNumber(value));
+        => SetByStringKey(propertyKey, JSNumber.Create(value));
 
     public bool Set(string propertyKey, bool value)
         => SetByStringKey(propertyKey, FromBool(value));

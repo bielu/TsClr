@@ -30,17 +30,17 @@ public class JSDate : JSObject
 
     private void InstallMethods()
     {
-        DefineMethod("getTime", (_, __) => new JSNumber(GetTime()));
-        DefineMethod("getFullYear", (_, __) => new JSNumber(_dto.Year));
-        DefineMethod("getMonth", (_, __) => new JSNumber(_dto.Month - 1)); // 0-indexed
-        DefineMethod("getDate", (_, __) => new JSNumber(_dto.Day));
-        DefineMethod("getDay", (_, __) => new JSNumber((int)_dto.DayOfWeek));
-        DefineMethod("getHours", (_, __) => new JSNumber(_dto.Hour));
-        DefineMethod("getMinutes", (_, __) => new JSNumber(_dto.Minute));
-        DefineMethod("getSeconds", (_, __) => new JSNumber(_dto.Second));
-        DefineMethod("getMilliseconds", (_, __) => new JSNumber(_dto.Millisecond));
+        DefineMethod("getTime", (_, __) => JSNumber.Create(GetTime()));
+        DefineMethod("getFullYear", (_, __) => JSNumber.Create(_dto.Year));
+        DefineMethod("getMonth", (_, __) => JSNumber.Create(_dto.Month - 1)); // 0-indexed
+        DefineMethod("getDate", (_, __) => JSNumber.Create(_dto.Day));
+        DefineMethod("getDay", (_, __) => JSNumber.Create((int)_dto.DayOfWeek));
+        DefineMethod("getHours", (_, __) => JSNumber.Create(_dto.Hour));
+        DefineMethod("getMinutes", (_, __) => JSNumber.Create(_dto.Minute));
+        DefineMethod("getSeconds", (_, __) => JSNumber.Create(_dto.Second));
+        DefineMethod("getMilliseconds", (_, __) => JSNumber.Create(_dto.Millisecond));
         DefineMethod("getTimezoneOffset", (_, __) =>
-            new JSNumber(-_dto.Offset.TotalMinutes));
+            JSNumber.Create(-_dto.Offset.TotalMinutes));
 
         DefineMethod("setFullYear", (_, args) =>
         {
@@ -48,20 +48,20 @@ public class JSDate : JSObject
             var month = args.Length > 1 ? (int)args[1].ToNumber() + 1 : _dto.Month;
             var day = args.Length > 2 ? (int)args[2].ToNumber() : _dto.Day;
             _dto = new DateTimeOffset(year, month, day, _dto.Hour, _dto.Minute, _dto.Second, _dto.Millisecond, _dto.Offset);
-            return new JSNumber(GetTime());
+            return JSNumber.Create(GetTime());
         });
         DefineMethod("setMonth", (_, args) =>
         {
             var month = args.Length > 0 ? (int)args[0].ToNumber() + 1 : _dto.Month;
             var day = args.Length > 1 ? (int)args[1].ToNumber() : _dto.Day;
             _dto = new DateTimeOffset(_dto.Year, month, day, _dto.Hour, _dto.Minute, _dto.Second, _dto.Millisecond, _dto.Offset);
-            return new JSNumber(GetTime());
+            return JSNumber.Create(GetTime());
         });
         DefineMethod("setDate", (_, args) =>
         {
             var day = args.Length > 0 ? (int)args[0].ToNumber() : _dto.Day;
             _dto = new DateTimeOffset(_dto.Year, _dto.Month, day, _dto.Hour, _dto.Minute, _dto.Second, _dto.Millisecond, _dto.Offset);
-            return new JSNumber(GetTime());
+            return JSNumber.Create(GetTime());
         });
         DefineMethod("setHours", (_, args) =>
         {
@@ -70,7 +70,7 @@ public class JSDate : JSObject
             var s = args.Length > 2 ? (int)args[2].ToNumber() : _dto.Second;
             var ms = args.Length > 3 ? (int)args[3].ToNumber() : _dto.Millisecond;
             _dto = new DateTimeOffset(_dto.Year, _dto.Month, _dto.Day, h, m, s, ms, _dto.Offset);
-            return new JSNumber(GetTime());
+            return JSNumber.Create(GetTime());
         });
         DefineMethod("setMinutes", (_, args) =>
         {
@@ -78,20 +78,20 @@ public class JSDate : JSObject
             var s = args.Length > 1 ? (int)args[1].ToNumber() : _dto.Second;
             var ms = args.Length > 2 ? (int)args[2].ToNumber() : _dto.Millisecond;
             _dto = new DateTimeOffset(_dto.Year, _dto.Month, _dto.Day, _dto.Hour, m, s, ms, _dto.Offset);
-            return new JSNumber(GetTime());
+            return JSNumber.Create(GetTime());
         });
         DefineMethod("setSeconds", (_, args) =>
         {
             var s = args.Length > 0 ? (int)args[0].ToNumber() : _dto.Second;
             var ms = args.Length > 1 ? (int)args[1].ToNumber() : _dto.Millisecond;
             _dto = new DateTimeOffset(_dto.Year, _dto.Month, _dto.Day, _dto.Hour, _dto.Minute, s, ms, _dto.Offset);
-            return new JSNumber(GetTime());
+            return JSNumber.Create(GetTime());
         });
         DefineMethod("setMilliseconds", (_, args) =>
         {
             var ms = args.Length > 0 ? (int)args[0].ToNumber() : _dto.Millisecond;
             _dto = new DateTimeOffset(_dto.Year, _dto.Month, _dto.Day, _dto.Hour, _dto.Minute, _dto.Second, ms, _dto.Offset);
-            return new JSNumber(GetTime());
+            return JSNumber.Create(GetTime());
         });
 
         DefineMethod("toISOString", (_, __) =>
@@ -112,7 +112,7 @@ public class JSDate : JSObject
             new JSString(_dto.ToUniversalTime().ToString("ddd, dd MMM yyyy HH:mm:ss 'GMT'", CultureInfo.InvariantCulture)));
         DefineMethod("toJSON", (_, __) =>
             new JSString(_dto.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)));
-        DefineMethod("valueOf", (_, __) => new JSNumber(GetTime()));
+        DefineMethod("valueOf", (_, __) => JSNumber.Create(GetTime()));
     }
 
     public override string ToStringJS() =>
@@ -123,7 +123,7 @@ public class JSDate : JSObject
     public override JSValue ToPrimitive(string hint = "default")
     {
         if (hint == "number")
-            return new JSNumber(GetTime());
+            return JSNumber.Create(GetTime());
         return new JSString(ToStringJS());
     }
 }
@@ -146,14 +146,14 @@ public static class DateConstructor
         );
 
         ctor.DefineMethod("now", (_, __) =>
-            new JSNumber(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), 0);
+            JSNumber.Create(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), 0);
 
         ctor.DefineMethod("parse", (_, args) =>
         {
             var str = args.Length > 0 ? args[0].ToStringJS() : "";
             if (DateTimeOffset.TryParse(str, CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var dto))
-                return new JSNumber(dto.ToUnixTimeMilliseconds());
+                return JSNumber.Create(dto.ToUnixTimeMilliseconds());
             return JSNumber.NaN;
         }, 1);
 
@@ -170,7 +170,7 @@ public static class DateConstructor
             try
             {
                 var dto = new DateTimeOffset(year, month + 1, day, hours, minutes, seconds, ms, TimeSpan.Zero);
-                return new JSNumber(dto.ToUnixTimeMilliseconds());
+                return JSNumber.Create(dto.ToUnixTimeMilliseconds());
             }
             catch
             {

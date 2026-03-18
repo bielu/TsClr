@@ -168,7 +168,7 @@ public class Bootstrapper
             var id = loop.SetTimeout(
                 () => callback.Call(JSValue.Undefined, []),
                 delay);
-            return new JSNumber(id);
+            return JSNumber.Create(id);
         }, 2);
 
         global.DefineMethod("setInterval", (_, args) =>
@@ -180,7 +180,7 @@ public class Bootstrapper
             var id = loop.SetInterval(
                 () => callback.Call(JSValue.Undefined, []),
                 interval);
-            return new JSNumber(id);
+            return JSNumber.Create(id);
         }, 2);
 
         global.DefineMethod("clearTimeout", (_, args) =>

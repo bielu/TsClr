@@ -74,15 +74,15 @@ public static class ProcessGlobal
             var elapsed = System.Diagnostics.Stopwatch.GetTimestamp();
             var ns = (long)((double)elapsed / System.Diagnostics.Stopwatch.Frequency * 1_000_000_000);
             var result = realm.CreateArray();
-            result.Push(new JSNumber(ns / 1_000_000_000));
-            result.Push(new JSNumber(ns % 1_000_000_000));
+            result.Push(JSNumber.Create(ns / 1_000_000_000));
+            result.Push(JSNumber.Create(ns % 1_000_000_000));
             return result;
         }, "hrtime");
         hrtime.DefineMethod("bigint", (_, __) =>
         {
             var elapsed = System.Diagnostics.Stopwatch.GetTimestamp();
             var ns = (long)((double)elapsed / System.Diagnostics.Stopwatch.Frequency * 1_000_000_000);
-            return new JSNumber(ns);
+            return JSNumber.Create(ns);
         });
         process.Set("hrtime", hrtime);
 

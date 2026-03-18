@@ -708,7 +708,7 @@ public static class FetchApi
                 if (body != null)
                 {
                     var ab = realm.CreateArray();
-                    foreach (var b in body) ab.Push(new JSNumber(b));
+                    foreach (var b in body) ab.Push(JSNumber.Create(b));
                     return JSPromise.Resolved(ab);
                 }
             }
@@ -786,7 +786,7 @@ public static class FetchApi
             case JsonValueKind.Null: return JSValue.Null;
             case JsonValueKind.True: return JSValue.True;
             case JsonValueKind.False: return JSValue.False;
-            case JsonValueKind.Number: return new JSNumber(elem.GetDouble());
+            case JsonValueKind.Number: return JSNumber.Create(elem.GetDouble());
             case JsonValueKind.String: return new JSString(elem.GetString() ?? "");
             case JsonValueKind.Array:
                 var arr = Realm.Current.CreateArray();

@@ -32,9 +32,9 @@ public static class OsModule
         os.DefineMethod("hostname", (_, __) => new JSString(System.Environment.MachineName));
         os.DefineMethod("type", (_, __) => new JSString(OperatingSystem.IsWindows() ? "Windows_NT" : OperatingSystem.IsMacOS() ? "Darwin" : "Linux"));
         os.DefineMethod("cpus", (_, __) => Realm.Current.CreateArray()); // stub
-        os.DefineMethod("freemem", (_, __) => new JSNumber(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes));
-        os.DefineMethod("totalmem", (_, __) => new JSNumber(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes));
-        os.DefineMethod("uptime", (_, __) => new JSNumber(System.Environment.TickCount64 / 1000.0));
+        os.DefineMethod("freemem", (_, __) => JSNumber.Create(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes));
+        os.DefineMethod("totalmem", (_, __) => JSNumber.Create(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes));
+        os.DefineMethod("uptime", (_, __) => JSNumber.Create(System.Environment.TickCount64 / 1000.0));
         os.DefineMethod("release", (_, __) => new JSString(System.Environment.OSVersion.VersionString));
 
         os.Set("EOL", System.Environment.NewLine);

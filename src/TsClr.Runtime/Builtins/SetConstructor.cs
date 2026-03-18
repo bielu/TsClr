@@ -16,7 +16,7 @@ public static class SetConstructor
             var set = GetStorage(thisArg);
             var val = args.Length > 0 ? args[0].ToStringJS() : "undefined";
             set.Add(val);
-            thisArg.Set(new JSString("size"), new JSNumber(set.Count));
+            thisArg.Set(new JSString("size"), JSNumber.Create(set.Count));
             return thisArg;
         }, 1);
 
@@ -32,14 +32,14 @@ public static class SetConstructor
             var set = GetStorage(thisArg);
             var val = args.Length > 0 ? args[0].ToStringJS() : "undefined";
             var had = set.Remove(val);
-            thisArg.Set(new JSString("size"), new JSNumber(set.Count));
+            thisArg.Set(new JSString("size"), JSNumber.Create(set.Count));
             return JSValue.FromBool(had);
         }, 1);
 
         proto.DefineMethod("clear", (thisArg, _) =>
         {
             GetStorage(thisArg).Clear();
-            thisArg.Set(new JSString("size"), new JSNumber(0));
+            thisArg.Set(new JSString("size"), JSNumber.Create(0));
             return JSValue.Undefined;
         });
 

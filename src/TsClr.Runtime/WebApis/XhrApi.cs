@@ -35,7 +35,7 @@ public static class XhrApi
             url = args.Length > 1 ? args[1].ToStringJS() : "";
             async_ = args.Length > 2 ? args[2].ToBoolean() : true;
             readyState = 1;
-            thisArg.Set(new JSString("readyState"), new JSNumber(1));
+            thisArg.Set(new JSString("readyState"), JSNumber.Create(1));
             return JSValue.Undefined;
         }, 2);
 
@@ -58,11 +58,11 @@ public static class XhrApi
                 var response = httpClient.Send(req);
                 var responseText = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
 
-                thisArg.Set(new JSString("status"), new JSNumber((int)response.StatusCode));
+                thisArg.Set(new JSString("status"), JSNumber.Create((int)response.StatusCode));
                 thisArg.Set(new JSString("statusText"), new JSString(response.ReasonPhrase ?? ""));
                 thisArg.Set(new JSString("responseText"), new JSString(responseText));
                 thisArg.Set(new JSString("response"), new JSString(responseText));
-                thisArg.Set(new JSString("readyState"), new JSNumber(4));
+                thisArg.Set(new JSString("readyState"), JSNumber.Create(4));
 
                 var onload = thisArg.Get(new JSString("onload"));
                 if (onload.IsCallable) onload.Call(thisArg, []);
@@ -71,8 +71,8 @@ public static class XhrApi
             }
             catch
             {
-                thisArg.Set(new JSString("readyState"), new JSNumber(4));
-                thisArg.Set(new JSString("status"), new JSNumber(0));
+                thisArg.Set(new JSString("readyState"), JSNumber.Create(4));
+                thisArg.Set(new JSString("status"), JSNumber.Create(0));
                 var onerror = thisArg.Get(new JSString("onerror"));
                 if (onerror.IsCallable) onerror.Call(thisArg, []);
             }

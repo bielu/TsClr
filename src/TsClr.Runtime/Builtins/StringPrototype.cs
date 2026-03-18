@@ -25,7 +25,7 @@ public static class StringPrototype
             var s = thisArg.ToStringJS();
             var idx = args.Length > 0 ? (int)args[0].ToNumber() : 0;
             if (idx < 0 || idx >= s.Length) return JSNumber.NaN;
-            return new JSNumber(s[idx]);
+            return JSNumber.Create(s[idx]);
         }, 1);
 
         proto.DefineMethod("indexOf", (thisArg, args) =>
@@ -33,14 +33,14 @@ public static class StringPrototype
             var s = thisArg.ToStringJS();
             var search = args.Length > 0 ? args[0].ToStringJS() : "undefined";
             var from = args.Length > 1 ? (int)args[1].ToNumber() : 0;
-            return new JSNumber(s.IndexOf(search, Math.Max(0, from), StringComparison.Ordinal));
+            return JSNumber.Create(s.IndexOf(search, Math.Max(0, from), StringComparison.Ordinal));
         }, 1);
 
         proto.DefineMethod("lastIndexOf", (thisArg, args) =>
         {
             var s = thisArg.ToStringJS();
             var search = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-            return new JSNumber(s.LastIndexOf(search, StringComparison.Ordinal));
+            return JSNumber.Create(s.LastIndexOf(search, StringComparison.Ordinal));
         }, 1);
 
         proto.DefineMethod("includes", (thisArg, args) =>
@@ -212,15 +212,15 @@ public static class StringPrototype
         proto.DefineMethod("search", (thisArg, args) =>
         {
             var s = thisArg.ToStringJS();
-            if (args.Length == 0) return new JSNumber(-1);
+            if (args.Length == 0) return JSNumber.Create(-1);
             if (args[0] is JSRegExp regex)
             {
                 var match = regex.DotNetRegex.Match(s);
-                return new JSNumber(match.Success ? match.Index : -1);
+                return JSNumber.Create(match.Success ? match.Index : -1);
             }
             var pattern = args[0].ToStringJS();
             var idx = s.IndexOf(pattern, StringComparison.Ordinal);
-            return new JSNumber(idx);
+            return JSNumber.Create(idx);
         }, 1);
 
         // codePointAt(pos)
@@ -229,7 +229,7 @@ public static class StringPrototype
             var s = thisArg.ToStringJS();
             var pos = args.Length > 0 ? (int)args[0].ToNumber() : 0;
             if (pos < 0 || pos >= s.Length) return JSValue.Undefined;
-            return new JSNumber(char.ConvertToUtf32(s, pos));
+            return JSNumber.Create(char.ConvertToUtf32(s, pos));
         }, 1);
 
         // normalize(form?)

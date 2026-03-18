@@ -42,7 +42,7 @@ public static class BufferGlobal
             {
                 var result = realm.CreateArray();
                 for (int i = 0; i < arr.ArrayLength; i++)
-                    result.Push(new JSNumber((byte)arr.GetIndex(i).ToNumber()));
+                    result.Push(JSNumber.Create((byte)arr.GetIndex(i).ToNumber()));
                 result.Set("length", (double)arr.ArrayLength);
                 return result;
             }
@@ -108,7 +108,7 @@ public static class BufferGlobal
         var realm = Realm.Current;
         var arr = realm.CreateArray();
         foreach (var b in bytes)
-            arr.Push(new JSNumber(b));
+            arr.Push(JSNumber.Create(b));
         arr.Set("length", (double)bytes.Length);
 
         // Add toString method

@@ -31,7 +31,7 @@ public class JSFunction : JSObject
         Length = length;
 
         Properties["name"] = PropertyDescriptor.Data(new JSString(name), writable: false, enumerable: false, configurable: true);
-        Properties["length"] = PropertyDescriptor.Data(new JSNumber(length), writable: false, enumerable: false, configurable: true);
+        Properties["length"] = PropertyDescriptor.Data(JSNumber.Create(length), writable: false, enumerable: false, configurable: true);
     }
 
     public JSFunction(

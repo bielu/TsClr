@@ -51,7 +51,7 @@ public static class SharedArrayBufferConstructor
         obj.Prototype = proto;
         obj.SetInternalSlot(SlotName, buf);
         obj.DefineOwnProperty("byteLength", PropertyDescriptor.Data(
-            new JSNumber(byteLength ?? buf.Length), writable: false, enumerable: false));
+            JSNumber.Create(byteLength ?? buf.Length), writable: false, enumerable: false));
         return obj;
     }
 

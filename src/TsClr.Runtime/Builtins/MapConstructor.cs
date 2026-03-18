@@ -121,7 +121,7 @@ public static class MapConstructor
                 for (int i = 0; i < arr.ArrayLength; i++)
                 {
                     var elem = arr.GetIndex(i);
-                    var key = keyFn.Call(JSValue.Undefined, [elem, new JSNumber(i)]).ToStringJS();
+                    var key = keyFn.Call(JSValue.Undefined, [elem, JSNumber.Create(i)]).ToStringJS();
                     if (!storage.TryGetValue(key, out var group))
                     {
                         group = realm.CreateArray();
@@ -161,6 +161,6 @@ public static class MapConstructor
 
     private static void UpdateSize(JSValue obj, int size)
     {
-        obj.Set(new JSString("size"), new JSNumber(size));
+        obj.Set(new JSString("size"), JSNumber.Create(size));
     }
 }

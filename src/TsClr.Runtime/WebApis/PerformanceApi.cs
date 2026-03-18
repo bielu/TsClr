@@ -21,7 +21,7 @@ public static class PerformanceApi
         {
             var elapsed = Stopwatch.GetTimestamp() - StartTimestamp;
             var ms = (double)elapsed / Stopwatch.Frequency * 1000.0;
-            return new JSNumber(ms);
+            return JSNumber.Create(ms);
         }, 0);
 
         perf.DefineMethod("mark", (_, args) =>

@@ -29,7 +29,7 @@ public static class CryptoApi
                 {
                     var bytes = RandomNumberGenerator.GetBytes(arr.ArrayLength);
                     for (int i = 0; i < arr.ArrayLength && i < bytes.Length; i++)
-                        arr.SetIndex(i, new JSNumber(bytes[i]));
+                        arr.SetIndex(i, JSNumber.Create(bytes[i]));
                     return arr;
                 }
             }
@@ -68,7 +68,7 @@ public static class CryptoApi
             }
 
             var result = realm.CreateArray();
-            foreach (var b in hash) result.Push(new JSNumber(b));
+            foreach (var b in hash) result.Push(JSNumber.Create(b));
             promise.Resolve(result);
             return promise;
         }, 2);
@@ -91,7 +91,7 @@ public static class CryptoApi
                 var sig = hmac.ComputeHash(data);
 
                 var result = realm.CreateArray();
-                foreach (var b in sig) result.Push(new JSNumber(b));
+                foreach (var b in sig) result.Push(JSNumber.Create(b));
                 promise.Resolve(result);
             }
             catch (Exception ex)

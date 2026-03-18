@@ -366,7 +366,7 @@ public static class ObjectStatics
                 for (int i = 0; i < arr.ArrayLength; i++)
                 {
                     var elem = arr.GetIndex(i);
-                    var key = keyFn.Call(JSValue.Undefined, [elem, new JSNumber(i)]).ToStringJS();
+                    var key = keyFn.Call(JSValue.Undefined, [elem, JSNumber.Create(i)]).ToStringJS();
                     var group = result.Get(key);
                     if (group.IsNullOrUndefined)
                     {

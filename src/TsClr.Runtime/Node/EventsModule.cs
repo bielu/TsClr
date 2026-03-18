@@ -90,7 +90,7 @@ public static class EventsModule
         ee.DefineMethod("listenerCount", (_, args) =>
         {
             var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
-            return new JSNumber(listeners.TryGetValue(eventName, out var list) ? list.Count : 0);
+            return JSNumber.Create(listeners.TryGetValue(eventName, out var list) ? list.Count : 0);
         }, 1);
 
         ee.DefineMethod("eventNames", (_, __) =>

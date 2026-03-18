@@ -45,7 +45,7 @@ export class ExpressionWriter implements ExpressionHandler {
         && this.s.isEffectivelyFloat64((expr as any).right));
 
     if (producesFloat64) {
-      this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSNumber [TsClr.Runtime]TsClr.Runtime.JSNumber::Create(float64)`);
     } else if (producesBool) {
       this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
     }
@@ -145,7 +145,7 @@ export class ExpressionWriter implements ExpressionHandler {
       this.s.w.emit(`ldc.r8 ${lit.value}`);
       // Only box if dynamic path
       if (lit.strategy?.mode !== "static") {
-        this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+        this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSNumber [TsClr.Runtime]TsClr.Runtime.JSNumber::Create(float64)`);
       }
     } else if (typeof lit.value === "string") {
       this.s.w.emit(`ldstr "${escapeILString(lit.value)}"`);
@@ -435,7 +435,7 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
         this.s.w.emit(`ldc.r8 ${expr.op === "++" ? "1" : "-1"}`);
         this.s.w.emit(`add`);
-        this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+        this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSNumber [TsClr.Runtime]TsClr.Runtime.JSNumber::Create(float64)`);
         this.s.w.emit(`dup`);
         this.emitStoreTarget(expr.operand);
       } else {
@@ -444,7 +444,7 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
         this.s.w.emit(`ldc.r8 ${expr.op === "++" ? "1" : "-1"}`);
         this.s.w.emit(`add`);
-        this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+        this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSNumber [TsClr.Runtime]TsClr.Runtime.JSNumber::Create(float64)`);
         this.emitStoreTarget(expr.operand);
       }
     }
@@ -464,7 +464,7 @@ export class ExpressionWriter implements ExpressionHandler {
       this.s.w.emit(`callvirt instance float64 ${JSV}::ToNumber()`);
       this.s.w.emit(`ldc.r8 ${delta}`);
       this.s.w.emit(`add`);
-      this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSNumber [TsClr.Runtime]TsClr.Runtime.JSNumber::Create(float64)`);
       // Dup for return value, then store back
       this.s.w.emit(`dup`);
       this.emitStoreTarget(expr.operand as any);
@@ -479,11 +479,11 @@ export class ExpressionWriter implements ExpressionHandler {
       // Compute new value
       this.s.w.emit(`ldc.r8 ${delta}`);
       this.s.w.emit(`add`);
-      this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSNumber [TsClr.Runtime]TsClr.Runtime.JSNumber::Create(float64)`);
       // Store new value back
       this.emitStoreTarget(expr.operand as any);
       // Old numeric value is on stack, box it
-      this.s.w.emit(`newobj instance void ${JSNUM}::.ctor(float64)`);
+      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSNumber [TsClr.Runtime]TsClr.Runtime.JSNumber::Create(float64)`);
     }
   }
 

@@ -23,7 +23,7 @@ public static class AtomicsObject
                 var old = TypedArrayConstructor.GetElement(data, index);
                 var value = args.Length > 2 ? args[2].ToNumber() : 0;
                 TypedArrayConstructor.SetElement(data, index, old + value);
-                return new JSNumber(old);
+                return JSNumber.Create(old);
             }
         }, 3);
 
@@ -35,7 +35,7 @@ public static class AtomicsObject
                 var old = TypedArrayConstructor.GetElement(data, index);
                 var value = args.Length > 2 ? args[2].ToNumber() : 0;
                 TypedArrayConstructor.SetElement(data, index, old - value);
-                return new JSNumber(old);
+                return JSNumber.Create(old);
             }
         }, 3);
 
@@ -47,7 +47,7 @@ public static class AtomicsObject
                 var old = (int)TypedArrayConstructor.GetElement(data, index);
                 var value = args.Length > 2 ? (int)args[2].ToNumber() : 0;
                 TypedArrayConstructor.SetElement(data, index, old & value);
-                return new JSNumber(old);
+                return JSNumber.Create(old);
             }
         }, 3);
 
@@ -59,7 +59,7 @@ public static class AtomicsObject
                 var old = (int)TypedArrayConstructor.GetElement(data, index);
                 var value = args.Length > 2 ? (int)args[2].ToNumber() : 0;
                 TypedArrayConstructor.SetElement(data, index, old | value);
-                return new JSNumber(old);
+                return JSNumber.Create(old);
             }
         }, 3);
 
@@ -71,7 +71,7 @@ public static class AtomicsObject
                 var old = (int)TypedArrayConstructor.GetElement(data, index);
                 var value = args.Length > 2 ? (int)args[2].ToNumber() : 0;
                 TypedArrayConstructor.SetElement(data, index, old ^ value);
-                return new JSNumber(old);
+                return JSNumber.Create(old);
             }
         }, 3);
 
@@ -80,7 +80,7 @@ public static class AtomicsObject
             var (data, index) = GetTypedArrayAndIndex(args);
             lock (_lock)
             {
-                return new JSNumber(TypedArrayConstructor.GetElement(data, index));
+                return JSNumber.Create(TypedArrayConstructor.GetElement(data, index));
             }
         }, 2);
 
@@ -91,7 +91,7 @@ public static class AtomicsObject
             lock (_lock)
             {
                 TypedArrayConstructor.SetElement(data, index, value);
-                return new JSNumber(value);
+                return JSNumber.Create(value);
             }
         }, 3);
 
@@ -103,7 +103,7 @@ public static class AtomicsObject
             {
                 var old = TypedArrayConstructor.GetElement(data, index);
                 TypedArrayConstructor.SetElement(data, index, value);
-                return new JSNumber(old);
+                return JSNumber.Create(old);
             }
         }, 3);
 
@@ -117,7 +117,7 @@ public static class AtomicsObject
                 var old = TypedArrayConstructor.GetElement(data, index);
                 if (old == expected)
                     TypedArrayConstructor.SetElement(data, index, replacement);
-                return new JSNumber(old);
+                return JSNumber.Create(old);
             }
         }, 4);
 

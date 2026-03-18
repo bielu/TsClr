@@ -72,7 +72,7 @@ public abstract class JSValue
 
     // === Boxing helpers ===
     public static JSValue FromBool(bool b) => b ? True : False;
-    public static JSValue FromDouble(double d) => new JSNumber(d);
+    public static JSValue FromDouble(double d) => JSNumber.Create(d);
     public static JSValue FromString(string s) => new JSString(s);
 
     // === .NET interop ===

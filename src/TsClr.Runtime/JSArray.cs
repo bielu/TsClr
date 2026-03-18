@@ -25,6 +25,14 @@ public class JSArray : JSObject
 
     public override JSValue Get(JSValue propertyKey)
     {
+        // Fast path: numeric index avoids string conversion round-trip
+        if (propertyKey is JSNumber num)
+        {
+            var d = num.Value;
+            var i = (int)d;
+            if (i == d && i >= 0 && i < _elements.Count)
+                return _elements[i];
+        }
         var key = propertyKey.ToStringJS();
         return GetByKey(key);
     }
@@ -35,7 +43,7 @@ public class JSArray : JSObject
     private JSValue GetByKey(string key)
     {
         if (key == "length")
-            return new JSNumber(_elements.Count);
+            return JSNumber.Create(_elements.Count);
 
         if (uint.TryParse(key, out var index) && index < (uint)_elements.Count)
             return _elements[(int)index];
@@ -53,6 +61,17 @@ public class JSArray : JSObject
 
     public override bool Set(JSValue propertyKey, JSValue value)
     {
+        // Fast path: numeric index avoids string conversion round-trip
+        if (propertyKey is JSNumber num)
+        {
+            var d = num.Value;
+            var i = (int)d;
+            if (i == d && i >= 0)
+            {
+                SetIndex(i, value);
+                return true;
+            }
+        }
         var key = propertyKey.ToStringJS();
         return SetByKey(key, value);
     }
