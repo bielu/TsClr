@@ -26,10 +26,7 @@ public class Realm
         InitializePrototypes();
         InitializeGlobalObject();
         InstallBuiltinConstructors();
-        InstallGlobalFunctions();
-
-        // WinterTC Minimum Common Web Platform APIs
-        WebApisInstaller.Install(this);
+        InstallWebApis();
     }
 
     private void InitializePrototypes()
@@ -67,18 +64,12 @@ public class Realm
 
         GlobalObject.Set("globalThis", JSValue.FromObject(GlobalObject));
 
-        // Install attribute-driven global bindings (console, Math, JSON,
-        // global functions like isNaN/parseInt/encodeURI, timer stubs, etc.)
+        // Install attribute-driven global bindings
+        // Static bindings (Math, JSON, global functions, encoding, navigator, etc.)
         Globals.JSBindingRegistry.InstallBuiltins(this);
-
-        // Keep legacy console/Math/JSON for compatibility (binding system
-        // may not fully replace these yet due to prototype chain needs)
-        if (GlobalObject.Get("console").IsNullOrUndefined)
-            GlobalObject.Set("console", ConsoleObject.Create());
-        if (GlobalObject.Get("Math").IsNullOrUndefined)
-            GlobalObject.Set("Math", MathObject.Create());
-        if (GlobalObject.Get("JSON").IsNullOrUndefined)
-            GlobalObject.Set("JSON", JSONObject.Create());
+        // Instance bindings (need dependencies)
+        Globals.JSBindingRegistry.Install(this, new Globals.ConsoleBindings());
+        Globals.JSBindingRegistry.Install(this, new WebApis.PerformanceBindings());
     }
 
     private void InstallBuiltinConstructors()
@@ -161,73 +152,65 @@ public class Realm
         GlobalObject.Set("Boolean", booleanCtor);
     }
 
-    private void InstallGlobalFunctions()
+    // Global functions (eval, isNaN, parseInt, encodeURI, etc.) are now
+    // handled by Globals.GlobalFunctions binding class via InstallBuiltins().
+
+    private static readonly HttpClient SharedHttpClient = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    private void InstallWebApis()
     {
-        GlobalObject.DefineMethod("eval", (_, args) =>
+        // Constructor-based Web APIs that need prototype chains
+        new WebApis.FetchApi(SharedHttpClient).Install(this);
+        WebApis.UrlApi.Install(this);
+        WebApis.AbortApi.Install(this);
+        WebApis.CryptoApi.Install(this);
+        WebApis.StreamsApi.Install(this);
+        WebApis.BlobApi.Install(this);
+        WebApis.EventTargetApi.Install(this);
+        WebApis.CompressionApi.Install(this);
+        WebApis.XhrApi.Install(this, SharedHttpClient);
+        WebApis.FormDataApi.Install(this);
+
+        // structuredClone
+        GlobalObject.DefineMethod("structuredClone", (_, args) =>
         {
-            if (args.Length > 0 && args[0].Type == JSType.String)
-                throw new JSSyntaxError("eval is not supported in TsClr AOT compilation");
-            return args.Length > 0 ? args[0] : JSValue.Undefined;
+            var value = args.Length > 0 ? args[0] : JSValue.Undefined;
+            return StructuredClone(value, new Dictionary<JSObject, JSObject>());
         }, 1);
+    }
 
-        GlobalObject.DefineMethod("isNaN", (_, args) =>
-            JSValue.FromBool(double.IsNaN(args.Length > 0 ? args[0].ToNumber() : double.NaN)), 1);
+    private static JSValue StructuredClone(JSValue value, Dictionary<JSObject, JSObject> visited)
+    {
+        if (value.Type != JSType.Object || value.IsNullOrUndefined) return value;
+        var obj = value.AsObject();
+        if (visited.TryGetValue(obj, out var existing)) return JSValue.FromObject(existing);
 
-        GlobalObject.DefineMethod("isFinite", (_, args) =>
+        if (obj is JSArray srcArr)
         {
-            var n = args.Length > 0 ? args[0].ToNumber() : double.NaN;
-            return JSValue.FromBool(!double.IsNaN(n) && !double.IsInfinity(n));
-        }, 1);
+            var r = Current;
+            var newArr = r.CreateArray();
+            visited[obj] = newArr;
+            for (int i = 0; i < srcArr.ArrayLength; i++)
+                newArr.Push(StructuredClone(srcArr.GetIndex(i), visited));
+            foreach (var key in srcArr.OwnPropertyKeys())
+            {
+                if (uint.TryParse(key, out _) || key == "length") continue;
+                var desc = srcArr.GetOwnPropertyDescriptor(key);
+                if (desc != null && desc.Enumerable)
+                    newArr.Set(key, StructuredClone(desc.Value ?? JSValue.Undefined, visited));
+            }
+            return JSValue.FromObject(newArr);
+        }
 
-        GlobalObject.DefineMethod("parseInt", (_, args) =>
+        var clone = Current.CreateObject();
+        visited[obj] = clone;
+        foreach (var key in obj.OwnPropertyKeys())
         {
-            var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
-            var radix = args.Length > 1 ? (int)args[1].ToNumber() : 0;
-            if (radix == 0) radix = 10;
-            if (radix is < 2 or > 36) return JSNumber.NaN;
-            try { return JSNumber.Create(Convert.ToInt64(str, radix)); }
-            catch { return JSNumber.NaN; }
-        }, 2);
-
-        GlobalObject.DefineMethod("parseFloat", (_, args) =>
-        {
-            var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
-            if (double.TryParse(str, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out var result))
-                return JSNumber.Create(result);
-            return JSNumber.NaN;
-        }, 1);
-
-        GlobalObject.DefineMethod("encodeURIComponent", (_, args) =>
-        {
-            var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-            return new JSString(Uri.EscapeDataString(str));
-        }, 1);
-
-        GlobalObject.DefineMethod("decodeURIComponent", (_, args) =>
-        {
-            var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-            return new JSString(Uri.UnescapeDataString(str));
-        }, 1);
-
-        GlobalObject.DefineMethod("encodeURI", (_, args) =>
-        {
-            var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-            var encoded = Uri.EscapeDataString(str);
-            encoded = encoded
-                .Replace("%3B", ";").Replace("%2C", ",").Replace("%2F", "/")
-                .Replace("%3F", "?").Replace("%3A", ":").Replace("%40", "@")
-                .Replace("%26", "&").Replace("%3D", "=").Replace("%2B", "+")
-                .Replace("%24", "$").Replace("%23", "#")
-                .Replace("%21", "!").Replace("%27", "'").Replace("%28", "(").Replace("%29", ")").Replace("%2A", "*");
-            return new JSString(encoded);
-        }, 1);
-
-        GlobalObject.DefineMethod("decodeURI", (_, args) =>
-        {
-            var str = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-            return new JSString(Uri.UnescapeDataString(str));
-        }, 1);
+            var desc = obj.GetOwnPropertyDescriptor(key);
+            if (desc != null && desc.Enumerable && desc.IsDataDescriptor)
+                clone.Set(key, StructuredClone(desc.Value ?? JSValue.Undefined, visited));
+        }
+        return JSValue.FromObject(clone);
     }
 
     public static Realm CreateDefault()
