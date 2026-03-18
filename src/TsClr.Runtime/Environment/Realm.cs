@@ -87,18 +87,18 @@ public class Realm
         SetConstructor.Install(this);
         SymbolConstructor.Install(this);
         PromiseConstructor.Install(this);
-        ErrorConstructor.Install(this);
+        // Error, TypeError, RangeError, etc. auto-installed via [JSExport] with prototype inheritance
         WeakRefConstructor.Install(this);
         WeakMapConstructor.Install(this);
         WeakSetConstructor.Install(this);
         FinalizationRegistryConstructor.Install(this);
         ArrayBufferConstructor.Install(this);
         TypedArrayConstructor.Install(this);
-        TextEncodingConstructor.Install(this);
+        // TextEncoder/TextDecoder auto-installed via [JSExport] in InstallBuiltins
         ProxyConstructor.Install(this);
-        ReflectObject.Install(this);
+        // Reflect auto-installed via [JSExport] in InstallBuiltins (ReflectBindings)
         SharedArrayBufferConstructor.Install(this);
-        AtomicsObject.Install(this);
+        // Atomics auto-installed via [JSExport] in InstallBuiltins
         IteratorHelpers.Install(this);
 
         // RegExp constructor with escape

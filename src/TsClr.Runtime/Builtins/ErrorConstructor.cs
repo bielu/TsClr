@@ -3,113 +3,66 @@ using TsClr.Runtime.CilBinding;
 namespace TsClr.Runtime.Builtins;
 
 /// <summary>
-/// Error, TypeError, RangeError, ReferenceError constructors.
-/// Spec reference: 08-standard-library.md §3.15
+///   const err = new Error("something went wrong");
+///   err.message  // "something went wrong"
+///   err.name     // "Error"
+///   err.stack    // stack trace
+///
+/// C# inheritance maps to JS prototype inheritance:
+///   TypeError.prototype → Error.prototype
 /// </summary>
-public static class ErrorConstructor
+[JSExport("Error")]
+public class ErrorBinding
 {
-    public static void Install(Environment.Realm realm)
+    public string Name { get; set; }
+    public string Message { get; }
+    public string Stack { get; }
+    public JSValue Cause { get; } = JSValue.Undefined;
+
+    public ErrorBinding(JSValue[] args)
     {
-        var errorProto = CreateErrorPrototype(realm, "Error");
-        _errorPrototype = errorProto;
-        var typeErrorProto = CreateErrorPrototype(realm, "TypeError");
-        typeErrorProto.Prototype = errorProto;
-        var rangeErrorProto = CreateErrorPrototype(realm, "RangeError");
-        rangeErrorProto.Prototype = errorProto;
-        var refErrorProto = CreateErrorPrototype(realm, "ReferenceError");
-        refErrorProto.Prototype = errorProto;
-        var syntaxErrorProto = CreateErrorPrototype(realm, "SyntaxError");
-        syntaxErrorProto.Prototype = errorProto;
+        Name = "Error";
+        Message = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
+        Stack = BuildStack(Name, Message);
 
-        InstallConstructor(realm, "Error", errorProto);
-        InstallConstructor(realm, "TypeError", typeErrorProto);
-        InstallConstructor(realm, "RangeError", rangeErrorProto);
-        InstallConstructor(realm, "ReferenceError", refErrorProto);
-        InstallConstructor(realm, "SyntaxError", syntaxErrorProto);
-    }
-
-    private static JSObject CreateErrorPrototype(Environment.Realm realm, string name)
-    {
-        var proto = realm.CreateObject();
-        proto.Set("name", name);
-        proto.Set("message", "");
-
-        proto.DefineMethod("toString", (thisArg, _) =>
+        if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            var errorName = thisArg.Get("name").ToStringJS();
-            var message = thisArg.Get("message").ToStringJS();
-            if (message.Length == 0) return new JSString(errorName);
-            return new JSString($"{errorName}: {message}");
-        });
-
-        return proto;
-    }
-
-    private static JSObject? _errorPrototype;
-
-    internal static JSObject? ErrorPrototype => _errorPrototype;
-
-    private static JSObject CreateErrorObject(Environment.Realm realm, JSObject proto, string name, JSValue[] args)
-    {
-        var obj = realm.CreateObject();
-        obj.Prototype = proto;
-        var message = args.Length > 0 && !args[0].IsNullOrUndefined
-            ? args[0].ToStringJS() : "";
-        obj.Set("message", message);
-        if (args.Length > 1)
-        {
-            var options = args[1];
-            if (options.Type == JSType.Object)
-            {
-                var cause = options.Get("cause");
-                if (!cause.IsNullOrUndefined)
-                    obj.Set("cause", cause);
-            }
+            var cause = args[1].AsObject().Get("cause");
+            if (!cause.IsNullOrUndefined) Cause = cause;
         }
-        obj.Set("stack", BuildStack(name, message));
-        return obj;
     }
 
-    private static void InstallConstructor(Environment.Realm realm, string name, JSObject proto)
+    protected ErrorBinding(string name, JSValue[] args)
     {
-        var ctor = new JSFunction(
-            callTarget: (thisArg, args) => CreateErrorObject(realm, proto, name, args),
-            constructTarget: (args, newTarget) => CreateErrorObject(realm, proto, name, args),
-            name: name,
-            length: 1
-        );
+        Name = name;
+        Message = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
+        Stack = BuildStack(Name, Message);
 
-        ctor.Set("prototype", proto);
-        proto.Set("constructor", ctor);
-
-        // Error.isError — only on the base Error constructor
-        if (name == "Error")
+        if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            ctor.DefineMethod("isError", (_, args) =>
-            {
-                if (args.Length == 0) return JSValue.False;
-                var val = args[0];
-                if (val.Type != JSType.Object) return JSValue.False;
-                var obj = val.AsObject();
-                // Walk prototype chain looking for Error.prototype
-                var current = obj.Prototype;
-                while (current != null)
-                {
-                    if (ReferenceEquals(current, _errorPrototype))
-                        return JSValue.True;
-                    current = current.Prototype;
-                }
-                return JSValue.False;
-            }, 1);
+            var cause = args[1].AsObject().Get("cause");
+            if (!cause.IsNullOrUndefined) Cause = cause;
         }
-
-        realm.GlobalObject.Set(name, ctor);
     }
 
-    /// <summary>
-    /// Build a JS-style stack trace from the .NET call stack,
-    /// mapping compiled method names back to TypeScript function names.
-    /// </summary>
+    [JSExport("toString")]
+    public string ErrorToString()
+    {
+        if (Message.Length == 0) return Name;
+        return $"{Name}: {Message}";
+    }
+
+    // Error.isError(value) — static on the Error constructor
+    public static bool IsError(JSValue[] args)
+    {
+        if (args.Length == 0) return false;
+        var val = args[0];
+        if (val.Type != JSType.Object) return false;
+        var backing = val.AsObject().GetInternalSlot<object>("[[Backing]]");
+        return backing is ErrorBinding;
+    }
+
+    [JSIgnore]
     private static string BuildStack(string errorName, string message)
     {
         var sb = new System.Text.StringBuilder();
@@ -121,15 +74,12 @@ public static class ErrorConstructor
             var method = frame.GetMethod();
             if (method == null) continue;
             var declaringType = method.DeclaringType?.FullName ?? "";
-
-            // Only include frames from compiled TypeScript modules
             if (!declaringType.StartsWith("TsClr.Modules.")) continue;
 
             var funcName = method.Name;
             var displayName = funcName == "$Initialize" ? "<module>" : funcName;
             if (displayName.StartsWith("$")) displayName = displayName.TrimStart('$');
 
-            // Look up source location from compiled source map
             var sourceLoc = SourceMapRegistry.Lookup(declaringType, funcName);
             if (sourceLoc != null)
                 sb.AppendLine($"    at {displayName} ({sourceLoc})");
@@ -139,4 +89,28 @@ public static class ErrorConstructor
 
         return sb.ToString().TrimEnd();
     }
+}
+
+[JSExport("TypeError")]
+public class TypeErrorBinding : ErrorBinding
+{
+    public TypeErrorBinding(JSValue[] args) : base("TypeError", args) { }
+}
+
+[JSExport("RangeError")]
+public class RangeErrorBinding : ErrorBinding
+{
+    public RangeErrorBinding(JSValue[] args) : base("RangeError", args) { }
+}
+
+[JSExport("ReferenceError")]
+public class ReferenceErrorBinding : ErrorBinding
+{
+    public ReferenceErrorBinding(JSValue[] args) : base("ReferenceError", args) { }
+}
+
+[JSExport("SyntaxError")]
+public class SyntaxErrorBinding : ErrorBinding
+{
+    public SyntaxErrorBinding(JSValue[] args) : base("SyntaxError", args) { }
 }

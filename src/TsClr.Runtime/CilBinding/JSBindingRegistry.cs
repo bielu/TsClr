@@ -263,6 +263,18 @@ public static class JSBindingRegistry
     {
         var proto = realm.CreateObject();
 
+        // Prototype inheritance: if the base class also has [JSExport], chain the prototypes
+        var baseType = type.BaseType;
+        if (baseType != null && baseType != typeof(object) && baseType.GetCustomAttribute<JSExportAttribute>() != null)
+        {
+            if (!_prototypeCache.TryGetValue(baseType, out var baseProto))
+            {
+                baseProto = BuildPrototype(realm, baseType);
+                _prototypeCache[baseType] = baseProto;
+            }
+            proto.Prototype = baseProto;
+        }
+
         foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
             if (method.IsSpecialName) continue;
