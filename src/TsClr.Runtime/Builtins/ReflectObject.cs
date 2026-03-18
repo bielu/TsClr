@@ -61,7 +61,7 @@ public class ReflectObject : ICreatePrototype
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var thisArg = args.Length > 1 ? args[1] : JSValue.Undefined;
-        var argsList = args.Length > 2 && args[2].Type == JSType.Object && args[2].AsObject() is JSArray arr
+        var argsList = args.Length > 2 && args[2].AsArray() is { } arr
             ? arr.Elements.ToArray() : [];
         return target.Call(thisArg, argsList);
     }
@@ -69,7 +69,7 @@ public class ReflectObject : ICreatePrototype
     public static JSValue Construct(JSValue _, JSValue[] args)
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var argsList = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSArray arr
+        var argsList = args.Length > 1 && args[1].AsArray() is { } arr
             ? arr.Elements.ToArray() : [];
         var newTarget = args.Length > 2 ? args[2] : target;
         return target.Construct(argsList, newTarget);

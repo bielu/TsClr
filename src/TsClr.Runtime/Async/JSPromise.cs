@@ -57,7 +57,7 @@ public class JSPromise : JSObject
         if (State != PromiseState.Pending) return;
 
         // If value is a thenable, chain to it
-        if (value.Type == JSType.Object && value.AsObject() is JSPromise otherPromise)
+        if (value.AsPromise() is { } otherPromise)
         {
             otherPromise.Then(
                 new JSNativeFunction((_, args) => { Resolve(args.Length > 0 ? args[0] : JSValue.Undefined); return JSValue.Undefined; }),
@@ -170,7 +170,7 @@ public class JSPromise : JSObject
     {
         proto.DefineMethod("then", (thisArg, args) =>
         {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSPromise p)
+            if (thisArg.AsPromise() is { } p)
             {
                 JSValue? onFulfilled = args.Length > 0 ? (JSValue?)args[0] : null;
                 JSValue? onRejected = args.Length > 1 ? (JSValue?)args[1] : null;
@@ -181,14 +181,14 @@ public class JSPromise : JSObject
 
         proto.DefineMethod("catch", (thisArg, args) =>
         {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSPromise p)
+            if (thisArg.AsPromise() is { } p)
                 return p.Then(null, args.Length > 0 ? (JSValue?)args[0] : null);
             return JSValue.Undefined;
         }, 1);
 
         proto.DefineMethod("finally", (thisArg, args) =>
         {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSPromise p)
+            if (thisArg.AsPromise() is { } p)
             {
                 JSValue? onFinally = args.Length > 0 ? (JSValue?)args[0] : null;
                 return p.Then(

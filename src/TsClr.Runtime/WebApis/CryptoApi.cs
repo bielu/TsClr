@@ -127,7 +127,7 @@ public static class CryptoBindings
         [JSIgnore]
         internal static byte[] ExtractBytes(JSValue value)
         {
-            if (value.Type == JSType.Object && value.AsObject() is JSArray arr)
+            if (value.AsArray() is { } arr)
             {
                 var bytes = new byte[arr.ArrayLength];
                 for (int i = 0; i < arr.ArrayLength; i++)

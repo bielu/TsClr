@@ -95,7 +95,7 @@ public class JSProxy(JSObject target, JSObject handler) : JSObject
     {
         var trap = Handler.Get(name);
         if (trap.IsNullOrUndefined) return null;
-        if (trap.Type == JSType.Object && trap.AsObject() is JSFunction fn) return fn;
+        if (trap.AsFunction() is { } fn) return fn;
         throw new JSTypeError($"Proxy handler trap '{name}' is not a function");
     }
 

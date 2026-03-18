@@ -16,40 +16,7 @@ public class ArrayPrototype : ICreatePrototype
     public static JSObject Create()
     {
         var proto = new JSObject();
-
-        proto.DefineMethod("push", Push);
-        proto.DefineMethod("pop", Pop);
-        proto.DefineMethod("indexOf", IndexOf, 1);
-        proto.DefineMethod("includes", Includes, 1);
-        proto.DefineMethod("join", Join, 1);
-        proto.DefineMethod("forEach", ForEach, 1);
-        proto.DefineMethod("map", Map, 1);
-        proto.DefineMethod("filter", Filter, 1);
-        proto.DefineMethod("reduce", Reduce, 1);
-        proto.DefineMethod("slice", Slice, 2);
-        proto.DefineMethod("concat", Concat);
-        proto.DefineMethod("reverse", Reverse);
-        proto.DefineMethod("find", Find, 1);
-        proto.DefineMethod("some", Some, 1);
-        proto.DefineMethod("every", Every, 1);
-        proto.DefineMethod("sort", Sort, 1);
-        proto.DefineMethod("flat", Flat, 0);
-        proto.DefineMethod("findIndex", FindIndex, 1);
-        proto.DefineMethod("fill", Fill, 1);
-        proto.DefineMethod("at", At, 1);
-        proto.DefineMethod("toSorted", ToSorted, 1);
-        proto.DefineMethod("toReversed", ToReversed, 0);
-        proto.DefineMethod("toSpliced", ToSpliced, 2);
-        proto.DefineMethod("with", With, 2);
-        proto.DefineMethod("splice", Splice, 2);
-        proto.DefineMethod("reduceRight", ReduceRight, 1);
-        proto.DefineMethod("flatMap", FlatMap, 1);
-        proto.DefineMethod("keys", Keys, 0);
-        proto.DefineMethod("values", Values, 0);
-        proto.DefineMethod("entries", Entries, 0);
-        proto.DefineMethod("copyWithin", CopyWithin, 2);
-        proto.DefineMethod("toString", ToString, 0);
-
+        JSBindingRegistry.InstallPrototypeMethods(proto, typeof(ArrayPrototype));
         return proto;
     }
 
@@ -65,6 +32,7 @@ public class ArrayPrototype : ICreatePrototype
         return AsArray(thisArg).Pop();
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue IndexOf(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -75,6 +43,7 @@ public class ArrayPrototype : ICreatePrototype
         return JSValue.FromDouble(-1);
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Includes(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -85,6 +54,7 @@ public class ArrayPrototype : ICreatePrototype
         return JSValue.False;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Join(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -98,6 +68,7 @@ public class ArrayPrototype : ICreatePrototype
         return JSValue.FromString(string.Join(sep, parts));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue ForEach(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -108,6 +79,7 @@ public class ArrayPrototype : ICreatePrototype
         return JSValue.Undefined;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Map(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -122,6 +94,7 @@ public class ArrayPrototype : ICreatePrototype
         return result;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Filter(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -137,6 +110,7 @@ public class ArrayPrototype : ICreatePrototype
         return result;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Reduce(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -163,6 +137,7 @@ public class ArrayPrototype : ICreatePrototype
         return accumulator;
     }
 
+    [JSExport(ExpectedArgsLength =2)]
     public static JSValue Slice(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -181,7 +156,7 @@ public class ArrayPrototype : ICreatePrototype
         var result = Environment.Realm.Current.CreateArray(arr.Elements);
         foreach (var arg in args)
         {
-            if (arg.Type == JSType.Object && arg.AsObject() is JSArray otherArr)
+            if (arg.AsArray() is { } otherArr)
                 foreach (var elem in otherArr.Elements)
                     result.Push(elem);
             else
@@ -202,6 +177,7 @@ public class ArrayPrototype : ICreatePrototype
         return arr;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Find(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -215,6 +191,7 @@ public class ArrayPrototype : ICreatePrototype
         return JSValue.Undefined;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Some(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -225,6 +202,7 @@ public class ArrayPrototype : ICreatePrototype
         return JSValue.False;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Every(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -235,6 +213,7 @@ public class ArrayPrototype : ICreatePrototype
         return JSValue.True;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Sort(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -259,6 +238,7 @@ public class ArrayPrototype : ICreatePrototype
         return result;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue FindIndex(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -272,6 +252,7 @@ public class ArrayPrototype : ICreatePrototype
         return JSValue.FromDouble(-1);
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Fill(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -284,6 +265,7 @@ public class ArrayPrototype : ICreatePrototype
         return arr;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue At(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -294,7 +276,7 @@ public class ArrayPrototype : ICreatePrototype
         return arr.GetIndex(index);
     }
 
-    // ES2023: toSorted(compareFn?)
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue ToSorted(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -339,7 +321,7 @@ public class ArrayPrototype : ICreatePrototype
         return resultArr;
     }
 
-    // ES2023: toSpliced(start, deleteCount, ...items)
+    [JSExport(ExpectedArgsLength =2)]
     public static JSValue ToSpliced(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -358,7 +340,7 @@ public class ArrayPrototype : ICreatePrototype
         return resultArr;
     }
 
-    // ES2023: with(index, value)
+    [JSExport(ExpectedArgsLength =2)]
     public static JSValue With(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -375,7 +357,7 @@ public class ArrayPrototype : ICreatePrototype
         return resultArr;
     }
 
-    // splice(start, deleteCount, ...items) — mutating
+    [JSExport(ExpectedArgsLength =2)]
     public static JSValue Splice(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -406,6 +388,7 @@ public class ArrayPrototype : ICreatePrototype
         return deleted;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue ReduceRight(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -432,6 +415,7 @@ public class ArrayPrototype : ICreatePrototype
         return accumulator;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue FlatMap(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -440,7 +424,7 @@ public class ArrayPrototype : ICreatePrototype
         for (int i = 0; i < arr.ArrayLength; i++)
         {
             var mapped = callback.Call(JSValue.Undefined, [arr.GetIndex(i), JSValue.FromDouble(i), arr]);
-            if (mapped.Type == JSType.Object && mapped.AsObject() is JSArray mappedArr)
+            if (mapped.AsArray() is { } mappedArr)
                 for (int j = 0; j < mappedArr.ArrayLength; j++)
                     result.Push(mappedArr.GetIndex(j));
             else
@@ -482,6 +466,7 @@ public class ArrayPrototype : ICreatePrototype
         return result;
     }
 
+    [JSExport(ExpectedArgsLength =2)]
     public static JSValue CopyWithin(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -528,10 +513,11 @@ public class ArrayPrototype : ICreatePrototype
         return arrayCtor;
     }
 
+    [JSIgnore]
     public static JSValue ArrayCall(JSValue thisArg, JSValue[] args)
     {
         var realm = Environment.Realm.Current;
-        if (args.Length == 1 && args[0].Type == JSType.Number)
+        if (args.Length == 1 && args[0].IsNumber)
         {
             var arr = realm.CreateArray();
             var len = (int)args[0].AsNumber();
@@ -542,10 +528,11 @@ public class ArrayPrototype : ICreatePrototype
         return realm.CreateArray(args);
     }
 
+    [JSIgnore]
     public static JSValue ArrayConstruct(JSValue[] args, JSValue? newTarget)
     {
         var realm = Environment.Realm.Current;
-        if (args.Length == 1 && args[0].Type == JSType.Number)
+        if (args.Length == 1 && args[0].IsNumber)
         {
             var arr = realm.CreateArray();
             var len = (int)args[0].AsNumber();
@@ -556,14 +543,14 @@ public class ArrayPrototype : ICreatePrototype
         return realm.CreateArray(args);
     }
 
-    // Array.isArray(value)
+    [JSIgnore]
     public static JSValue IsArray(JSValue thisArg, JSValue[] args)
     {
         if (args.Length == 0) return JSValue.False;
-        return JSValue.FromBool((args[0].Type == JSType.Object && args[0].AsObject() is JSArray));
+        return JSValue.FromBool(args[0].IsArray);
     }
 
-    // Array.of(...items)
+    [JSIgnore]
     public static JSValue Of(JSValue thisArg, JSValue[] args)
     {
         var realm = Environment.Realm.Current;
@@ -573,7 +560,7 @@ public class ArrayPrototype : ICreatePrototype
         return result;
     }
 
-    // Array.from(iterable, mapFn?)
+    [JSIgnore]
     public static JSValue From(JSValue thisArg, JSValue[] args)
     {
         var realm = Environment.Realm.Current;
@@ -582,7 +569,7 @@ public class ArrayPrototype : ICreatePrototype
         var source = args[0];
         JSValue? mapFn = args.Length > 1 && args[1].IsCallable ? (JSValue?)args[1] : null;
 
-        if (source.Type == JSType.Object && source.AsObject() is JSArray srcArr)
+        if (source.AsArray() is { } srcArr)
         {
             for (int i = 0; i < srcArr.ArrayLength; i++)
             {
@@ -592,7 +579,7 @@ public class ArrayPrototype : ICreatePrototype
                 result.Push(elem);
             }
         }
-        else if (source.Type == JSType.String)
+        else if (source.IsString)
         {
             var s = source.AsString();
             for (int i = 0; i < s.Length; i++)
@@ -606,7 +593,7 @@ public class ArrayPrototype : ICreatePrototype
         return result;
     }
 
-    // Array.fromAsync(asyncIterable, mapFn?)
+    [JSIgnore]
     public static JSValue FromAsync(JSValue thisArg, JSValue[] args)
     {
         var realm = Environment.Realm.Current;
@@ -617,7 +604,7 @@ public class ArrayPrototype : ICreatePrototype
         return PromiseConstructor.CreateResolvedPromise(realm, () =>
         {
             var result = realm.CreateArray();
-            if (source.Type == JSType.Object && source.AsObject() is JSArray srcArr)
+            if (source.AsArray() is { } srcArr)
             {
                 for (int i = 0; i < srcArr.ArrayLength; i++)
                 {
@@ -645,7 +632,7 @@ public class ArrayPrototype : ICreatePrototype
         for (int i = 0; i < source.ArrayLength; i++)
         {
             var elem = source.GetIndex(i);
-            if (depth > 0 && elem.Type == JSType.Object && elem.AsObject() is JSArray innerArr)
+            if (depth > 0 && elem.AsArray() is { } innerArr)
                 FlattenArray(innerArr, target, depth - 1);
             else
                 target.Push(elem);
@@ -653,10 +640,7 @@ public class ArrayPrototype : ICreatePrototype
     }
 
     private static JSArray AsArray(JSValue val)
-    {
-        if (val.Type == JSType.Object && val.AsObject() is JSArray arr) return arr;
-        throw new JSTypeError("Array.prototype method called on non-array");
-    }
+        => val.AsArray() ?? throw new JSTypeError("Array.prototype method called on non-array");
 
     private static int NormalizeIndex(int index, int length)
     {

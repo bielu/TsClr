@@ -90,7 +90,7 @@ public class Map
         var keyFn = args.Length > 1 ? args[1] : JSValue.Undefined;
         var mapBinding = new Map();
 
-        if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
+        if (iterable.AsArray() is { } arr)
         {
             for (int i = 0; i < arr.ArrayLength; i++)
             {

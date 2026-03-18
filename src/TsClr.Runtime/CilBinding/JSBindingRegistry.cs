@@ -222,6 +222,33 @@ public static class JSBindingRegistry
     public static void InstallMembersOnTarget(JSObject target, Type type) =>
         InstallMembersOnScope(target, type, instance: null);
 
+    /// <summary>
+    /// Install public static methods with the prototype method signature
+    /// (JSValue thisArg, JSValue[] args) → JSValue onto a prototype object.
+    /// Methods are discovered by convention: public static, matching signature, not [JSIgnore].
+    /// Names are auto-camelCased or overridden via [JSExport("name")].
+    /// </summary>
+    public static void InstallPrototypeMethods(JSObject proto, Type type)
+    {
+        foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+        {
+            if (method.IsSpecialName) continue;
+            if (method.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            if (method.ReturnType != typeof(JSValue)) continue;
+
+            var parms = method.GetParameters();
+            if (parms.Length != 2 || parms[0].ParameterType != typeof(JSValue) || parms[1].ParameterType != typeof(JSValue[])) continue;
+
+            var attr = method.GetCustomAttribute<JSExportAttribute>();
+            var jsName = attr?.Name is { Length: > 0 } ? attr.Name : ToCamelCase(method.Name);
+            var length = attr?.ExpectedArgsLength >= 0 ? attr.ExpectedArgsLength : 0;
+
+            var del = (Func<JSValue, JSValue[], JSValue>)Delegate.CreateDelegate(
+                typeof(Func<JSValue, JSValue[], JSValue>), method);
+            proto.DefineMethod(jsName, del, length);
+        }
+    }
+
     private static void InstallMembersOnScope(JSObject target, Type type, object? instance)
     {
         var bindingFlags = BindingFlags.Public | BindingFlags.DeclaredOnly

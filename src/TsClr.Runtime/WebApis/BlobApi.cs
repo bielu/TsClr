@@ -25,7 +25,7 @@ public class Blob
     {
         var bytes = new List<byte>();
 
-        if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSArray parts)
+        if (args.Length > 0 && args[0].AsArray() is { } parts)
         {
             for (int i = 0; i < parts.ArrayLength; i++)
             {

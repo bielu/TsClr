@@ -90,7 +90,7 @@ public class TypedArrayConstructor : ICreatePrototype
                 length = (abBuffer.Length - byteOffset) / bytesPerElement;
             buffer = abBuffer;
         }
-        else if (args.Length >= 1 && args[0].Type == JSType.Object && args[0].AsObject() is JSArray srcArr)
+        else if (args.Length >= 1 && args[0].AsArray() is { } srcArr)
         {
             // From regular array
             length = srcArr.ArrayLength;
@@ -210,7 +210,7 @@ public class TypedArrayConstructor : ICreatePrototype
         var src = args[0];
         var offset = args.Length > 1 ? (int)args[1].ToNumber() : 0;
 
-        if (src.Type == JSType.Object && src.AsObject() is JSArray srcArr)
+        if (src.AsArray() is { } srcArr)
         {
             for (int i = 0; i < srcArr.ArrayLength; i++)
                 SetElement(data, offset + i, srcArr.GetIndex(i).ToNumber());

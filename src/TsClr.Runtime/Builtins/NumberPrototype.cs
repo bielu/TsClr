@@ -16,9 +16,7 @@ public class NumberPrototype : ICreatePrototype
     public static void Register(Realm realm)
     {
         var proto = realm.NumberPrototype;
-        proto.DefineMethod("toFixed", ToFixed, 1);
-        proto.DefineMethod("toString", ToString, 1);
-        proto.DefineMethod("valueOf", ValueOf);
+        JSBindingRegistry.InstallPrototypeMethods(proto, typeof(NumberPrototype));
 
         // Number constructor — Number(x) converts to number
         var numberCtor = new JSFunction(
@@ -32,6 +30,7 @@ public class NumberPrototype : ICreatePrototype
         realm.GlobalObject.Set("Number", JSValue.FromObject(numberCtor));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue ToFixed(JSValue thisArg, JSValue[] args)
     {
         var value = thisArg.ToNumber();
@@ -43,6 +42,7 @@ public class NumberPrototype : ICreatePrototype
         return JSValue.FromString(value.ToString("F" + digits, CultureInfo.InvariantCulture));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue ToString(JSValue thisArg, JSValue[] args)
     {
         var value = thisArg.ToNumber();

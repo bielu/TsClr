@@ -67,9 +67,9 @@ public static class Util
         public bool IsDate(JSValue[] args) => false;
 
         public bool IsRegExp(JSValue[] args) =>
-            args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSRegExp;
+            args.Length > 0 && args[0].IsRegExp;
 
         public bool IsPromise(JSValue[] args) =>
-            args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSPromise;
+            args.Length > 0 && args[0].IsPromise;
     }
 }

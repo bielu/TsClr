@@ -36,6 +36,12 @@ public class JSExportAttribute : Attribute
     ///   // → require("node:crypto").randomUUID()
     /// </summary>
     public string? Module { get; set; }
+
+    /// <summary>
+    /// Override Function.length (expected argument count) for prototype methods.
+    /// Defaults to -1 (auto-detect: 0 for prototype methods, parameter count for trampolines).
+    /// </summary>
+    public int ExpectedArgsLength { get; set; } = -1;
 }
 
 /// <summary>

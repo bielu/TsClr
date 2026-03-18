@@ -373,7 +373,7 @@ public class FetchResponse
         if (value.IsNullOrUndefined) return "null";
         if (value.Type == JSType.String) return $"\"{Escape(value.ToStringJS())}\"";
         if (value.Type is JSType.Number or JSType.Boolean) return value.ToStringJS();
-        if (value.Type == JSType.Object && value.AsObject() is JSArray arr)
+        if (value.AsArray() is { } arr)
         {
             var items = new List<string>();
             for (int i = 0; i < arr.ArrayLength; i++) items.Add(Stringify(arr.GetIndex(i)));

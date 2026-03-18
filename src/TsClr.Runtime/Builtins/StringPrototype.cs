@@ -18,11 +18,13 @@ public class StringPrototype : ICreatePrototype
         realm.GlobalObject.Set("String", stringCtor);
     }
 
+    [JSIgnore]
     public static JSValue StringConstructor(JSValue thisArg, JSValue[] args)
     {
         return new JSString(args.Length > 0 ? args[0].ToStringJS() : "");
     }
 
+    [JSIgnore]
     public static JSValue FromCharCode(JSValue thisArg, JSValue[] args)
     {
         var chars = new char[args.Length];
@@ -31,6 +33,7 @@ public class StringPrototype : ICreatePrototype
         return new JSString(new string(chars));
     }
 
+    [JSIgnore]
     public static JSValue FromCodePoint(JSValue thisArg, JSValue[] args)
     {
         var sb = new System.Text.StringBuilder();
@@ -45,43 +48,11 @@ public class StringPrototype : ICreatePrototype
     public static JSObject Create()
     {
         var proto = new JSObject();
-
-        proto.DefineMethod("charAt", CharAt, 1);
-        proto.DefineMethod("charCodeAt", CharCodeAt, 1);
-        proto.DefineMethod("indexOf", IndexOf, 1);
-        proto.DefineMethod("lastIndexOf", LastIndexOf, 1);
-        proto.DefineMethod("includes", Includes, 1);
-        proto.DefineMethod("startsWith", StartsWith, 1);
-        proto.DefineMethod("endsWith", EndsWith, 1);
-        proto.DefineMethod("slice", Slice, 2);
-        proto.DefineMethod("substring", Substring, 2);
-        proto.DefineMethod("toUpperCase", ToUpperCase);
-        proto.DefineMethod("toLowerCase", ToLowerCase);
-        proto.DefineMethod("trim", Trim);
-        proto.DefineMethod("trimStart", TrimStart);
-        proto.DefineMethod("trimEnd", TrimEnd);
-        proto.DefineMethod("repeat", Repeat, 1);
-        proto.DefineMethod("split", Split, 1);
-        proto.DefineMethod("replace", Replace, 2);
-        proto.DefineMethod("replaceAll", ReplaceAll, 2);
-        proto.DefineMethod("padStart", PadStart, 1);
-        proto.DefineMethod("padEnd", PadEnd, 1);
-        proto.DefineMethod("concat", Concat);
-        proto.DefineMethod("at", At, 1);
-        proto.DefineMethod("toString", ToString);
-        proto.DefineMethod("valueOf", ValueOf);
-        proto.DefineMethod("match", Match, 1);
-        proto.DefineMethod("search", Search, 1);
-        proto.DefineMethod("codePointAt", CodePointAt, 1);
-        proto.DefineMethod("normalize", Normalize, 0);
-        proto.DefineMethod("matchAll", MatchAll, 1);
-
-        // String.prototype[@@iterator] — for for-of on strings
-        // We store it so the compiler can use Symbol.iterator lookup if needed
-
+        JSBindingRegistry.InstallPrototypeMethods(proto, typeof(StringPrototype));
         return proto;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue CharAt(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -90,6 +61,7 @@ public class StringPrototype : ICreatePrototype
         return new JSString(s[idx].ToString());
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue CharCodeAt(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -98,6 +70,7 @@ public class StringPrototype : ICreatePrototype
         return JSNumber.Create(s[idx]);
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue IndexOf(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -106,6 +79,7 @@ public class StringPrototype : ICreatePrototype
         return JSNumber.Create(s.IndexOf(search, Math.Max(0, from), StringComparison.Ordinal));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue LastIndexOf(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -113,6 +87,7 @@ public class StringPrototype : ICreatePrototype
         return JSNumber.Create(s.LastIndexOf(search, StringComparison.Ordinal));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Includes(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -120,6 +95,7 @@ public class StringPrototype : ICreatePrototype
         return JSValue.FromBool(s.Contains(search, StringComparison.Ordinal));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue StartsWith(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -127,6 +103,7 @@ public class StringPrototype : ICreatePrototype
         return JSValue.FromBool(s.StartsWith(search, StringComparison.Ordinal));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue EndsWith(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -134,6 +111,7 @@ public class StringPrototype : ICreatePrototype
         return JSValue.FromBool(s.EndsWith(search, StringComparison.Ordinal));
     }
 
+    [JSExport(ExpectedArgsLength =2)]
     public static JSValue Slice(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -156,6 +134,7 @@ public class StringPrototype : ICreatePrototype
         return new JSString(s[start..end]);
     }
 
+    [JSExport(ExpectedArgsLength =2)]
     public static JSValue Substring(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -192,6 +171,7 @@ public class StringPrototype : ICreatePrototype
         return new JSString(thisArg.ToStringJS().TrimEnd());
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Repeat(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -200,6 +180,7 @@ public class StringPrototype : ICreatePrototype
         return new JSString(string.Concat(Enumerable.Repeat(s, count)));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Split(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -212,6 +193,7 @@ public class StringPrototype : ICreatePrototype
         return arr;
     }
 
+    [JSExport(ExpectedArgsLength =2)]
     public static JSValue Replace(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -222,6 +204,7 @@ public class StringPrototype : ICreatePrototype
         return new JSString(s[..idx] + replacement + s[(idx + search.Length)..]);
     }
 
+    [JSExport(ExpectedArgsLength =2)]
     public static JSValue ReplaceAll(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -230,6 +213,7 @@ public class StringPrototype : ICreatePrototype
         return new JSString(s.Replace(search, replacement, StringComparison.Ordinal));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue PadStart(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -243,6 +227,7 @@ public class StringPrototype : ICreatePrototype
         return new JSString(s);
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue PadEnd(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -264,6 +249,7 @@ public class StringPrototype : ICreatePrototype
         return new JSString(result);
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue At(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -283,11 +269,12 @@ public class StringPrototype : ICreatePrototype
         return thisArg;
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Match(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
         if (args.Length == 0) return JSValue.Null;
-        if (args[0].Type == JSType.Object && args[0].AsObject() is JSRegExp regex)
+        if (args[0].AsRegExp() is { } regex)
         {
             return regex.Get("exec").Call(regex, [new JSString(s)]);
         }
@@ -296,11 +283,12 @@ public class StringPrototype : ICreatePrototype
         return re.Get("exec").Call(re, [new JSString(s)]);
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Search(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
         if (args.Length == 0) return JSNumber.Create(-1);
-        if (args[0].Type == JSType.Object && args[0].AsObject() is JSRegExp regex)
+        if (args[0].AsRegExp() is { } regex)
         {
             var match = regex.DotNetRegex.Match(s);
             return JSNumber.Create(match.Success ? match.Index : -1);
@@ -310,6 +298,7 @@ public class StringPrototype : ICreatePrototype
         return JSNumber.Create(idx);
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue CodePointAt(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
@@ -333,13 +322,14 @@ public class StringPrototype : ICreatePrototype
         return new JSString(s.Normalize(normForm));
     }
 
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue MatchAll(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
         if (args.Length == 0) throw new JSTypeError("matchAll requires an argument");
 
         Regex dotnetRegex;
-        if (args[0].Type == JSType.Object && args[0].AsObject() is JSRegExp jsRegex)
+        if (args[0].AsRegExp() is { } jsRegex)
         {
             // matchAll requires the global flag
             var flags = jsRegex.Flags;

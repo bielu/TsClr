@@ -58,7 +58,7 @@ public static class Json
         if (value.Type == JSType.String)
             return EscapeString(value.AsString());
 
-        if (value.Type == JSType.Object && value.AsObject() is JSArray arr)
+        if (value.AsArray() is { } arr)
         {
             var sb = new StringBuilder("[");
             for (int i = 0; i < arr.ArrayLength; i++)

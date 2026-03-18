@@ -47,7 +47,7 @@ public class Console(TextWriter stdout, TextWriter stderr)
     private static string FormatValue(JSValue value)
     {
         if (value.IsNullOrUndefined) return value.ToStringJS();
-        if (value.Type == JSType.Object && value.AsObject() is JSArray arr)
+        if (value.AsArray() is { } arr)
         {
             var items = new List<string>();
             for (int i = 0; i < arr.ArrayLength; i++)

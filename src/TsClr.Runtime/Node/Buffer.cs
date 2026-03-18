@@ -20,7 +20,7 @@ public static class Buffer
         var first = args[0];
 
         // Buffer.from(string, encoding?)
-        if (first.Type == JSType.String)
+        if (first.IsString)
         {
             var str = first.ToStringJS();
             var encoding = args.Length > 1 ? args[1].ToStringJS() : "utf-8";
@@ -29,7 +29,7 @@ public static class Buffer
         }
 
         // Buffer.from(array)
-        if (first.Type == JSType.Object && first.AsObject() is JSArray arr)
+        if (first.AsArray() is { } arr)
         {
             var bytes = new byte[arr.ArrayLength];
             for (int i = 0; i < arr.ArrayLength; i++)
@@ -48,12 +48,12 @@ public static class Buffer
     public static JSValue Concat(JSValue[] args)
     {
         var all = new List<byte>();
-        if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSArray buffers)
+        if (args.Length > 0 && args[0].AsArray() is { } buffers)
         {
             for (int i = 0; i < buffers.ArrayLength; i++)
             {
                 var buf = buffers.GetIndex(i);
-                if (buf.Type == JSType.Object && buf.AsObject() is JSArray arr)
+                if (buf.AsArray() is { } arr)
                     for (int j = 0; j < arr.ArrayLength; j++)
                         all.Add((byte)arr.GetIndex(j).ToNumber());
             }
@@ -63,7 +63,7 @@ public static class Buffer
 
     public static bool IsBuffer(JSValue[] args)
     {
-        return args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSArray;
+        return args.Length > 0 && args[0].IsArray;
     }
 
     // === Internal ===
@@ -85,7 +85,7 @@ public static class Buffer
     private static JSValue BufferToString(JSValue thisArg, JSValue[] args)
     {
         var encoding = args.Length > 0 ? args[0].ToStringJS() : "utf-8";
-        if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSArray a)
+        if (thisArg.AsArray() is { } a)
         {
             var byteArr = new byte[a.ArrayLength];
             for (int i = 0; i < a.ArrayLength; i++)

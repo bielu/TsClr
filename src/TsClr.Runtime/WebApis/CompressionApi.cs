@@ -82,7 +82,7 @@ public class DecompressionStream
     internal StreamWriter(List<byte> chunks) => _chunks = chunks;
     public void Write(JSValue[] args)
     {
-        if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSArray arr)
+        if (args.Length > 0 && args[0].AsArray() is { } arr)
             for (int i = 0; i < arr.ArrayLength; i++)
                 _chunks.Add((byte)arr.GetIndex(i).ToNumber());
     }

@@ -47,7 +47,7 @@ public static class Reflect
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var thisArg = args.Length > 1 ? args[1] : JSValue.Undefined;
-        var argsList = args.Length > 2 && args[2].Type == JSType.Object && args[2].AsObject() is JSArray arr
+        var argsList = args.Length > 2 && args[2].AsArray() is { } arr
             ? ToArgs(arr) : Array.Empty<JSValue>();
         return target.Call(thisArg, argsList);
     }
@@ -56,7 +56,7 @@ public static class Reflect
     public static JSValue Construct(JSValue[] args)
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var argsList = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSArray arr
+        var argsList = args.Length > 1 && args[1].AsArray() is { } arr
             ? ToArgs(arr) : Array.Empty<JSValue>();
         return target.Construct(argsList);
     }
@@ -65,7 +65,7 @@ public static class Reflect
     public static JSValue OwnKeys(JSValue[] args)
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
-        if (target.Type != JSType.Object) throw new JSTypeError("Reflect.ownKeys called on non-object");
+        if (!target.IsObject) throw new JSTypeError("Reflect.ownKeys called on non-object");
         var obj = target.AsObject();
         var realm = Environment.Realm.Current;
         var result = realm.CreateArray();
@@ -78,7 +78,7 @@ public static class Reflect
     public static JSValue GetPrototypeOf(JSValue[] args)
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
-        if (target.Type != JSType.Object) throw new JSTypeError("Reflect.getPrototypeOf called on non-object");
+        if (!target.IsObject) throw new JSTypeError("Reflect.getPrototypeOf called on non-object");
         var proto = target.AsObject().Prototype;
         return proto != null ? JSValue.FromObject(proto) : JSValue.Null;
     }
@@ -88,7 +88,7 @@ public static class Reflect
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var proto = args.Length > 1 ? args[1] : JSValue.Null;
-        if (target.Type != JSType.Object) throw new JSTypeError("Reflect.setPrototypeOf called on non-object");
+        if (!target.IsObject) throw new JSTypeError("Reflect.setPrototypeOf called on non-object");
         target.AsObject().Prototype = proto.Type == JSType.Object ? proto.AsObject() : null;
         return true;
     }
@@ -97,7 +97,7 @@ public static class Reflect
     public static bool IsExtensible(JSValue[] args)
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
-        if (target.Type != JSType.Object) throw new JSTypeError("Reflect.isExtensible called on non-object");
+        if (!target.IsObject) throw new JSTypeError("Reflect.isExtensible called on non-object");
         return target.AsObject().Extensible;
     }
 
@@ -105,7 +105,7 @@ public static class Reflect
     public static bool PreventExtensions(JSValue[] args)
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
-        if (target.Type != JSType.Object) throw new JSTypeError("Reflect.preventExtensions called on non-object");
+        if (!target.IsObject) throw new JSTypeError("Reflect.preventExtensions called on non-object");
         target.AsObject().Extensible = false;
         return true;
     }
@@ -116,7 +116,7 @@ public static class Reflect
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1].ToStringJS() : "undefined";
         var desc = args.Length > 2 ? args[2] : JSValue.Undefined;
-        if (target.Type != JSType.Object) throw new JSTypeError("Reflect.defineProperty called on non-object");
+        if (!target.IsObject) throw new JSTypeError("Reflect.defineProperty called on non-object");
 
         var pd = new PropertyDescriptor();
         if (desc.Type == JSType.Object)
@@ -131,9 +131,9 @@ public static class Reflect
             var c = descObj.Get("configurable");
             if (!c.IsNullOrUndefined) pd.Configurable = c.ToBoolean();
             var g = descObj.Get("get");
-            if (g.IsCallable && g.Type == JSType.Object && g.AsObject() is JSFunction getter) pd.Getter = getter;
+            if (g.IsCallable && g.AsFunction() is { } getter) pd.Getter = getter;
             var s = descObj.Get("set");
-            if (s.IsCallable && s.Type == JSType.Object && s.AsObject() is JSFunction setter) pd.Setter = setter;
+            if (s.IsCallable && s.AsFunction() is { } setter) pd.Setter = setter;
         }
 
         return target.AsObject().DefineOwnProperty(key, pd);
@@ -144,7 +144,7 @@ public static class Reflect
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1].ToStringJS() : "undefined";
-        if (target.Type != JSType.Object) throw new JSTypeError("Reflect.getOwnPropertyDescriptor called on non-object");
+        if (!target.IsObject) throw new JSTypeError("Reflect.getOwnPropertyDescriptor called on non-object");
 
         var desc = target.AsObject().GetOwnPropertyDescriptor(key);
         if (desc == null) return JSValue.Undefined;

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using TsClr.Runtime.Async;
 
 namespace TsClr.Runtime.CilBinding;
 
@@ -87,7 +88,7 @@ public readonly struct JSValue
     public JSSymbol AsSymbol() => (JSSymbol)_ref!;
     public JSBigInt AsBigInt() => (JSBigInt)_ref!;
 
-    // === Identity helpers ===
+    // === Type checking ===
     public bool IsNullOrUndefined
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -103,6 +104,33 @@ public readonly struct JSValue
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => Type == JSType.Object && _ref is JSFunction;
     }
+
+    // Primitive type checks
+    public bool IsNumber { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Number; }
+    public bool IsString { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.String; }
+    public bool IsBoolean { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Boolean; }
+    public bool IsObject { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Object; }
+    public bool IsSymbol { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Symbol; }
+    public bool IsUndefined { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Undefined; }
+    public bool IsNull { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Null; }
+
+    // Object subtype check + cast — generic over any JSObject subclass
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Is<T>() where T : JSObject => Type == JSType.Object && _ref is T;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public T? As<T>() where T : JSObject => _ref as T;
+
+    // Convenience aliases for the most common subtypes
+    public bool IsArray { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Is<JSArray>(); }
+    public bool IsFunction { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Is<JSFunction>(); }
+    public bool IsRegExp { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Is<JSRegExp>(); }
+    public bool IsPromise { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Is<JSPromise>(); }
+
+    public JSArray? AsArray() => As<JSArray>();
+    public JSFunction? AsFunction() => As<JSFunction>();
+    public JSRegExp? AsRegExp() => As<JSRegExp>();
+    public JSPromise? AsPromise() => As<JSPromise>();
 
     // === Type conversions (instance methods for C# callers) ===
 

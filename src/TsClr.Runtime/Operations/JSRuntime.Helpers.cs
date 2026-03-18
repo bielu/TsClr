@@ -10,7 +10,7 @@ public static partial class JSRuntime
     // === Spread helpers ===
     public static void SpreadIntoArray(JSArray target, JSValue source)
     {
-        if (source.Type == JSType.Object && source.AsObject() is JSArray srcArr)
+        if (source.AsArray() is { } srcArr)
         {
             for (int i = 0; i < srcArr.ArrayLength; i++)
                 target.Push(srcArr.GetIndex(i));
@@ -35,8 +35,8 @@ public static partial class JSRuntime
                 Enumerable = true,
                 Configurable = true,
             };
-            if (getter.Type == JSType.Object && getter.AsObject() is JSFunction getterFn) desc.Getter = getterFn;
-            if (setter.Type == JSType.Object && setter.AsObject() is JSFunction setterFn) desc.Setter = setterFn;
+            if (getter.AsFunction() is { } getterFn) desc.Getter = getterFn;
+            if (setter.AsFunction() is { } setterFn) desc.Setter = setterFn;
             jsObj.DefineOwnProperty(name, desc);
         }
     }
@@ -76,7 +76,7 @@ public static partial class JSRuntime
         if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj)
         {
             var exclude = new System.Collections.Generic.HashSet<string>();
-            if (excludeKeys.Type == JSType.Object && excludeKeys.AsObject() is JSArray exArr)
+            if (excludeKeys.AsArray() is { } exArr)
             {
                 for (int i = 0; i < exArr.ArrayLength; i++)
                 {
@@ -109,7 +109,7 @@ public static partial class JSRuntime
         var nextMethod = iterable.Get("next");
         if (nextMethod.IsCallable) return iterable;
 
-        if (iterable.Type == JSType.Object && iterable.AsObject() is JSArray arr)
+        if (iterable.AsArray() is { } arr)
         {
             var realm = Environment.Realm.Current;
             int index = 0;
@@ -162,10 +162,10 @@ public static partial class JSRuntime
             throw new JSTypeError("Right-hand side of instanceof is not callable");
 
         // Walk prototype chain
-        if (obj.Type != JSType.Object) return false;
+        if (!obj.IsObject) return false;
 
         var proto = constructor.Get("prototype");
-        if (proto.Type != JSType.Object)
+        if (!proto.IsObject)
             throw new JSTypeError("Function has non-object prototype in instanceof check");
 
         var current = obj.Type == JSType.Object ? obj.AsObject().Prototype : null;
