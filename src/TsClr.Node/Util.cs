@@ -4,7 +4,7 @@ using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 using TsClr.Runtime.Globals;
 
-namespace TsClr.Runtime.Node;
+namespace TsClr.Node;
 
 /// <summary>
 ///   import util from 'util';

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 
-namespace TsClr.Runtime.Node;
+namespace TsClr.Node;
 
 /// <summary>
 /// Node.js 'process' global bindings — process info and control.

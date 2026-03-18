@@ -18,6 +18,7 @@ import { execSync } from "child_process";
 import { compile } from "./compiler";
 
 const RUNTIME_PROJECT = path.resolve(__dirname, "../TsClr.Runtime/TsClr.Runtime.csproj");
+const NODE_PROJECT = path.resolve(__dirname, "../TsClr.Node/TsClr.Node.csproj");
 
 interface ResolvedTarget {
   files: string[];
@@ -179,6 +180,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
   const ilprojPath = path.join(outDir, `${assemblyName}.ilproj`);
   const config = release ? "Release" : "Debug";
   const runtimeDll = path.resolve(__dirname, `../TsClr.Runtime/bin/${config}/net10.0/TsClr.Runtime.dll`);
+  const nodeDll = path.resolve(__dirname, `../TsClr.Node/bin/${config}/net10.0/TsClr.Node.dll`);
   fs.writeFileSync(ilprojPath, `<Project Sdk="Microsoft.NET.Sdk.IL">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -187,6 +189,9 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
   <ItemGroup>
     <Reference Include="TsClr.Runtime">
       <HintPath>${runtimeDll}</HintPath>
+    </Reference>
+    <Reference Include="TsClr.Node">
+      <HintPath>${nodeDll}</HintPath>
     </Reference>
   </ItemGroup>
 </Project>
@@ -199,11 +204,11 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     }, null, 2), "utf-8");
   }
 
-  // Build runtime if needed
-  if (!fs.existsSync(runtimeDll)) {
+  // Build runtime and node modules if needed
+  if (!fs.existsSync(runtimeDll) || !fs.existsSync(nodeDll)) {
     console.log(`[tsclr] Building runtime (${config})...`);
     try {
-      execSync(`dotnet build "${RUNTIME_PROJECT}" -c ${config}`, {
+      execSync(`dotnet build "${NODE_PROJECT}" -c ${config}`, {
         encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (err: any) {
@@ -230,6 +235,10 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
   const outputRuntimeDll = path.join(outputBinDir, "TsClr.Runtime.dll");
   if (!fs.existsSync(outputRuntimeDll)) {
     fs.copyFileSync(runtimeDll, outputRuntimeDll);
+  }
+  const outputNodeDll = path.join(outputBinDir, "TsClr.Node.dll");
+  if (!fs.existsSync(outputNodeDll) && fs.existsSync(nodeDll)) {
+    fs.copyFileSync(nodeDll, outputNodeDll);
   }
 
   // Copy imports config

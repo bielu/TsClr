@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Globals;
 
-namespace TsClr.Runtime.Node;
+namespace TsClr.Node;
 
 /// <summary>
 ///   crypto.randomUUID()

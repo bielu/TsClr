@@ -1,6 +1,6 @@
 using TsClr.Runtime.CilBinding;
 
-namespace TsClr.Runtime.Node;
+namespace TsClr.Node;
 
 /// <summary>
 /// Argument validation helpers for Node.js module implementations.

@@ -2,7 +2,7 @@ using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Globals;
 using TsClr.Runtime.Environment;
 
-namespace TsClr.Runtime.Node;
+namespace TsClr.Node;
 
 /// <summary>
 /// Node.js 'path' module bindings — path manipulation utilities.

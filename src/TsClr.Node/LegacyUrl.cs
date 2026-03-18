@@ -3,7 +3,7 @@ using TsClr.Runtime.Environment;
 using TsClr.Runtime.Globals;
 using TsClr.Runtime.WebApis;
 
-namespace TsClr.Runtime.Node;
+namespace TsClr.Node;
 
 /// <summary>
 ///   import url from 'url';

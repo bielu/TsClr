@@ -1,3 +1,4 @@
+using System.Reflection;
 using TsClr.Runtime.Async;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
@@ -34,7 +35,7 @@ public class Bootstrapper
         }
 
         ModuleResolver = new ModuleResolver(config);
-        Node.NodeInstaller.Install(Realm, ModuleResolver);
+        DiscoverModuleProviders(Realm, ModuleResolver);
 
         foreach (var plugin in Plugins)
         {
@@ -143,6 +144,42 @@ public class Bootstrapper
         stderr.WriteLine();
     }
 
-    // Timer globals are now installed via TimerBindings (instance-based binding)
-    // Console globals are now installed via ConsoleBindings (instance-based binding)
+    /// <summary>
+    /// Scan all referenced assemblies for IModuleProvider implementations and invoke them.
+    /// This auto-discovers TsClr.Node and any other module assemblies.
+    /// </summary>
+    private static void DiscoverModuleProviders(Realm realm, ModuleResolver resolver)
+    {
+        // Ensure referenced assemblies are loaded (they may not be loaded yet if nothing has used them)
+        foreach (var asmName in Assembly.GetExecutingAssembly().GetReferencedAssemblies())
+        {
+            try { Assembly.Load(asmName); } catch { }
+        }
+        // Also load assemblies referenced by the entry point (the compiled program)
+        var entry = Assembly.GetEntryAssembly();
+        if (entry != null)
+        {
+            foreach (var asmName in entry.GetReferencedAssemblies())
+            {
+                try { Assembly.Load(asmName); } catch { }
+            }
+        }
+
+        var iface = typeof(IModuleProvider);
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try
+            {
+                foreach (var type in assembly.GetTypes())
+                {
+                    if (type.IsAbstract || type.IsInterface) continue;
+                    if (!iface.IsAssignableFrom(type)) continue;
+                    var installMethod = type.GetMethod("Install", BindingFlags.Public | BindingFlags.Static,
+                        [typeof(Realm), typeof(ModuleResolver)]);
+                    installMethod?.Invoke(null, [realm, resolver]);
+                }
+            }
+            catch (ReflectionTypeLoadException) { }
+        }
+    }
 }
