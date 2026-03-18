@@ -110,8 +110,12 @@ export class EmitState {
     this.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
   }
 
+  /** Set to true for async/generator functions to disable float64 promotion */
+  disableFloat64Promotion = false;
+
   canPromoteToFloat64(name: string, strategy: any): boolean {
-    return strategy?.mode === "static"
+    return !this.disableFloat64Promotion
+      && strategy?.mode === "static"
       && strategy?.clrType === "float64"
       && !this.moduleVarNames.has(name)
       && !this.capturedVars.has(name)

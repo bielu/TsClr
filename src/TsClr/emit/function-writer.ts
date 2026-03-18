@@ -23,7 +23,9 @@ export class FunctionWriter implements FunctionHandler {
     const parentReadsClosure = this.s.readsClosure;
     const parentClosureSlotMap = this.s.closureSlotMap;
     const parentFunctionName = this.s.currentFunctionName;
+    const parentDisableFloat64 = this.s.disableFloat64Promotion;
     this.s.currentFunctionName = fn.name;
+    this.s.disableFloat64Promotion = fn.isAsync || fn.isGenerator;
     this.s.allowFloat64Promotion = this.s.moduleVarNames.has(fn.name) && !fn.name.startsWith("$")
       && fn.closureCaptures.length === 0 && fn.params.length > 0
       && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
@@ -60,8 +62,7 @@ export class FunctionWriter implements FunctionHandler {
 
     // Reserve locals for parameters — promote typed number params to float64
     for (const p of fn.params) {
-      if (p.strategy?.mode === "static" && p.strategy?.clrType === "float64"
-          && !p.isRest && !this.s.capturedVars.has(p.name)) {
+      if (this.s.canPromoteToFloat64(p.name, p.strategy) && !p.isRest) {
         this.s.addLocal(p.name, "float64");
         this.s.staticNumberLocals.add(p.name);
       } else {
@@ -180,6 +181,7 @@ export class FunctionWriter implements FunctionHandler {
     const hasTypedNumberParams = fn.params.length > 0
       && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
       && fn.closureCaptures.length === 0
+      && !fn.body.some(s => hasNestedFunctions(s))
       && this.s.moduleVarNames.has(fn.name)
       && !fn.name.startsWith("$")
       && !fn.isAsync && !fn.isGenerator;
@@ -211,6 +213,7 @@ export class FunctionWriter implements FunctionHandler {
     }
 
     // Restore state
+    this.s.disableFloat64Promotion = parentDisableFloat64;
     this.s.capturedVars = parentCapturedVars;
     this.s.readsClosure = parentReadsClosure;
     this.s.closureSlotMap = parentClosureSlotMap;
@@ -252,10 +255,13 @@ export class FunctionWriter implements FunctionHandler {
     // Skips: JSValue[] unpacking, ToNum extraction — params arrive as native float64.
     // Body runs with type-aware locals (float64 for number-typed vars).
     // C# code can call this directly: Module.sieve$typed(100000.0)
+    // Don't generate $typed if the body has inner functions that might capture params
+    const bodyHasInnerFunctions = fn.body.some(s => hasNestedFunctions(s));
     const hasTypedParams = !allParamsNumber  // don't duplicate if $fast exists
       && fn.params.length > 0
       && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
       && fn.closureCaptures.length === 0
+      && !bodyHasInnerFunctions
       && this.s.moduleVarNames.has(fn.name)
       && !fn.name.startsWith("$")
       && !fn.isAsync && !fn.isGenerator;
@@ -723,4 +729,40 @@ export class FunctionWriter implements FunctionHandler {
         break;
     }
   }
+}
+
+/** Check if an IR statement contains nested function expressions or declarations */
+function hasNestedFunctions(stmt: any): boolean {
+  if (!stmt) return false;
+  if (stmt.kind === "FunctionDecl") return true;
+  if (stmt.kind === "ExpressionStmt" && hasNestedFunctionsExpr(stmt.expression)) return true;
+  if (stmt.kind === "Return" && stmt.value && hasNestedFunctionsExpr(stmt.value)) return true;
+  if (stmt.kind === "VarDecl" && stmt.init && hasNestedFunctionsExpr(stmt.init)) return true;
+  if (stmt.kind === "Block") return stmt.body?.some((s: any) => hasNestedFunctions(s)) ?? false;
+  if (stmt.kind === "If") return hasNestedFunctions(stmt.then) || hasNestedFunctions(stmt.else_);
+  if (stmt.kind === "For") return hasNestedFunctions(stmt.body) || (stmt.init && hasNestedFunctions(stmt.init));
+  if (stmt.kind === "While" || stmt.kind === "DoWhile") return hasNestedFunctions(stmt.body);
+  if (stmt.kind === "ForOf") return hasNestedFunctions(stmt.body);
+  if (stmt.kind === "TryCatchFinally") {
+    return stmt.tryBlock?.some((s: any) => hasNestedFunctions(s))
+      || stmt.catchBlock?.some((s: any) => hasNestedFunctions(s))
+      || stmt.finallyBlock?.some((s: any) => hasNestedFunctions(s));
+  }
+  return false;
+}
+
+function hasNestedFunctionsExpr(expr: any): boolean {
+  if (!expr) return false;
+  if (expr.kind === "Function") return true;
+  if (expr.kind === "Call") return hasNestedFunctionsExpr(expr.callee) || expr.args?.some((a: any) => hasNestedFunctionsExpr(a));
+  if (expr.kind === "New") return expr.args?.some((a: any) => hasNestedFunctionsExpr(a));
+  if (expr.kind === "BinaryOp") return hasNestedFunctionsExpr(expr.left) || hasNestedFunctionsExpr(expr.right);
+  if (expr.kind === "UnaryOp") return hasNestedFunctionsExpr(expr.operand);
+  if (expr.kind === "Assignment") return hasNestedFunctionsExpr(expr.value);
+  if (expr.kind === "Conditional") return hasNestedFunctionsExpr(expr.condition) || hasNestedFunctionsExpr(expr.consequent) || hasNestedFunctionsExpr(expr.alternate);
+  if (expr.kind === "ArrayLiteral") return expr.elements?.some((e: any) => hasNestedFunctionsExpr(e));
+  if (expr.kind === "ObjectLiteral") return expr.properties?.some((p: any) => hasNestedFunctionsExpr(p.value));
+  if (expr.kind === "PropertyAccess") return hasNestedFunctionsExpr(expr.object);
+  if (expr.kind === "ElementAccess") return hasNestedFunctionsExpr(expr.object) || hasNestedFunctionsExpr(expr.index);
+  return false;
 }
