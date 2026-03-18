@@ -35,6 +35,7 @@ public static class XhrApi
             url = args.Length > 1 ? args[1].ToStringJS() : "";
             async_ = args.Length > 2 ? args[2].ToBoolean() : true;
             readyState = 1;
+            xhr.Set("readyState", readyState);
             thisArg.Set(new JSString("readyState"), JSNumber.Create(1));
             return JSValue.Undefined;
         }, 2);
@@ -79,12 +80,7 @@ public static class XhrApi
             return JSValue.Undefined;
         }, 0);
 
-        xhr.DefineMethod("getResponseHeader", (thisArg, args) =>
-        {
-            // Simplified — would need to store response headers
-            return JSValue.Null;
-        }, 1);
-
+        xhr.DefineMethod("getResponseHeader", (thisArg, args) => JSValue.Null, 1);
         xhr.DefineMethod("getAllResponseHeaders", (_, __) => new JSString(""));
 
         return xhr;

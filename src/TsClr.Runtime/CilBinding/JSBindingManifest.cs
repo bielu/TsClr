@@ -3,26 +3,17 @@ using System.Reflection;
 namespace TsClr.Runtime.Globals;
 
 /// <summary>
-/// Generates a manifest of all attribute-driven bindings that the CIL emitter
-/// can use to emit direct static calls instead of virtual dispatch.
-///
-/// The manifest maps JavaScript names (e.g. "Math.abs") to .NET method signatures
-/// (e.g. "TsClr.Runtime.Bindings.MathBindings::Abs(float64)") so the compiler
-/// can bypass JSFunction.Call entirely for known builtin calls.
+///     Generates a manifest of all attribute-driven bindings that the CIL emitter
+///     can use to emit direct static calls instead of virtual dispatch.
+///     The manifest maps JavaScript names (e.g. "Math.abs") to .NET method signatures
+///     (e.g. "TsClr.Runtime.Bindings.MathBindings::Abs(float64)") so the compiler
+///     can bypass JSFunction.Call entirely for known builtin calls.
 /// </summary>
 public static class JSBindingManifest
 {
-    public record BindingEntry(
-        string JSPath,          // e.g. "Math.abs" or "setTimeout"
-        string DotNetClass,     // e.g. "TsClr.Runtime.Bindings.MathBindings"
-        string DotNetMethod,    // e.g. "Abs"
-        string[] ParamTypes,    // e.g. ["float64"]
-        string ReturnType       // e.g. "float64" or "void" or "JSValue"
-    );
-
     /// <summary>
-    /// Scan an assembly and return all binding entries.
-    /// The compiler can serialize this to JSON and use it during emission.
+    ///     Scan an assembly and return all binding entries.
+    ///     The compiler can serialize this to JSON and use it during emission.
     /// </summary>
     public static List<BindingEntry> Scan(Assembly assembly)
     {
@@ -77,4 +68,12 @@ public static class JSBindingManifest
         if (string.IsNullOrEmpty(name)) return name;
         return char.ToLowerInvariant(name[0]) + name[1..];
     }
+
+    public record BindingEntry(
+        string JSPath, // e.g. "Math.abs" or "setTimeout"
+        string DotNetClass, // e.g. "TsClr.Runtime.Bindings.MathBindings"
+        string DotNetMethod, // e.g. "Abs"
+        string[] ParamTypes, // e.g. ["float64"]
+        string ReturnType // e.g. "float64" or "void" or "JSValue"
+    );
 }

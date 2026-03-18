@@ -5,23 +5,20 @@ using TsClr.Runtime.Environment;
 namespace TsClr.Runtime.Globals;
 
 /// <summary>
-/// Scans for [JSExport]-attributed classes and installs them into the Realm.
-///
-/// [JSExport] on a class:
-///   No name   → members installed on global object
-///   "Name"    → named JS object (constructor if has public ctor, scope otherwise)
-///
-/// [JSExport] on a member:
-///   Overrides the auto-generated JS name
-///
-/// Public members are exposed by default, camelCased. Use [JSIgnore] to hide.
+///     Scans for [JSExport]-attributed classes and installs them into the Realm.
+///     [JSExport] on a class:
+///     No name   → members installed on global object
+///     "Name"    → named JS object (constructor if has public ctor, scope otherwise)
+///     [JSExport] on a member:
+///     Overrides the auto-generated JS name
+///     Public members are exposed by default, camelCased. Use [JSIgnore] to hide.
 /// </summary>
 public static class JSBindingRegistry
 {
     private static readonly Dictionary<Type, JSObject> _prototypeCache = new();
 
     /// <summary>
-    /// Scan an assembly for all static [JSExport]-attributed classes and install them.
+    ///     Scan an assembly for all static [JSExport]-attributed classes and install them.
     /// </summary>
     public static void Install(Realm realm, Assembly assembly)
     {
@@ -29,13 +26,13 @@ public static class JSBindingRegistry
         {
             if (type.GetCustomAttribute<JSExportAttribute>() == null) continue;
             if (!type.IsAbstract || !type.IsSealed) continue; // static classes only for auto-scan
-            InstallClass(realm, type, instance: null);
+            InstallClass(realm, type, null);
         }
     }
 
     /// <summary>
-    /// Install a [JSExport]-attributed instance.
-    /// AsScope = true → scope object. Otherwise → follows standard rules.
+    ///     Install a [JSExport]-attributed instance.
+    ///     AsScope = true → scope object. Otherwise → follows standard rules.
     /// </summary>
     public static void Install(Realm realm, object instance)
     {
@@ -43,15 +40,15 @@ public static class JSBindingRegistry
     }
 
     /// <summary>
-    /// Install a specific [JSExport]-attributed type.
+    ///     Install a specific [JSExport]-attributed type.
     /// </summary>
     public static void Install(Realm realm, Type type)
     {
-        InstallClass(realm, type, instance: null);
+        InstallClass(realm, type, null);
     }
 
     /// <summary>
-    /// Install all [JSExport] types from the runtime assembly.
+    ///     Install all [JSExport] types from the runtime assembly.
     /// </summary>
     public static void InstallBuiltins(Realm realm)
     {
@@ -63,12 +60,12 @@ public static class JSBindingRegistry
         {
             if (type.GetCustomAttribute<JSExportAttribute>() == null) continue;
             if (type.IsAbstract && type.IsSealed) continue; // skip statics (already handled)
-            InstallClass(realm, type, instance: null);
+            InstallClass(realm, type, null);
         }
     }
 
     /// <summary>
-    /// Wrap a C# instance as a JSValue with its [JSExport] prototype.
+    ///     Wrap a C# instance as a JSValue with its [JSExport] prototype.
     /// </summary>
     public static JSValue Wrap(Realm realm, object instance)
     {
@@ -129,7 +126,7 @@ public static class JSBindingRegistry
     private static void InstallMembersOnScope(JSObject target, Type type, object? instance)
     {
         var bindingFlags = BindingFlags.Public | BindingFlags.DeclaredOnly
-            | (instance != null ? BindingFlags.Instance : BindingFlags.Static);
+                                               | (instance != null ? BindingFlags.Instance : BindingFlags.Static);
 
         foreach (var method in type.GetMethods(bindingFlags))
         {
@@ -169,7 +166,7 @@ public static class JSBindingRegistry
                 jsName, constructorInfo.GetParameters().Length)
             : new JSFunction(
                 (_, _) => throw new JSTypeError($"{jsName} is not a constructor"),
-                jsName, 0);
+                jsName);
 
         ctor.Set("prototype", JSValue.FromObject(proto));
 
@@ -178,7 +175,7 @@ public static class JSBindingRegistry
         {
             if (sm.IsSpecialName) continue;
             if (sm.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
-            ctor.DefineMethod(GetJSName(sm), BuildTrampoline(sm, instance: null), sm.GetParameters().Length);
+            ctor.DefineMethod(GetJSName(sm), BuildTrampoline(sm, null), sm.GetParameters().Length);
         }
 
         // Static properties → constructor properties
@@ -210,7 +207,8 @@ public static class JSBindingRegistry
             }, method.GetParameters().Length);
         }
 
-        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        foreach (var prop in
+                 type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
             if (prop.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
             var jsName = GetJSName(prop);
@@ -218,13 +216,13 @@ public static class JSBindingRegistry
             proto.DefineOwnProperty(jsName, new PropertyDescriptor
             {
                 Getter = new JSFunction((thisArg, _) =>
-                {
-                    if (thisArg.Type != JSType.Object) return JSValue.Undefined;
-                    var backing = thisArg.AsObject().GetInternalSlot<object>("[[Backing]]");
-                    return backing != null ? ConvertToJSValue(capturedProp.GetValue(backing)) : JSValue.Undefined;
-                }, $"get {jsName}", 0),
+                    {
+                        if (thisArg.Type != JSType.Object) return JSValue.Undefined;
+                        var backing = thisArg.AsObject().GetInternalSlot<object>("[[Backing]]");
+                        return backing != null ? ConvertToJSValue(capturedProp.GetValue(backing)) : JSValue.Undefined;
+                    }, $"get {jsName}"),
                 Enumerable = true,
-                Configurable = true,
+                Configurable = true
             });
         }
 
@@ -236,11 +234,12 @@ public static class JSBindingRegistry
     {
         var parameters = constructorInfo.GetParameters();
         var nativeArgs = new object?[parameters.Length];
-        for (int i = 0; i < parameters.Length; i++)
+        for (var i = 0; i < parameters.Length; i++)
         {
             var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
             nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
         }
+
         var backing = constructorInfo.Invoke(nativeArgs);
 
         var obj = realm.CreateObject();
@@ -253,11 +252,12 @@ public static class JSBindingRegistry
     {
         var parameters = method.GetParameters();
         var nativeArgs = new object?[parameters.Length];
-        for (int i = 0; i < parameters.Length; i++)
+        for (var i = 0; i < parameters.Length; i++)
         {
             var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
             nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
         }
+
         var result = method.Invoke(instance, nativeArgs);
         return ConvertToJSValue(result);
     }
@@ -272,13 +272,17 @@ public static class JSBindingRegistry
     }
 
     private static bool HasPublicConstructor(Type type)
-        => type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Length > 0;
+    {
+        return type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Length > 0;
+    }
 
     private static bool HasInstanceMembers(Type type)
-        => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Any(m => !m.IsSpecialName && m.GetCustomAttribute<JSIgnoreAttribute>() == null)
-        || type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Any(p => p.GetCustomAttribute<JSIgnoreAttribute>() == null);
+    {
+        return type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                   .Any(m => !m.IsSpecialName && m.GetCustomAttribute<JSIgnoreAttribute>() == null)
+               || type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                   .Any(p => p.GetCustomAttribute<JSIgnoreAttribute>() == null);
+    }
 
     private static JSObject ResolveOrCreateScope(Realm realm, string name)
     {
@@ -301,11 +305,12 @@ public static class JSBindingRegistry
         return (thisArg, args) =>
         {
             var nativeArgs = new object?[parameters.Length];
-            for (int i = 0; i < parameters.Length; i++)
+            for (var i = 0; i < parameters.Length; i++)
             {
                 var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
                 nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
             }
+
             var result = method.Invoke(instance, nativeArgs);
             return ConvertToJSValue(result);
         };
@@ -318,58 +323,111 @@ public static class JSBindingRegistry
         if (parameters.Length == 0)
         {
             if (returnType == typeof(double))
-            { var fn = (Func<double>)Delegate.CreateDelegate(typeof(Func<double>), method); return (_, __) => JSValue.FromDouble(fn()); }
+            {
+                var fn = (Func<double>)Delegate.CreateDelegate(typeof(Func<double>), method);
+                return (_, __) => JSValue.FromDouble(fn());
+            }
+
             if (returnType == typeof(string))
-            { var fn = (Func<string>)Delegate.CreateDelegate(typeof(Func<string>), method); return (_, __) => JSValue.FromString(fn()); }
+            {
+                var fn = (Func<string>)Delegate.CreateDelegate(typeof(Func<string>), method);
+                return (_, __) => JSValue.FromString(fn());
+            }
+
             if (returnType == typeof(void))
-            { var fn = (Action)Delegate.CreateDelegate(typeof(Action), method); return (_, __) => { fn(); return JSValue.Undefined; }; }
+            {
+                var fn = (Action)Delegate.CreateDelegate(typeof(Action), method);
+                return (_, __) =>
+                {
+                    fn();
+                    return JSValue.Undefined;
+                };
+            }
         }
 
         // Fast path: single double param
         if (parameters.Length == 1 && parameters[0].ParameterType == typeof(double))
         {
             if (returnType == typeof(double))
-            { var fn = (Func<double, double>)Delegate.CreateDelegate(typeof(Func<double, double>), method); return (_, args) => JSValue.FromDouble(fn(args.Length > 0 ? args[0].ToNumber() : double.NaN)); }
+            {
+                var fn = (Func<double, double>)Delegate.CreateDelegate(typeof(Func<double, double>), method);
+                return (_, args) => JSValue.FromDouble(fn(args.Length > 0 ? args[0].ToNumber() : double.NaN));
+            }
+
             if (returnType == typeof(bool))
-            { var fn = (Func<double, bool>)Delegate.CreateDelegate(typeof(Func<double, bool>), method); return (_, args) => JSValue.FromBool(fn(args.Length > 0 ? args[0].ToNumber() : double.NaN)); }
+            {
+                var fn = (Func<double, bool>)Delegate.CreateDelegate(typeof(Func<double, bool>), method);
+                return (_, args) => JSValue.FromBool(fn(args.Length > 0 ? args[0].ToNumber() : double.NaN));
+            }
+
             if (returnType == typeof(void))
-            { var fn = (Action<double>)Delegate.CreateDelegate(typeof(Action<double>), method); return (_, args) => { fn(args.Length > 0 ? args[0].ToNumber() : 0); return JSValue.Undefined; }; }
+            {
+                var fn = (Action<double>)Delegate.CreateDelegate(typeof(Action<double>), method);
+                return (_, args) =>
+                {
+                    fn(args.Length > 0 ? args[0].ToNumber() : 0);
+                    return JSValue.Undefined;
+                };
+            }
         }
 
         // Fast path: two double params
-        if (parameters.Length == 2 && parameters[0].ParameterType == typeof(double) && parameters[1].ParameterType == typeof(double))
-        {
+        if (parameters.Length == 2 && parameters[0].ParameterType == typeof(double) &&
+            parameters[1].ParameterType == typeof(double))
             if (returnType == typeof(double))
-            { var fn = (Func<double, double, double>)Delegate.CreateDelegate(typeof(Func<double, double, double>), method); return (_, args) => JSValue.FromDouble(fn(args.Length > 0 ? args[0].ToNumber() : double.NaN, args.Length > 1 ? args[1].ToNumber() : double.NaN)); }
-        }
+            {
+                var fn = (Func<double, double, double>)Delegate.CreateDelegate(typeof(Func<double, double, double>),
+                    method);
+                return (_, args) => JSValue.FromDouble(fn(args.Length > 0 ? args[0].ToNumber() : double.NaN,
+                    args.Length > 1 ? args[1].ToNumber() : double.NaN));
+            }
 
         // Fast path: single string param
         if (parameters.Length == 1 && parameters[0].ParameterType == typeof(string))
         {
             if (returnType == typeof(string))
-            { var fn = (Func<string, string>)Delegate.CreateDelegate(typeof(Func<string, string>), method); return (_, args) => JSValue.FromString(fn(args.Length > 0 ? args[0].ToStringJS() : "undefined")); }
+            {
+                var fn = (Func<string, string>)Delegate.CreateDelegate(typeof(Func<string, string>), method);
+                return (_, args) => JSValue.FromString(fn(args.Length > 0 ? args[0].ToStringJS() : "undefined"));
+            }
+
             if (returnType == typeof(double))
-            { var fn = (Func<string, double>)Delegate.CreateDelegate(typeof(Func<string, double>), method); return (_, args) => JSValue.FromDouble(fn(args.Length > 0 ? args[0].ToStringJS() : "undefined")); }
+            {
+                var fn = (Func<string, double>)Delegate.CreateDelegate(typeof(Func<string, double>), method);
+                return (_, args) => JSValue.FromDouble(fn(args.Length > 0 ? args[0].ToStringJS() : "undefined"));
+            }
         }
 
         // Fast path: single JSValue[] param (variadic)
         if (parameters.Length == 1 && parameters[0].ParameterType == typeof(JSValue[]))
         {
             if (returnType == typeof(double))
-            { var fn = (Func<JSValue[], double>)Delegate.CreateDelegate(typeof(Func<JSValue[], double>), method); return (_, args) => JSValue.FromDouble(fn(args)); }
+            {
+                var fn = (Func<JSValue[], double>)Delegate.CreateDelegate(typeof(Func<JSValue[], double>), method);
+                return (_, args) => JSValue.FromDouble(fn(args));
+            }
+
             if (returnType == typeof(void))
-            { var fn = (Action<JSValue[]>)Delegate.CreateDelegate(typeof(Action<JSValue[]>), method); return (_, args) => { fn(args); return JSValue.Undefined; }; }
+            {
+                var fn = (Action<JSValue[]>)Delegate.CreateDelegate(typeof(Action<JSValue[]>), method);
+                return (_, args) =>
+                {
+                    fn(args);
+                    return JSValue.Undefined;
+                };
+            }
         }
 
         // General fallback
         return (thisArg, args) =>
         {
             var nativeArgs = new object?[parameters.Length];
-            for (int i = 0; i < parameters.Length; i++)
+            for (var i = 0; i < parameters.Length; i++)
             {
                 var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
                 nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
             }
+
             var result = method.Invoke(null, nativeArgs);
             return ConvertToJSValue(result);
         };
@@ -393,6 +451,7 @@ public static class JSBindingRegistry
             Array.Copy(allArgs, index, rest, 0, rest.Length);
             return rest;
         }
+
         return value;
     }
 

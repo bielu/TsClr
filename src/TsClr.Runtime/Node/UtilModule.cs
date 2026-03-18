@@ -64,9 +64,9 @@ public static class UtilModule
             var types = Realm.Current.CreateObject();
             types.DefineMethod("isDate", (_, a) => JSValue.False); // stub
             types.DefineMethod("isRegExp", (_, a) =>
-                JSValue.FromBool(a.Length > 0 && a[0] is TsClr.Runtime.JSRegExp), 1);
+                JSValue.FromBool(a.Length > 0 && a[0] is JSRegExp), 1);
             types.DefineMethod("isPromise", (_, a) =>
-                JSValue.FromBool(a.Length > 0 && a[0] is TsClr.Runtime.Async.JSPromise), 1);
+                JSValue.FromBool(a.Length > 0 && a[0] is Async.JSPromise), 1);
             return types;
         });
 

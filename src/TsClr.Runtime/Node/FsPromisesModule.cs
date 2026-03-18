@@ -158,7 +158,7 @@ public static class FsPromisesModule
                         File.Delete(targetPath);
                     EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined));
                 }
-                catch (Exception ex) when (force)
+                catch (Exception) when (force)
                 {
                     EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined));
                 }
