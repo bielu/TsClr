@@ -159,17 +159,19 @@ public class Realm
 
     private void InstallWebApis()
     {
-        // Constructor-based Web APIs that need prototype chains
+        // FetchApi needs HttpClient injection
         new WebApis.FetchApi(SharedHttpClient).Install(this);
-        WebApis.UrlApi.Install(this);
-        // AbortController and AbortSignal are auto-installed via [JSObject] in InstallBuiltins
+
+        // These still use old-style Install() — to be migrated to [JSExport]
         WebApis.CryptoApi.Install(this);
-        WebApis.StreamsApi.Install(this);
         WebApis.BlobApi.Install(this);
         WebApis.EventTargetApi.Install(this);
-        WebApis.CompressionApi.Install(this);
         WebApis.XhrApi.Install(this, SharedHttpClient);
         WebApis.FormDataApi.Install(this);
+
+        // Auto-installed via [JSExport] in InstallBuiltins:
+        // AbortController, AbortSignal, CompressionStream, DecompressionStream,
+        // URL, URLSearchParams, ReadableStream, WritableStream, TransformStream
 
         // structuredClone
         GlobalObject.DefineMethod("structuredClone", (_, args) =>

@@ -1,139 +1,163 @@
-using TsClr.Runtime;
-using TsClr.Runtime.Environment;
+using TsClr.Runtime.Globals;
 
 namespace TsClr.Runtime.WebApis;
 
 /// <summary>
-/// URL and URLSearchParams Web APIs.
+/// URL Web API — wraps System.Uri.
 /// </summary>
-public static class UrlApi
+[JSExport("URL")]
+public class UrlBinding
 {
-    private const string SearchParamsSlot = "[[SearchParams]]";
+    private Uri _uri;
 
-    public static void Install(Realm realm)
-    {
-        var urlProto = CreateUrlPrototype(realm);
-        var uspProto = CreateUrlSearchParamsPrototype(realm);
-
-        // URL constructor
-        var urlCtor = new JSFunction(
-            (_, args) => CreateUrl(realm, urlProto, uspProto, args),
-            (args, _) => CreateUrl(realm, urlProto, uspProto, args),
-            "URL", 1
-        );
-        urlCtor.Set("prototype", urlProto);
-        realm.GlobalObject.Set("URL", urlCtor);
-
-        // URLSearchParams constructor
-        var uspCtor = new JSFunction(
-            (_, args) => CreateUrlSearchParams(realm, uspProto, args),
-            (args, _) => CreateUrlSearchParams(realm, uspProto, args),
-            "URLSearchParams", 0
-        );
-        uspCtor.Set("prototype", uspProto);
-        realm.GlobalObject.Set("URLSearchParams", uspCtor);
-    }
-
-    private static JSObject CreateUrl(Realm realm, JSObject urlProto, JSObject uspProto, JSValue[] args)
+    public UrlBinding(JSValue[] args)
     {
         var urlStr = args.Length > 0 ? args[0].ToStringJS() : "";
         var baseStr = args.Length > 1 && !args[1].IsNullOrUndefined ? args[1].ToStringJS() : null;
 
-        Uri uri;
         try
         {
-            if (baseStr != null)
-                uri = new Uri(new Uri(baseStr), urlStr);
-            else
-                uri = new Uri(urlStr);
+            _uri = baseStr != null ? new Uri(new Uri(baseStr), urlStr) : new Uri(urlStr);
         }
         catch
         {
             throw new JSTypeError($"Invalid URL: {urlStr}");
         }
-
-        var obj = realm.CreateObject();
-        obj.Prototype = urlProto;
-
-        // Store the URI for later use
-        SetUrlProperties(obj, uri);
-
-        // Create searchParams
-        var sp = CreateUrlSearchParams(realm, uspProto, uri.Query.Length > 1
-            ? [new JSString(uri.Query.Substring(1))]
-            : []);
-        obj.Set("searchParams", sp);
-
-        return obj;
     }
 
-    private static void SetUrlProperties(JSObject obj, Uri uri)
+    public string Href => _uri.ToString();
+    public string Protocol => _uri.Scheme + ":";
+    public string Host => _uri.IsDefaultPort ? _uri.Host : $"{_uri.Host}:{_uri.Port}";
+    public string Hostname => _uri.Host;
+    public string Port => _uri.IsDefaultPort ? "" : _uri.Port.ToString();
+    public string Pathname => _uri.AbsolutePath;
+    public string Search => _uri.Query;
+    public string Hash => _uri.Fragment;
+    public string Origin => $"{_uri.Scheme}://{(_uri.IsDefaultPort ? _uri.Host : $"{_uri.Host}:{_uri.Port}")}";
+    public string Username => Uri.UnescapeDataString(_uri.UserInfo.Split(':')[0]);
+    public string Password => _uri.UserInfo.Contains(':') ? Uri.UnescapeDataString(_uri.UserInfo.Split(':')[1]) : "";
+
+    public UrlSearchParams SearchParams => new(_uri.Query.TrimStart('?'));
+
+    [JSExport("toString")] public string ToUrlString() => Href;
+    [JSExport("toJSON")] public string ToJSON() => Href;
+}
+
+/// <summary>
+/// URLSearchParams Web API.
+/// </summary>
+[JSExport("URLSearchParams")]
+public class UrlSearchParams
+{
+    private readonly List<(string Key, string Value)> _entries = new();
+
+    public UrlSearchParams(JSValue[] args)
     {
-        obj.Set("href", uri.ToString());
-        obj.Set("protocol", uri.Scheme + ":");
-        obj.Set("host", uri.IsDefaultPort ? uri.Host : $"{uri.Host}:{uri.Port}");
-        obj.Set("hostname", uri.Host);
-        obj.Set("port", uri.IsDefaultPort ? "" : uri.Port.ToString());
-        obj.Set("pathname", uri.AbsolutePath);
-        obj.Set("search", uri.Query);
-        obj.Set("hash", uri.Fragment);
-        obj.Set("origin", $"{uri.Scheme}://{(uri.IsDefaultPort ? uri.Host : $"{uri.Host}:{uri.Port}")}");
-        obj.Set("username", Uri.UnescapeDataString(uri.UserInfo.Split(':')[0]));
-        obj.Set("password", uri.UserInfo.Contains(':') ? Uri.UnescapeDataString(uri.UserInfo.Split(':')[1]) : "");
-    }
-
-    private static JSObject CreateUrlPrototype(Realm realm)
-    {
-        var proto = new JSObject
-        {
-            Prototype = realm.ObjectPrototype
-        };
-
-        proto.DefineMethod("toString", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-                return obj.Get("href");
-            return new JSString("");
-        });
-
-        proto.DefineMethod("toJSON", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-                return obj.Get("href");
-            return new JSString("");
-        });
-
-        return proto;
-    }
-
-    internal static JSObject CreateUrlSearchParams(Realm realm, JSObject proto, JSValue[] args)
-    {
-        var obj = realm.CreateObject();
-        obj.Prototype = proto;
-        var pairs = new List<(string Key, string Value)>();
-        obj.SetInternalSlot(SearchParamsSlot, pairs);
-
         if (args.Length > 0 && !args[0].IsNullOrUndefined)
         {
             var init = args[0];
             if (init.Type == JSType.String)
             {
-                ParseQueryString(init.AsString(), pairs);
+                ParseQueryString(init.AsString());
             }
             else if (init.Type == JSType.Object && init.AsObject() is JSObject initObj)
             {
                 foreach (var key in initObj.OwnPropertyKeys())
                 {
                     var val = initObj.Get(key).ToStringJS();
-                    pairs.Add((key, val));
+                    _entries.Add((key, val));
                 }
             }
         }
-
-        return obj;
     }
 
-    private static void ParseQueryString(string qs, List<(string Key, string Value)> pairs)
+    internal UrlSearchParams(string init)
+    {
+        ParseQueryString(init);
+    }
+
+    public JSValue Get(string key)
+    {
+        var found = _entries.Find(p => p.Key == key);
+        return found.Key != null ? new JSString(found.Value) : JSValue.Null;
+    }
+
+    public JSValue GetAll(string key)
+    {
+        var realm = Environment.Realm.Current;
+        var arr = realm.CreateArray();
+        foreach (var p in _entries.Where(p => p.Key == key))
+            arr.Push(new JSString(p.Value));
+        return arr;
+    }
+
+    public bool Has(string key) => _entries.Any(p => p.Key == key);
+
+    public void Set(string key, string value)
+    {
+        var idx = _entries.FindIndex(p => p.Key == key);
+        if (idx >= 0)
+        {
+            _entries.RemoveAll(p => p.Key == key);
+            _entries.Insert(Math.Min(idx, _entries.Count), (key, value));
+        }
+        else
+        {
+            _entries.Add((key, value));
+        }
+    }
+
+    public void Append(string key, string value) => _entries.Add((key, value));
+
+    public void Delete(string key) => _entries.RemoveAll(p => p.Key == key);
+
+    public void Sort() => _entries.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.Ordinal));
+
+    public JSValue Entries()
+    {
+        var realm = Environment.Realm.Current;
+        var arr = realm.CreateArray();
+        foreach (var p in _entries)
+        {
+            var entry = realm.CreateArray();
+            entry.Push(new JSString(p.Key));
+            entry.Push(new JSString(p.Value));
+            arr.Push(entry);
+        }
+        return arr;
+    }
+
+    public JSValue Keys()
+    {
+        var realm = Environment.Realm.Current;
+        var arr = realm.CreateArray();
+        foreach (var p in _entries) arr.Push(new JSString(p.Key));
+        return arr;
+    }
+
+    public JSValue Values()
+    {
+        var realm = Environment.Realm.Current;
+        var arr = realm.CreateArray();
+        foreach (var p in _entries) arr.Push(new JSString(p.Value));
+        return arr;
+    }
+
+    public void ForEach(JSValue[] args)
+    {
+        var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+        if (!callback.IsCallable) return;
+
+        // Use a snapshot to allow mutation during iteration
+        foreach (var p in _entries.ToArray())
+            callback.Call(JSValue.Undefined, [new JSString(p.Value), new JSString(p.Key)]);
+    }
+
+    [JSExport("toString")]
+    public string ToSearchString() =>
+        string.Join("&", _entries.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}"));
+
+    private void ParseQueryString(string qs)
     {
         if (qs.StartsWith("?")) qs = qs.Substring(1);
         if (string.IsNullOrEmpty(qs)) return;
@@ -142,215 +166,9 @@ public static class UrlApi
         {
             var eq = part.IndexOf('=');
             if (eq >= 0)
-                pairs.Add((Uri.UnescapeDataString(part.Substring(0, eq)), Uri.UnescapeDataString(part.Substring(eq + 1))));
+                _entries.Add((Uri.UnescapeDataString(part.Substring(0, eq)), Uri.UnescapeDataString(part.Substring(eq + 1))));
             else
-                pairs.Add((Uri.UnescapeDataString(part), ""));
+                _entries.Add((Uri.UnescapeDataString(part), ""));
         }
-    }
-
-    private static JSObject CreateUrlSearchParamsPrototype(Realm realm)
-    {
-        var proto = new JSObject
-        {
-            Prototype = realm.ObjectPrototype
-        };
-
-        proto.DefineMethod("append", (thisArg, args) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var name = args.Length > 0 ? args[0].ToStringJS() : "";
-                    var value = args.Length > 1 ? args[1].ToStringJS() : "";
-                    pairs.Add((name, value));
-                }
-            }
-            return JSValue.Undefined;
-        }, 2);
-
-        proto.DefineMethod("delete", (thisArg, args) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var name = args.Length > 0 ? args[0].ToStringJS() : "";
-                    pairs.RemoveAll(p => p.Key == name);
-                }
-            }
-            return JSValue.Undefined;
-        }, 1);
-
-        proto.DefineMethod("get", (thisArg, args) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var name = args.Length > 0 ? args[0].ToStringJS() : "";
-                    var found = pairs.Find(p => p.Key == name);
-                    if (found.Key != null) return new JSString(found.Value);
-                }
-            }
-            return JSValue.Null;
-        }, 1);
-
-        proto.DefineMethod("getAll", (thisArg, args) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var name = args.Length > 0 ? args[0].ToStringJS() : "";
-                    var arr = realm.CreateArray();
-                    foreach (var p in pairs.Where(p => p.Key == name))
-                        arr.Push(new JSString(p.Value));
-                    return arr;
-                }
-            }
-            return realm.CreateArray();
-        }, 1);
-
-        proto.DefineMethod("has", (thisArg, args) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var name = args.Length > 0 ? args[0].ToStringJS() : "";
-                    return JSValue.FromBool(pairs.Any(p => p.Key == name));
-                }
-            }
-            return JSValue.False;
-        }, 1);
-
-        proto.DefineMethod("set", (thisArg, args) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var name = args.Length > 0 ? args[0].ToStringJS() : "";
-                    var value = args.Length > 1 ? args[1].ToStringJS() : "";
-                    var idx = pairs.FindIndex(p => p.Key == name);
-                    if (idx >= 0)
-                    {
-                        // Remove all with this name, set at first position
-                        pairs.RemoveAll(p => p.Key == name);
-                        pairs.Insert(Math.Min(idx, pairs.Count), (name, value));
-                    }
-                    else
-                    {
-                        pairs.Add((name, value));
-                    }
-                }
-            }
-            return JSValue.Undefined;
-        }, 2);
-
-        proto.DefineMethod("sort", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    pairs.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.Ordinal));
-                }
-            }
-            return JSValue.Undefined;
-        });
-
-        proto.DefineMethod("toString", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    return new JSString(string.Join("&",
-                        pairs.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}")));
-                }
-            }
-            return new JSString("");
-        });
-
-        proto.DefineMethod("entries", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var arr = realm.CreateArray();
-                    foreach (var p in pairs)
-                    {
-                        var entry = realm.CreateArray();
-                        entry.Push(new JSString(p.Key));
-                        entry.Push(new JSString(p.Value));
-                        arr.Push(entry);
-                    }
-                    return arr;
-                }
-            }
-            return realm.CreateArray();
-        });
-
-        proto.DefineMethod("keys", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var arr = realm.CreateArray();
-                    foreach (var p in pairs) arr.Push(new JSString(p.Key));
-                    return arr;
-                }
-            }
-            return realm.CreateArray();
-        });
-
-        proto.DefineMethod("values", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var arr = realm.CreateArray();
-                    foreach (var p in pairs) arr.Push(new JSString(p.Value));
-                    return arr;
-                }
-            }
-            return realm.CreateArray();
-        });
-
-        proto.DefineMethod("forEach", (thisArg, args) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var pairs = obj.GetInternalSlot<List<(string Key, string Value)>>(SearchParamsSlot);
-                if (pairs != null)
-                {
-                    var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-                    if (callback.IsCallable)
-                    {
-                        foreach (var p in pairs.ToArray())
-                            callback.Call(thisArg, [new JSString(p.Value), new JSString(p.Key), thisArg]);
-                    }
-                }
-            }
-            return JSValue.Undefined;
-        }, 1);
-
-        return proto;
     }
 }
