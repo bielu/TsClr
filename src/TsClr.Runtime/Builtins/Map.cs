@@ -11,19 +11,19 @@ namespace TsClr.Runtime.Builtins;
 [JSExport("Map")]
 public class Map
 {
-    private readonly Dictionary<string, JSValue> _store = new();
+    private readonly Dictionary<JSValue, JSValue> _store = new(JSValueEqualityComparer.Instance);
 
     public int Size => _store.Count;
 
     public JSValue Get(JSValue[] args)
     {
-        var key = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        var key = args.Length > 0 ? args[0] : JSValue.Undefined;
         return _store.TryGetValue(key, out var val) ? val : JSValue.Undefined;
     }
 
     public Map Set(JSValue[] args)
     {
-        var key = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        var key = args.Length > 0 ? args[0] : JSValue.Undefined;
         var value = args.Length > 1 ? args[1] : JSValue.Undefined;
         _store[key] = value;
         return this;
@@ -31,14 +31,14 @@ public class Map
 
     public bool Has(JSValue[] args)
     {
-        var key = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        var key = args.Length > 0 ? args[0] : JSValue.Undefined;
         return _store.ContainsKey(key);
     }
 
     [JSExport("delete")]
     public bool Remove(JSValue[] args)
     {
-        var key = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        var key = args.Length > 0 ? args[0] : JSValue.Undefined;
         return _store.Remove(key);
     }
 
@@ -53,7 +53,7 @@ public class Map
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         var thisWrapped = JSBindingRegistry.Wrap(Realm.Current, this);
         foreach (var kv in _store)
-            callback.Call(JSValue.Undefined, [kv.Value, new JSString(kv.Key), thisWrapped]);
+            callback.Call(JSValue.Undefined, [kv.Value, kv.Key, thisWrapped]);
         return JSValue.Undefined;
     }
 
@@ -64,7 +64,7 @@ public class Map
         return IteratorHelpers.CreateIterator(realm, entries, kv =>
         {
             var pair = realm.CreateArray();
-            pair.Push(new JSString(kv.Key));
+            pair.Push(kv.Key);
             pair.Push(kv.Value);
             return pair;
         });
@@ -74,7 +74,7 @@ public class Map
     {
         var realm = Realm.Current;
         var entries = _store.ToList();
-        return IteratorHelpers.CreateIterator(realm, entries, kv => new JSString(kv.Key));
+        return IteratorHelpers.CreateIterator(realm, entries, kv => kv.Key);
     }
 
     public JSObject Values(JSValue[] args)
@@ -95,7 +95,7 @@ public class Map
             for (int i = 0; i < arr.ArrayLength; i++)
             {
                 var elem = arr.GetIndex(i);
-                var key = keyFn.Call(JSValue.Undefined, [elem, JSNumber.Create(i)]).ToStringJS();
+                var key = keyFn.Call(JSValue.Undefined, [elem, JSNumber.Create(i)]);
                 if (!mapBinding._store.TryGetValue(key, out var group))
                 {
                     group = Realm.Current.CreateArray();

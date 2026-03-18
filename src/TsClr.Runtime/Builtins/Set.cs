@@ -11,27 +11,27 @@ namespace TsClr.Runtime.Builtins;
 [JSExport("Set")]
 public class Set
 {
-    private readonly HashSet<string> _store = new();
+    private readonly HashSet<JSValue> _store = new(JSValueEqualityComparer.Instance);
 
     public int Size => _store.Count;
 
     public Set Add(JSValue[] args)
     {
-        var val = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        var val = args.Length > 0 ? args[0] : JSValue.Undefined;
         _store.Add(val);
         return this;
     }
 
     public bool Has(JSValue[] args)
     {
-        var val = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        var val = args.Length > 0 ? args[0] : JSValue.Undefined;
         return _store.Contains(val);
     }
 
     [JSExport("delete")]
     public bool Remove(JSValue[] args)
     {
-        var val = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        var val = args.Length > 0 ? args[0] : JSValue.Undefined;
         return _store.Remove(val);
     }
 
@@ -46,7 +46,7 @@ public class Set
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         var thisWrapped = JSBindingRegistry.Wrap(Realm.Current, this);
         foreach (var val in _store)
-            callback.Call(JSValue.Undefined, [new JSString(val), new JSString(val), thisWrapped]);
+            callback.Call(JSValue.Undefined, [val, val, thisWrapped]);
         return JSValue.Undefined;
     }
 
@@ -57,8 +57,8 @@ public class Set
         return IteratorHelpers.CreateIterator(realm, items, v =>
         {
             var pair = realm.CreateArray();
-            pair.Push(new JSString(v));
-            pair.Push(new JSString(v));
+            pair.Push(v);
+            pair.Push(v);
             return pair;
         });
     }
@@ -67,14 +67,14 @@ public class Set
     {
         var realm = Realm.Current;
         var items = _store.ToList();
-        return IteratorHelpers.CreateIterator(realm, items, v => new JSString(v));
+        return IteratorHelpers.CreateIterator(realm, items, v => v);
     }
 
     public JSObject Values(JSValue[] args)
     {
         var realm = Realm.Current;
         var items = _store.ToList();
-        return IteratorHelpers.CreateIterator(realm, items, v => new JSString(v));
+        return IteratorHelpers.CreateIterator(realm, items, v => v);
     }
 
     public Set Union(JSValue[] args)
@@ -140,17 +140,17 @@ public class Set
     }
 
     [JSIgnore]
-    public HashSet<string> GetStore() => _store;
+    public HashSet<JSValue> GetStore() => _store;
 
-    private static HashSet<string> GetOtherStore(JSValue[] args)
+    private static HashSet<JSValue> GetOtherStore(JSValue[] args)
     {
-        if (args.Length == 0) return new HashSet<string>();
+        if (args.Length == 0) return new HashSet<JSValue>(JSValueEqualityComparer.Instance);
         var arg = args[0];
         if (arg.Type == JSType.Object && arg.AsObject() is JSObject obj)
         {
             var backing = obj.GetInternalSlot<object>("[[Backing]]");
             if (backing is Set sb) return sb._store;
         }
-        return new HashSet<string>();
+        return new HashSet<JSValue>(JSValueEqualityComparer.Instance);
     }
 }

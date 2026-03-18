@@ -30,18 +30,6 @@ public class Realm
     private void InitializePrototypes()
     {
         ObjectPrototype = new JSObject();
-        ObjectPrototype.DefineMethod("toString", (thisArg, _) =>
-            new JSString("[object Object]"));
-        ObjectPrototype.DefineMethod("valueOf", (thisArg, _) => thisArg);
-        ObjectPrototype.DefineMethod("hasOwnProperty", (thisArg, args) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var key = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-                return JSValue.FromBool(obj.GetOwnPropertyDescriptor(key) != null);
-            }
-            return JSValue.False;
-        }, 1);
 
         ArrayPrototype = Builtins.ArrayPrototype.Create();
         ArrayPrototype.Prototype = ObjectPrototype;
@@ -91,47 +79,6 @@ public class Realm
         // Auto-installed via [JSExport] in InstallBuiltins:
         // AbortController, AbortSignal, CompressionStream, DecompressionStream,
         // URL, URLSearchParams, ReadableStream, WritableStream, TransformStream
-
-        // structuredClone
-        GlobalObject.DefineMethod("structuredClone", (_, args) =>
-        {
-            var value = args.Length > 0 ? args[0] : JSValue.Undefined;
-            return StructuredClone(value, new Dictionary<JSObject, JSObject>());
-        }, 1);
-    }
-
-    private static JSValue StructuredClone(JSValue value, Dictionary<JSObject, JSObject> visited)
-    {
-        if (value.Type != JSType.Object || value.IsNullOrUndefined) return value;
-        var obj = value.AsObject();
-        if (visited.TryGetValue(obj, out var existing)) return JSValue.FromObject(existing);
-
-        if (obj is JSArray srcArr)
-        {
-            var r = Current;
-            var newArr = r.CreateArray();
-            visited[obj] = newArr;
-            for (int i = 0; i < srcArr.ArrayLength; i++)
-                newArr.Push(StructuredClone(srcArr.GetIndex(i), visited));
-            foreach (var key in srcArr.OwnPropertyKeys())
-            {
-                if (uint.TryParse(key, out _) || key == "length") continue;
-                var desc = srcArr.GetOwnPropertyDescriptor(key);
-                if (desc != null && desc.Enumerable)
-                    newArr.Set(key, StructuredClone(desc.Value ?? JSValue.Undefined, visited));
-            }
-            return JSValue.FromObject(newArr);
-        }
-
-        var clone = Current.CreateObject();
-        visited[obj] = clone;
-        foreach (var key in obj.OwnPropertyKeys())
-        {
-            var desc = obj.GetOwnPropertyDescriptor(key);
-            if (desc != null && desc.Enumerable && desc.IsDataDescriptor)
-                clone.Set(key, StructuredClone(desc.Value ?? JSValue.Undefined, visited));
-        }
-        return JSValue.FromObject(clone);
     }
 
     public static Realm CreateDefault()

@@ -52,19 +52,22 @@ public static class JSBindingRegistry
     /// </summary>
     public static void InstallBuiltins(Realm realm)
     {
-        Install(realm, typeof(JSBindingRegistry).Assembly);
+        var assembly = typeof(JSBindingRegistry).Assembly;
+        var iface = typeof(ICreatePrototype);
 
-        // Also install non-static [JSExport] classes that have parameterless constructors
-        // (constructable JS objects like AbortController, AbortSignal)
-        foreach (var type in typeof(JSBindingRegistry).Assembly.GetTypes())
+        foreach (var type in assembly.GetTypes())
         {
-            if (type.GetCustomAttribute<JSExportAttribute>() == null) continue;
-            if (type.IsAbstract && type.IsSealed) continue; // skip statics (already handled)
-            InstallClass(realm, type, null);
-        }
+            // [JSExport] types — both static and non-static in one pass
+            if (type.GetCustomAttribute<JSExportAttribute>() != null)
+                InstallClass(realm, type, null);
 
-        // Auto-discover ICreatePrototype implementations for manual prototype configuration
-        InstallPrototypeCreators(realm, typeof(JSBindingRegistry).Assembly);
+            // ICreatePrototype implementations
+            if (!type.IsAbstract && !type.IsInterface && iface.IsAssignableFrom(type))
+            {
+                var registerMethod = type.GetMethod("Register", BindingFlags.Public | BindingFlags.Static, [typeof(Realm)]);
+                registerMethod?.Invoke(null, [realm]);
+            }
+        }
     }
 
     /// <summary>

@@ -149,14 +149,7 @@ public static class Fs
             var encProp = opt.Get("encoding");
             if (!encProp.IsNullOrUndefined) enc = encProp.ToStringJS();
         }
-        return enc?.ToLowerInvariant() switch
-        {
-            "utf-8" or "utf8" => System.Text.Encoding.UTF8,
-            "ascii" => System.Text.Encoding.ASCII,
-            "latin1" or "binary" => System.Text.Encoding.Latin1,
-            "utf-16le" or "ucs2" or "ucs-2" => System.Text.Encoding.Unicode,
-            _ => enc != null ? System.Text.Encoding.UTF8 : null,
-        };
+        return enc != null ? EncodingHelper.ResolveEncoding(enc) : null;
     }
 
     [JSIgnore]

@@ -243,22 +243,7 @@ public class ArrayPrototype : ICreatePrototype
         for (int i = 0; i < arr.ArrayLength; i++)
             elements.Add(arr.GetIndex(i));
 
-        elements.Sort((a, b) =>
-        {
-            if (a.IsNullOrUndefined && b.IsNullOrUndefined) return 0;
-            if (a.IsNullOrUndefined) return 1;
-            if (b.IsNullOrUndefined) return -1;
-
-            if (compareFn != null)
-            {
-                var result = compareFn.Value.Call(JSValue.Undefined, [a, b]).ToNumber();
-                if (double.IsNaN(result)) return 0;
-                return result < 0 ? -1 : result > 0 ? 1 : 0;
-            }
-
-            // Default: compare as strings
-            return string.Compare(a.ToStringJS(), b.ToStringJS(), StringComparison.Ordinal);
-        });
+        SortElements(elements, compareFn);
 
         for (int i = 0; i < elements.Count; i++)
             arr.SetIndex(i, elements[i]);
@@ -318,6 +303,15 @@ public class ArrayPrototype : ICreatePrototype
         for (int i = 0; i < arr.ArrayLength; i++)
             elements.Add(arr.GetIndex(i));
 
+        SortElements(elements, compareFn);
+
+        var resultArr = Environment.Realm.Current.CreateArray();
+        foreach (var e in elements) resultArr.Push(e);
+        return resultArr;
+    }
+
+    private static void SortElements(List<JSValue> elements, JSValue? compareFn)
+    {
         elements.Sort((a, b) =>
         {
             if (a.IsNullOrUndefined && b.IsNullOrUndefined) return 0;
@@ -333,10 +327,6 @@ public class ArrayPrototype : ICreatePrototype
 
             return string.Compare(a.ToStringJS(), b.ToStringJS(), StringComparison.Ordinal);
         });
-
-        var resultArr = Environment.Realm.Current.CreateArray();
-        foreach (var e in elements) resultArr.Push(e);
-        return resultArr;
     }
 
     // ES2023: toReversed()

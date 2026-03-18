@@ -24,12 +24,7 @@ public static class Buffer
         {
             var str = first.ToStringJS();
             var encoding = args.Length > 1 ? args[1].ToStringJS() : "utf-8";
-            var bytes = encoding.ToLowerInvariant() switch
-            {
-                "base64" => Convert.FromBase64String(str),
-                "hex" => Convert.FromHexString(str),
-                _ => System.Text.Encoding.UTF8.GetBytes(str),
-            };
+            var bytes = EncodingHelper.Encode(str, encoding);
             return FromBytes(bytes);
         }
 
@@ -82,26 +77,23 @@ public static class Buffer
             arr.Push(JSValue.FromDouble(b));
         arr.Set("length", (double)bytes.Length);
 
-        arr.DefineMethod("toString", (thisArg, args) =>
-        {
-            var encoding = args.Length > 0 ? args[0].ToStringJS() : "utf-8";
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSArray a)
-            {
-                var byteArr = new byte[a.ArrayLength];
-                for (int i = 0; i < a.ArrayLength; i++)
-                    byteArr[i] = (byte)a.GetIndex(i).ToNumber();
-
-                return encoding.ToLowerInvariant() switch
-                {
-                    "base64" => JSValue.FromString(Convert.ToBase64String(byteArr)),
-                    "hex" => JSValue.FromString(Convert.ToHexString(byteArr).ToLowerInvariant()),
-                    _ => JSValue.FromString(System.Text.Encoding.UTF8.GetString(byteArr)),
-                };
-            }
-            return JSValue.FromString("");
-        });
+        arr.DefineMethod("toString", BufferToString);
 
         return JSValue.FromObject(arr);
+    }
+
+    private static JSValue BufferToString(JSValue thisArg, JSValue[] args)
+    {
+        var encoding = args.Length > 0 ? args[0].ToStringJS() : "utf-8";
+        if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSArray a)
+        {
+            var byteArr = new byte[a.ArrayLength];
+            for (int i = 0; i < a.ArrayLength; i++)
+                byteArr[i] = (byte)a.GetIndex(i).ToNumber();
+
+            return JSValue.FromString(EncodingHelper.Decode(byteArr, encoding));
+        }
+        return JSValue.FromString("");
     }
 
     private static JSValue CreateEmpty() => JSValue.FromObject(Realm.Current.CreateArray());
