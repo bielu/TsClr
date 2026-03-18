@@ -13,61 +13,41 @@ public static class NodeInstaller
 {
     public static void Install(Realm realm, ModuleResolver resolver)
     {
-        // Modules using binding classes (registered as importable modules)
-        var pathModule = CreateModuleFromBindings(realm, typeof(PathBindings));
-        resolver.RegisterNativeModule("path", pathModule);
-        resolver.RegisterNativeModule("node:path", pathModule);
+        // Auto-discover [JSExport(Module = "...")] classes and register as modules
+        // Handles: fs, fs/promises, path, os, crypto, events
+        JSBindingRegistry.InstallModules(realm, resolver, typeof(NodeInstaller).Assembly);
 
-        var osModule = CreateModuleFromBindings(realm, typeof(OsBindings));
-        resolver.RegisterNativeModule("os", osModule);
-        resolver.RegisterNativeModule("node:os", osModule);
-
-        // Modules that are too complex for the binding pattern
-        resolver.RegisterNativeModule("fs", FsModule.Create(realm));
-        resolver.RegisterNativeModule("node:fs", FsModule.Create(realm));
-        resolver.RegisterNativeModule("fs/promises", FsPromisesModule.Create(realm));
-        resolver.RegisterNativeModule("node:fs/promises", FsPromisesModule.Create(realm));
-
+        // Modules that still use old-style Create()
         resolver.RegisterNativeModule("url", UrlModule.Create());
         resolver.RegisterNativeModule("node:url", UrlModule.Create());
 
-        resolver.RegisterNativeModule("events", EventsModule.Create(realm));
-        resolver.RegisterNativeModule("node:events", EventsModule.Create(realm));
-
         resolver.RegisterNativeModule("util", UtilModule.Create());
         resolver.RegisterNativeModule("node:util", UtilModule.Create());
-
-        resolver.RegisterNativeModule("crypto", CryptoModule.Create());
-        resolver.RegisterNativeModule("node:crypto", CryptoModule.Create());
-
-        // Node.js globals — process uses binding, Buffer stays old-style
-        JSBindingRegistry.Install(realm, typeof(ProcessBindings));
-        BufferGlobal.Install(realm);
     }
 
     /// <summary>
-    /// Create a JSObject module from a static binding class.
-    /// Installs [JSExport] methods and [JSExport] fields onto a fresh object.
+    /// Create a JSObject module from a binding class.
+    /// All public static members are exposed by default (convention-based).
     /// </summary>
     private static JSObject CreateModuleFromBindings(Realm realm, Type bindingType)
     {
         var module = realm.CreateObject();
-        // Use the registry to install onto this object instead of the global scope
-        foreach (var method in bindingType.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+
+        foreach (var method in bindingType.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
         {
-            var export = method.GetCustomAttribute<JSExportAttribute>();
-            if (export == null) continue;
-            var name = export.Name ?? char.ToLowerInvariant(method.Name[0]) + method.Name[1..];
-            // Build trampoline inline (simplified — delegate to registry for complex cases)
+            if (method.IsSpecialName) continue;
+            if (method.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            var alias = method.GetCustomAttribute<JSExportAttribute>();
+            var name = alias?.Name is { Length: > 0 } n ? n : ToCamelCase(method.Name);
             var trampoline = BuildSimpleTrampoline(method);
             module.DefineMethod(name, trampoline, method.GetParameters().Length);
         }
 
-        foreach (var prop in bindingType.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+        foreach (var prop in bindingType.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
         {
-            var attr = prop.GetCustomAttribute<JSExportAttribute>();
-            if (attr == null) continue;
-            var name = attr.Name ?? char.ToLowerInvariant(prop.Name[0]) + prop.Name[1..];
+            if (prop.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            var alias = prop.GetCustomAttribute<JSExportAttribute>();
+            var name = alias?.Name is { Length: > 0 } n ? n : ToCamelCase(prop.Name);
             var value = prop.GetValue(null);
             module.Set(name, ConvertToJSValue(value));
         }
@@ -97,15 +77,9 @@ public static class NodeInstaller
         };
     }
 
-    private static JSValue ConvertToJSValue(object? value) => value switch
-    {
-        null => JSValue.Undefined,
-        JSValue jsv => jsv,
-        double d => JSValue.FromDouble(d),
-        int i => JSValue.FromDouble(i),
-        string s => JSValue.FromString(s),
-        bool b => JSValue.FromBool(b),
-        JSObject obj => JSValue.FromObject(obj),
-        _ => JSValue.Undefined
-    };
+    private static JSValue ConvertToJSValue(object? value) =>
+        JSBindingRegistry.ConvertToJSValue(value);
+
+    private static string ToCamelCase(string name) =>
+        string.IsNullOrEmpty(name) ? name : char.ToLowerInvariant(name[0]) + name[1..];
 }

@@ -7,7 +7,7 @@ namespace TsClr.Runtime.Node;
 /// <summary>
 /// Node.js 'os' module bindings — operating system utilities.
 /// </summary>
-[JSExport("os")]
+[JSExport(Module = "os")]
 public static class OsBindings
 {
     [JSExport("EOL")] public static string EOL => System.Environment.NewLine;

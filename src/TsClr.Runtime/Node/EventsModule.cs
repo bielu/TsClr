@@ -1,106 +1,75 @@
-using TsClr.Runtime;
 using TsClr.Runtime.Environment;
+using TsClr.Runtime.Globals;
 
 namespace TsClr.Runtime.Node;
 
 /// <summary>
-/// Node.js 'events' module — EventEmitter class.
+///   const ee = new EventEmitter();
+///   ee.on("data", (x) => console.log(x));
+///   ee.emit("data", 42);
 /// </summary>
-public static class EventsModule
+[JSExport("EventEmitter", Module = "events")]
+public class EventEmitter
 {
-    public static JSObject Create(Realm realm)
+    private readonly Dictionary<string, List<JSValue>> _listeners = new();
+
+    public EventEmitter On(string eventName, JSValue fn)
     {
-        var events = realm.CreateObject();
-
-        // EventEmitter constructor
-        var ctor = new JSFunction(
-            (_, __) => CreateEventEmitter(realm),
-            (args, _) => CreateEventEmitter(realm),
-            "EventEmitter", 0
-        );
-
-        events.Set("EventEmitter", ctor);
-        events.Set("default", ctor);
-
-        return events;
+        if (!_listeners.TryGetValue(eventName, out var list)) { list = []; _listeners[eventName] = list; }
+        list.Add(fn);
+        return this;
     }
 
-    private static JSObject CreateEventEmitter(Realm realm)
+    public EventEmitter AddListener(string eventName, JSValue fn) => On(eventName, fn);
+
+    public EventEmitter Once(string eventName, JSValue fn)
     {
-        var ee = realm.CreateObject();
-        var listeners = new Dictionary<string, List<JSValue>>();
-
-        ee.DefineMethod("on", (thisArg, args) =>
+        JSValue wrapper = JSValue.Undefined;
+        var self = this;
+        wrapper = JSValue.FromObject(new JSNativeFunction((_, callArgs) =>
         {
-            var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
-            var fn = args.Length > 1 ? args[1] : JSValue.Undefined;
-            if (!listeners.ContainsKey(eventName)) listeners[eventName] = new List<JSValue>();
-            listeners[eventName].Add(fn);
-            return thisArg;
-        }, 2);
+            self.Off(eventName, wrapper);
+            return fn.Call(JSValue.Undefined, callArgs);
+        }));
+        return On(eventName, wrapper);
+    }
 
-        ee.DefineMethod("addListener", (thisArg, args) =>
-            thisArg.Get(new JSString("on")).Call(thisArg, args), 2);
+    public EventEmitter Off(string eventName, JSValue fn)
+    {
+        if (_listeners.TryGetValue(eventName, out var list))
+            list.Remove(fn);
+        return this;
+    }
 
-        ee.DefineMethod("once", (thisArg, args) =>
-        {
-            var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
-            var fn = args.Length > 1 ? args[1] : JSValue.Undefined;
-            var wrapper = new JSNativeFunction((_, callArgs) =>
-            {
-                thisArg.Get(new JSString("removeListener")).Call(thisArg,
-                    [new JSString(eventName), fn]);
-                return fn.Call(JSValue.Undefined, callArgs);
-            });
-            return thisArg.Get(new JSString("on")).Call(thisArg,
-                [new JSString(eventName), wrapper]);
-        }, 2);
+    public EventEmitter RemoveListener(string eventName, JSValue fn) => Off(eventName, fn);
 
-        ee.DefineMethod("off", (thisArg, args) =>
-        {
-            var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
-            var fn = args.Length > 1 ? args[1] : JSValue.Undefined;
-            if (listeners.TryGetValue(eventName, out var list) && !fn.IsNullOrUndefined)
-                list.Remove(fn);
-            return thisArg;
-        }, 2);
+    public EventEmitter RemoveAllListeners(JSValue[] args)
+    {
+        if (args.Length > 0)
+            _listeners.Remove(args[0].ToStringJS());
+        else
+            _listeners.Clear();
+        return this;
+    }
 
-        ee.DefineMethod("removeListener", (thisArg, args) =>
-            thisArg.Get("off").Call(thisArg, args), 2);
+    public bool Emit(JSValue[] args)
+    {
+        var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
+        var callArgs = args.Length > 1 ? args[1..] : [];
+        if (!_listeners.TryGetValue(eventName, out var list)) return false;
+        foreach (var fn in list.ToArray())
+            fn.Call(JSValue.Undefined, callArgs);
+        return true;
+    }
 
-        ee.DefineMethod("removeAllListeners", (thisArg, args) =>
-        {
-            if (args.Length > 0)
-                listeners.Remove(args[0].ToStringJS());
-            else
-                listeners.Clear();
-            return thisArg;
-        });
+    public double ListenerCount(string eventName) =>
+        _listeners.TryGetValue(eventName, out var list) ? list.Count : 0;
 
-        ee.DefineMethod("emit", (thisArg, args) =>
-        {
-            var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
-            var callArgs = args.Length > 1 ? args[1..] : [];
-            if (!listeners.TryGetValue(eventName, out var list)) return JSValue.False;
-            foreach (var fn in list.ToArray()) // ToArray to allow removal during iteration
-                fn.Call(JSValue.Undefined, callArgs);
-            return JSValue.True;
-        }, 1);
-
-        ee.DefineMethod("listenerCount", (_, args) =>
-        {
-            var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
-            return JSNumber.Create(listeners.TryGetValue(eventName, out var list) ? list.Count : 0);
-        }, 1);
-
-        ee.DefineMethod("eventNames", (_, __) =>
-        {
-            var result = Realm.Current.CreateArray();
-            foreach (var key in listeners.Keys)
-                result.Push(new JSString(key));
-            return result;
-        });
-
-        return ee;
+    public JSValue EventNames()
+    {
+        var result = Realm.Current.CreateArray();
+        foreach (var key in _listeners.Keys)
+            result.Push(JSValue.FromString(key));
+        return JSValue.FromObject(result);
     }
 }

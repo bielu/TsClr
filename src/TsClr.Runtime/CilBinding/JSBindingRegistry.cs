@@ -65,6 +65,77 @@ public static class JSBindingRegistry
     }
 
     /// <summary>
+    /// Scan an assembly for [JSPackage]-attributed classes and register them
+    /// as importable modules with the ModuleResolver.
+    ///
+    /// Multiple classes with the same package name are merged into one module object.
+    /// Static classes → members installed directly on the module.
+    /// [JSExport("Name")] classes → installed as named constructors on the module.
+    /// </summary>
+    public static void InstallModules(Realm realm, Modules.ModuleResolver resolver, Assembly assembly)
+    {
+        // Group classes by Package property
+        var packages = new Dictionary<string, List<Type>>();
+        foreach (var type in assembly.GetTypes())
+        {
+            var export = type.GetCustomAttribute<JSExportAttribute>();
+            if (export?.Module == null) continue;
+            if (!packages.TryGetValue(export.Module, out var list)) { list = []; packages[export.Module] = list; }
+            list.Add(type);
+        }
+
+        var modules = new Dictionary<string, JSObject>();
+        foreach (var (name, types) in packages)
+        {
+            var module = realm.CreateObject();
+
+            foreach (var type in types)
+            {
+                var export = type.GetCustomAttribute<JSExportAttribute>();
+                var jsName = export?.Name;
+                var isStatic = type.IsAbstract && type.IsSealed;
+
+                if (isStatic)
+                {
+                    // Static class → install members directly on module
+                    InstallMembersOnScope(module, type, instance: null);
+                }
+                else if (!string.IsNullOrEmpty(jsName))
+                {
+                    // Named class → create constructor and install on module
+                    var proto = BuildPrototype(realm, type);
+                    _prototypeCache[type] = proto;
+
+                    var ctorInfo = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+                        .OrderByDescending(c => c.GetParameters().Length)
+                        .FirstOrDefault();
+
+                    var ctor = ctorInfo != null
+                        ? new JSFunction(
+                            (_, args) => ConstructInstance(realm, proto, type, ctorInfo, args),
+                            (args, _) => ConstructInstance(realm, proto, type, ctorInfo, args),
+                            jsName, ctorInfo.GetParameters().Length)
+                        : new JSFunction(
+                            (_, _) => throw new JSTypeError($"{jsName} is not a constructor"),
+                            jsName, 0);
+
+                    ctor.Set("prototype", JSValue.FromObject(proto));
+                    module.Set(jsName, JSValue.FromObject(ctor));
+                    module.Set("default", JSValue.FromObject(ctor));
+                }
+            }
+
+            resolver.RegisterNativeModule(name, module);
+            resolver.RegisterNativeModule($"node:{name}", module);
+            modules[name] = module;
+        }
+
+        // Link sub-modules: fs.promises → fs/promises module
+        if (modules.TryGetValue("fs", out var fsModule) && modules.TryGetValue("fs/promises", out var fspModule))
+            fsModule.Set("promises", JSValue.FromObject(fspModule));
+    }
+
+    /// <summary>
     ///     Wrap a C# instance as a JSValue with its [JSExport] prototype.
     /// </summary>
     public static JSValue Wrap(Realm realm, object instance)

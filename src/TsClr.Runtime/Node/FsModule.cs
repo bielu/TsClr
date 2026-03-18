@@ -1,228 +1,153 @@
-using TsClr.Runtime;
 using TsClr.Runtime.Async;
 using TsClr.Runtime.Environment;
+using TsClr.Runtime.Globals;
 
 namespace TsClr.Runtime.Node;
 
 /// <summary>
-/// Node.js 'fs' module — file system operations.
-/// Sync methods use .NET System.IO directly.
-/// Async methods use .NET async I/O + event loop integration for true non-blocking.
+///   import fs from 'fs';
+///   fs.readFileSync("file.txt", "utf-8")
+///   fs.writeFileSync("file.txt", "data")
+///   fs.promises.readFile("file.txt", "utf-8")
 /// </summary>
-public static class FsModule
+[JSExport(Module = "fs")]
+public static class FsBindings
 {
-    public static JSObject Create(Realm realm)
+    // fs.promises is linked after module registration in InstallModules
+
+    // === Sync methods ===
+
+    public static JSValue ReadFileSync(JSValue[] args)
     {
-        var fs = realm.CreateObject();
+        var path = Args.RequireString(args, 0, "path");
+        var encoding = ResolveEncoding(args, 1);
+        return encoding != null
+            ? JSValue.FromString(File.ReadAllText(path, encoding))
+            : BufferBinding.FromBytes(File.ReadAllBytes(path));
+    }
 
-        // === Synchronous methods ===
+    public static void WriteFileSync(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var data = args.Length > 1 ? args[1] : JSValue.Undefined;
+        var encoding = ResolveEncoding(args, 2) ?? System.Text.Encoding.UTF8;
+        File.WriteAllText(path, data.ToStringJS(), encoding);
+    }
 
-        fs.DefineMethod("readFileSync", (_, args) =>
+    public static bool ExistsSync(string path) =>
+        File.Exists(path) || Directory.Exists(path);
+
+    public static void MkdirSync(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        Directory.CreateDirectory(path);
+    }
+
+    public static JSValue ReaddirSync(string path)
+    {
+        var entries = Directory.GetFileSystemEntries(path);
+        var result = Realm.Current.CreateArray();
+        foreach (var entry in entries)
+            result.Push(JSValue.FromString(Path.GetFileName(entry)));
+        return JSValue.FromObject(result);
+    }
+
+    public static FsStat StatSync(string path) => new(path);
+
+    public static void UnlinkSync(string path) => File.Delete(path);
+
+    public static void RmdirSync(string path) => Directory.Delete(path, recursive: false);
+
+    public static void RmSync(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var recursive = false;
+        var force = false;
+        if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            var filePath = Args.RequireString(args, 0, "path");
-            var encoding = GetEncoding(args, 1);
-
-            if (encoding != null)
-                return new JSString(File.ReadAllText(filePath, encoding));
-            else
-                return BufferFromBytes(File.ReadAllBytes(filePath));
-        }, 1);
-
-        fs.DefineMethod("writeFileSync", (_, args) =>
+            recursive = args[1].AsObject().Get("recursive").ToBoolean();
+            force = args[1].AsObject().Get("force").ToBoolean();
+        }
+        try
         {
-            var filePath = Args.RequireString(args, 0, "path");
-            var data = args.Length > 1 ? args[1] : JSValue.Undefined;
-            var encoding = GetEncoding(args, 2) ?? System.Text.Encoding.UTF8;
+            if (Directory.Exists(path)) Directory.Delete(path, recursive);
+            else if (File.Exists(path)) File.Delete(path);
+        }
+        catch when (force) { }
+    }
 
-            if (data.Type == JSType.String)
-                File.WriteAllText(filePath, data.AsString(), encoding);
-            else
-                File.WriteAllText(filePath, data.ToStringJS(), encoding);
+    public static void CopyFileSync(string src, string dest) =>
+        File.Copy(src, dest, overwrite: true);
 
-            return JSValue.Undefined;
-        }, 2);
+    public static void RenameSync(string oldPath, string newPath) =>
+        File.Move(oldPath, newPath, overwrite: true);
 
-        fs.DefineMethod("existsSync", (_, args) =>
+    public static void AppendFileSync(string path, string data) =>
+        File.AppendAllText(path, data);
+
+    // === Async callback-style methods ===
+
+    public static void ReadFile(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        JSValue callback;
+        System.Text.Encoding? encoding = null;
+
+        if (args.Length >= 3) { encoding = ResolveEncoding(args, 1); callback = args[2]; }
+        else callback = args.Length > 1 ? args[1] : JSValue.Undefined;
+
+        var loop = EventLoop.Current;
+        Task.Run(async () =>
         {
-            var filePath = Args.OptionalString(args, 0);
-            return JSValue.FromBool(File.Exists(filePath) || Directory.Exists(filePath));
-        }, 1);
-
-        fs.DefineMethod("mkdirSync", (_, args) =>
-        {
-            var dirPath = Args.RequireString(args, 0, "path");
-            var recursive = false;
-            if (args.Length > 1 && args[1].Type == JSType.Object)
-                recursive = args[1].Get(new JSString("recursive")).ToBoolean();
-            Directory.CreateDirectory(dirPath);
-            return JSValue.Undefined;
-        }, 1);
-
-        fs.DefineMethod("readdirSync", (_, args) =>
-        {
-            var dirPath = Args.RequireString(args, 0, "path");
-            var entries = Directory.GetFileSystemEntries(dirPath);
-            var result = Realm.Current.CreateArray();
-            foreach (var entry in entries)
-                result.Push(new JSString(Path.GetFileName(entry)));
-            return result;
-        }, 1);
-
-        fs.DefineMethod("statSync", (_, args) =>
-        {
-            var filePath = Args.RequireString(args, 0, "path");
-            return CreateStatObject(filePath);
-        }, 1);
-
-        fs.DefineMethod("unlinkSync", (_, args) =>
-        {
-            var filePath = Args.RequireString(args, 0, "path");
-            File.Delete(filePath);
-            return JSValue.Undefined;
-        }, 1);
-
-        fs.DefineMethod("rmdirSync", (_, args) =>
-        {
-            var dirPath = Args.RequireString(args, 0, "path");
-            Directory.Delete(dirPath, recursive: false);
-            return JSValue.Undefined;
-        }, 1);
-
-        fs.DefineMethod("rmSync", (_, args) =>
-        {
-            var targetPath = Args.RequireString(args, 0, "path");
-            var recursive = false;
-            var force = false;
-            if (args.Length > 1 && args[1].Type == JSType.Object)
-            {
-                recursive = args[1].Get(new JSString("recursive")).ToBoolean();
-                force = args[1].Get(new JSString("force")).ToBoolean();
-            }
             try
             {
-                if (Directory.Exists(targetPath))
-                    Directory.Delete(targetPath, recursive);
-                else if (File.Exists(targetPath))
-                    File.Delete(targetPath);
+                JSValue result = encoding != null
+                    ? JSValue.FromString(await File.ReadAllTextAsync(path))
+                    : BufferBinding.FromBytes(await File.ReadAllBytesAsync(path));
+                loop?.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, [JSValue.Null, result]));
             }
-            catch when (force) { }
-            return JSValue.Undefined;
-        }, 1);
-
-        fs.DefineMethod("copyFileSync", (_, args) =>
-        {
-            var src = Args.RequireString(args, 0, "src");
-            var dest = Args.RequireString(args, 1, "dest");
-            File.Copy(src, dest, overwrite: true);
-            return JSValue.Undefined;
-        }, 2);
-
-        fs.DefineMethod("renameSync", (_, args) =>
-        {
-            var oldPath = Args.RequireString(args, 0, "oldPath");
-            var newPath = Args.RequireString(args, 1, "newPath");
-            File.Move(oldPath, newPath, overwrite: true);
-            return JSValue.Undefined;
-        }, 2);
-
-        fs.DefineMethod("appendFileSync", (_, args) =>
-        {
-            var filePath = Args.RequireString(args, 0, "path");
-            var data = args.Length > 1 ? args[1].ToStringJS() : "";
-            File.AppendAllText(filePath, data);
-            return JSValue.Undefined;
-        }, 2);
-
-        // === Async callback-style methods ===
-
-        fs.DefineMethod("readFile", (_, args) =>
-        {
-            var filePath = Args.RequireString(args, 0, "path");
-            JSValue callback;
-            System.Text.Encoding? encoding = null;
-
-            if (args.Length >= 3)
+            catch (Exception ex)
             {
-                encoding = GetEncoding(args, 1);
-                callback = args[2];
+                loop?.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, [CreateNodeError(ex)]));
             }
-            else
-            {
-                callback = args.Length > 1 ? args[1] : JSValue.Undefined;
-            }
+        });
+    }
 
-            var loop = EventLoop.Current;
-            Task.Run(async () =>
-            {
-                try
-                {
-                    JSValue result;
-                    if (encoding != null)
-                        result = new JSString(await File.ReadAllTextAsync(filePath));
-                    else
-                        result = BufferFromBytes(await File.ReadAllBytesAsync(filePath));
+    public static void WriteFile(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var data = args.Length > 1 ? args[1].ToStringJS() : "";
+        var callback = args.Length > 2 ? args[2] : (args.Length > 1 ? args[1] : JSValue.Undefined);
 
-                    loop?.EnqueueMicrotask(() =>
-                        callback.Call(JSValue.Undefined, [JSValue.Null, result]));
-                }
-                catch (Exception ex)
-                {
-                    var error = CreateNodeError(ex);
-                    loop?.EnqueueMicrotask(() =>
-                        callback.Call(JSValue.Undefined, [error]));
-                }
-            });
-
-            return JSValue.Undefined;
-        }, 2);
-
-        fs.DefineMethod("writeFile", (_, args) =>
+        var loop = EventLoop.Current;
+        Task.Run(async () =>
         {
-            var filePath = Args.RequireString(args, 0, "path");
-            var data = args.Length > 1 ? args[1].ToStringJS() : "";
-            var callback = args.Length > 2 ? args[2] : (args.Length > 1 ? args[1] : JSValue.Undefined);
-
-            var loop = EventLoop.Current;
-            Task.Run(async () =>
+            try
             {
-                try
-                {
-                    await File.WriteAllTextAsync(filePath, data);
-                    loop?.EnqueueMicrotask(() =>
-                        callback.Call(JSValue.Undefined, [JSValue.Null]));
-                }
-                catch (Exception ex)
-                {
-                    loop?.EnqueueMicrotask(() =>
-                        callback.Call(JSValue.Undefined, [CreateNodeError(ex)]));
-                }
-            });
-
-            return JSValue.Undefined;
-        }, 3);
-
-        // fs.promises namespace
-        fs.Set("promises", FsPromisesModule.Create(Realm.Current));
-
-        return fs;
+                await File.WriteAllTextAsync(path, data);
+                loop?.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, [JSValue.Null]));
+            }
+            catch (Exception ex)
+            {
+                loop?.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, [CreateNodeError(ex)]));
+            }
+        });
     }
 
     // === Helpers ===
 
-    private static System.Text.Encoding? GetEncoding(JSValue[] args, int index)
+    [JSIgnore]
+    internal static System.Text.Encoding? ResolveEncoding(JSValue[] args, int index)
     {
         if (args.Length <= index) return null;
         var opt = args[index];
         string? enc = null;
-
-        if (opt.Type == JSType.String)
-            enc = opt.ToStringJS();
+        if (opt.Type == JSType.String) enc = opt.ToStringJS();
         else if (opt.Type == JSType.Object)
         {
-            var encProp = opt.Get(new JSString("encoding"));
+            var encProp = opt.Get("encoding");
             if (!encProp.IsNullOrUndefined) enc = encProp.ToStringJS();
         }
-
         return enc?.ToLowerInvariant() switch
         {
             "utf-8" or "utf8" => System.Text.Encoding.UTF8,
@@ -233,42 +158,10 @@ public static class FsModule
         };
     }
 
-    internal static JSValue BufferFromBytes(byte[] bytes)
-    {
-        var realm = Realm.Current;
-        var arr = realm.CreateArray();
-        foreach (var b in bytes)
-            arr.Push(JSNumber.Create(b));
-        arr.Set("length", (double)bytes.Length);
-        return arr;
-    }
-
-    private static JSValue CreateStatObject(string path)
-    {
-        var realm = Realm.Current;
-        var stat = realm.CreateObject();
-        var isFile = File.Exists(path);
-        var isDir = Directory.Exists(path);
-
-        if (isFile)
-        {
-            var info = new FileInfo(path);
-            stat.Set("size", (double)info.Length);
-            stat.Set("mtimeMs", (double)(info.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerMillisecond));
-            stat.Set("ctimeMs", (double)(info.CreationTimeUtc.Ticks / TimeSpan.TicksPerMillisecond));
-        }
-
-        stat.DefineMethod("isFile", (_, __) => JSValue.FromBool(isFile));
-        stat.DefineMethod("isDirectory", (_, __) => JSValue.FromBool(isDir));
-        stat.DefineMethod("isSymbolicLink", (_, __) => JSValue.False);
-
-        return stat;
-    }
-
+    [JSIgnore]
     internal static JSValue CreateNodeError(Exception ex)
     {
-        var realm = Realm.Current;
-        var err = realm.CreateObject();
+        var err = Realm.Current.CreateObject();
         err.Set("message", ex.Message);
         err.Set("code", ex switch
         {
@@ -278,6 +171,36 @@ public static class FsModule
             IOException => "EIO",
             _ => "ERR_UNKNOWN"
         });
-        return err;
+        return JSValue.FromObject(err);
     }
+}
+
+/// <summary>
+/// fs.statSync() result.
+/// </summary>
+[JSExport]
+public class FsStat
+{
+    private readonly bool _isFile;
+    private readonly bool _isDir;
+
+    internal FsStat(string path)
+    {
+        _isFile = File.Exists(path);
+        _isDir = Directory.Exists(path);
+        if (_isFile)
+        {
+            var info = new FileInfo(path);
+            Size = info.Length;
+            MtimeMs = info.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerMillisecond;
+            CtimeMs = info.CreationTimeUtc.Ticks / TimeSpan.TicksPerMillisecond;
+        }
+    }
+
+    public double Size { get; }
+    public double MtimeMs { get; }
+    public double CtimeMs { get; }
+    public bool IsFile() => _isFile;
+    public bool IsDirectory() => _isDir;
+    public bool IsSymbolicLink() => false;
 }
