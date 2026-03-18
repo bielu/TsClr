@@ -158,7 +158,7 @@ public class FetchApi
                 var reqBody = reqObj.Get("body");
                 if (!reqBody.IsNullOrUndefined) bodyArg = reqBody;
                 var sig = reqObj.Get("signal");
-                if (!sig.IsNullOrUndefined) ct = AbortApi.GetToken(sig);
+                if (!sig.IsNullOrUndefined) ct = AbortSignal.GetToken(sig);
             }
             else
             {
@@ -179,7 +179,7 @@ public class FetchApi
             var b = options.Get("body");
             if (!b.IsNullOrUndefined) bodyArg = b;
             var sig = options.Get("signal");
-            if (!sig.IsNullOrUndefined) ct = AbortApi.GetToken(sig);
+            if (!sig.IsNullOrUndefined) ct = AbortSignal.GetToken(sig);
         }
 
         var requestMessage = new HttpRequestMessage(new HttpMethod(method.ToUpperInvariant()), url);

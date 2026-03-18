@@ -110,17 +110,24 @@ public class JSObject
     // === Core implementation ===
 
     private JSValue GetByStringKey(string key)
+        => GetByStringKey(key, this);
+
+    /// <summary>
+    /// Get property by string key, walking prototype chain.
+    /// `receiver` is the original object for getter `this` binding (ES spec §9.1.8).
+    /// </summary>
+    private JSValue GetByStringKey(string key, JSObject receiver)
     {
         var desc = GetOwnPropertyDescriptor(key);
         if (desc != null)
         {
             if (desc.IsAccessorDescriptor && desc.Getter != null)
-                return desc.Getter.Call(JSValue.FromObject(this), Array.Empty<JSValue>());
+                return desc.Getter.Call(JSValue.FromObject(receiver), Array.Empty<JSValue>());
             return desc.Value ?? JSValue.Undefined;
         }
 
         if (Prototype != null)
-            return JSValue.FromObject(Prototype).Get(key);
+            return Prototype.GetByStringKey(key, receiver);
 
         return JSValue.Undefined;
     }

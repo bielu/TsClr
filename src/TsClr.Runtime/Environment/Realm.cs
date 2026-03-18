@@ -162,7 +162,7 @@ public class Realm
         // Constructor-based Web APIs that need prototype chains
         new WebApis.FetchApi(SharedHttpClient).Install(this);
         WebApis.UrlApi.Install(this);
-        WebApis.AbortApi.Install(this);
+        // AbortController and AbortSignal are auto-installed via [JSObject] in InstallBuiltins
         WebApis.CryptoApi.Install(this);
         WebApis.StreamsApi.Install(this);
         WebApis.BlobApi.Install(this);

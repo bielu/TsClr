@@ -58,12 +58,195 @@ public static class JSBindingRegistry
     }
 
     /// <summary>
-    /// Install all [JSScope] types from the runtime assembly itself.
+    /// Install a [JSObject]-attributed class as a JS constructor + prototype.
+    ///
+    /// - C# constructor → JS `new` constructor
+    /// - Instance [JSExport] methods → prototype methods
+    /// - Static [JSExport] methods → constructor statics
+    /// - Instance [JSProperty] → prototype properties (as getters)
+    /// - Static [JSProperty] → constructor properties
+    /// </summary>
+    // Cache prototypes so Wrap() can reuse them
+    private static readonly Dictionary<Type, JSObject> _prototypeCache = new();
+
+    public static void InstallObject(Realm realm, Type type)
+    {
+        var attr = type.GetCustomAttribute<JSObjectAttribute>();
+        if (attr == null) throw new ArgumentException($"Type {type.Name} does not have [JSObject] attribute");
+
+        var jsName = attr.Name ?? type.Name;
+        var target = ResolveScope(realm, attr.Scope);
+
+        var proto = BuildPrototype(realm, type);
+        _prototypeCache[type] = proto;
+
+        // Constructor — if there's a public constructor, use it; otherwise throw
+        var constructorInfo = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+            .OrderByDescending(c => c.GetParameters().Length)
+            .FirstOrDefault();
+
+        var ctor = constructorInfo != null
+            ? new JSFunction(
+                (_, args) => ConstructInstance(realm, proto, type, constructorInfo, args),
+                (args, _) => ConstructInstance(realm, proto, type, constructorInfo, args),
+                jsName, constructorInfo.GetParameters().Length)
+            : new JSFunction(
+                (_, _) => throw new JSTypeError($"{jsName} is not a constructor"),
+                jsName, 0);
+        ctor.Set("prototype", JSValue.FromObject(proto));
+
+        // All public static methods → constructor statics
+        foreach (var sm in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+        {
+            if (sm.IsSpecialName) continue;
+            if (sm.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            var trampoline = BuildTrampoline(sm, instance: null);
+            ctor.DefineMethod(GetJSName(sm), trampoline, sm.GetParameters().Length);
+        }
+
+        // All public static properties → constructor properties
+        foreach (var sp in type.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+        {
+            if (sp.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            ctor.Set(GetJSName(sp), ConvertToJSValue(sp.GetValue(null)));
+        }
+
+        target.Set(jsName, JSValue.FromObject(ctor));
+    }
+
+    private static JSValue ConstructInstance(Realm realm, JSObject proto, Type type,
+        System.Reflection.ConstructorInfo? constructorInfo, JSValue[] args)
+    {
+        object backing;
+        if (constructorInfo != null)
+        {
+            var parameters = constructorInfo.GetParameters();
+            var nativeArgs = new object?[parameters.Length];
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
+                nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
+            }
+            backing = constructorInfo.Invoke(nativeArgs);
+        }
+        else
+        {
+            backing = Activator.CreateInstance(type)!;
+        }
+
+        var obj = realm.CreateObject();
+        obj.Prototype = proto;
+        obj.SetInternalSlot("[[Backing]]", backing);
+        return JSValue.FromObject(obj);
+    }
+
+    /// <summary>
+    /// Wrap a C# object instance as a JSValue with the [JSObject] prototype.
+    /// Instance methods and properties from the type's [JSExport]/[JSProperty]
+    /// attributes become accessible from JS.
+    ///
+    /// Example:
+    ///   var signal = new AbortSignalBacking();
+    ///   JSValue jsSignal = JSBindingRegistry.Wrap(realm, signal);
+    ///   // jsSignal.aborted, jsSignal.throwIfAborted(), etc. all work
+    /// </summary>
+    public static JSValue Wrap(Realm realm, object instance)
+    {
+        var type = instance.GetType();
+        if (!_prototypeCache.TryGetValue(type, out var proto))
+        {
+            proto = BuildPrototype(realm, type);
+            _prototypeCache[type] = proto;
+        }
+
+        var obj = realm.CreateObject();
+        obj.Prototype = proto;
+        obj.SetInternalSlot("[[Backing]]", instance);
+        return JSValue.FromObject(obj);
+    }
+
+    private static JSObject BuildPrototype(Realm realm, Type type)
+    {
+        var proto = realm.CreateObject();
+
+        // All public instance methods are exposed by default
+        foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            if (method.IsSpecialName) continue; // skip property getters/setters
+            if (method.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            var jsName = GetJSName(method);
+            var capturedMethod = method;
+            proto.DefineMethod(jsName, (thisArg, args) =>
+            {
+                if (thisArg.Type != JSType.Object) return JSValue.Undefined;
+                var backing = thisArg.AsObject().GetInternalSlot<object>("[[Backing]]");
+                if (backing == null) return JSValue.Undefined;
+                return InvokeMethod(capturedMethod, backing, args);
+            }, method.GetParameters().Length);
+        }
+
+        // All public instance properties are exposed by default
+        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            if (prop.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            var jsName = GetJSName(prop);
+            var capturedProp = prop;
+            proto.DefineOwnProperty(jsName, new PropertyDescriptor
+            {
+                Getter = new JSFunction((thisArg, _) =>
+                {
+                    if (thisArg.Type != JSType.Object) return JSValue.Undefined;
+                    var backing = thisArg.AsObject().GetInternalSlot<object>("[[Backing]]");
+                    return backing != null ? ConvertToJSValue(capturedProp.GetValue(backing)) : JSValue.Undefined;
+                }, $"get {jsName}", 0),
+                Enumerable = true,
+                Configurable = true,
+            });
+        }
+
+        return proto;
+    }
+
+    /// <summary>
+    /// Get the JS name for a member: [JSAlias] overrides, otherwise camelCase the C# name.
+    /// </summary>
+    private static string GetJSName(MemberInfo member)
+    {
+        var alias = member.GetCustomAttribute<JSAliasAttribute>();
+        if (alias != null && !string.IsNullOrEmpty(alias.Name)) return alias.Name;
+        return ToCamelCase(member.Name);
+    }
+
+    private static JSValue InvokeMethod(MethodInfo method, object instance, JSValue[] args)
+    {
+        var parameters = method.GetParameters();
+        var nativeArgs = new object?[parameters.Length];
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
+            nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
+        }
+        var result = method.Invoke(instance, nativeArgs);
+        return ConvertToJSValue(result);
+    }
+
+    /// <summary>
+    /// Install all [JSScope] and [JSObject] types from the runtime assembly itself.
     /// Called during Realm initialization.
     /// </summary>
     public static void InstallBuiltins(Realm realm)
     {
-        Install(realm, typeof(JSBindingRegistry).Assembly);
+        var assembly = typeof(JSBindingRegistry).Assembly;
+
+        // Static [JSScope] classes
+        Install(realm, assembly);
+
+        // [JSObject] classes
+        foreach (var type in assembly.GetTypes())
+        {
+            if (type.GetCustomAttribute<JSObjectAttribute>() != null)
+                InstallObject(realm, type);
+        }
     }
 
     private static JSObject ResolveScope(Realm realm, string scope)
@@ -90,32 +273,31 @@ public static class JSBindingRegistry
 
     private static void InstallType(JSObject target, Type type, object? instance)
     {
-        var bindingFlags = BindingFlags.Public | (instance != null ? BindingFlags.Instance : BindingFlags.Static);
+        var bindingFlags = BindingFlags.Public | BindingFlags.DeclaredOnly
+            | (instance != null ? BindingFlags.Instance : BindingFlags.Static);
 
+        // All public methods exposed by default
         foreach (var method in type.GetMethods(bindingFlags))
         {
-            var export = method.GetCustomAttribute<JSExportAttribute>();
-            if (export == null) continue;
-
-            var jsName = export.Name ?? ToCamelCase(method.Name);
+            if (method.IsSpecialName) continue;
+            if (method.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            var jsName = GetJSName(method);
             var trampoline = BuildTrampoline(method, instance);
             target.DefineMethod(jsName, trampoline, method.GetParameters().Length);
         }
 
+        // All public properties exposed by default
         foreach (var prop in type.GetProperties(bindingFlags))
         {
-            var attr = prop.GetCustomAttribute<JSPropertyAttribute>();
-            if (attr == null) continue;
-            var jsName = attr.Name ?? ToCamelCase(prop.Name);
-            target.Set(jsName, ConvertToJSValue(prop.GetValue(instance)));
+            if (prop.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            target.Set(GetJSName(prop), ConvertToJSValue(prop.GetValue(instance)));
         }
 
+        // All public fields exposed by default
         foreach (var field in type.GetFields(bindingFlags))
         {
-            var attr = field.GetCustomAttribute<JSPropertyAttribute>();
-            if (attr == null) continue;
-            var jsName = attr.Name ?? ToCamelCase(field.Name);
-            target.Set(jsName, ConvertToJSValue(field.GetValue(instance)));
+            if (field.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            target.Set(GetJSName(field), ConvertToJSValue(field.GetValue(instance)));
         }
     }
 

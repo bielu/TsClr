@@ -1,52 +1,75 @@
 namespace TsClr.Runtime.Globals;
 
 /// <summary>
-/// Marks a class as providing JavaScript bindings.
-/// Works with both static classes (pure functions like Math) and
-/// instance classes (stateful bindings like console, timers).
-///
-/// For instance classes: create the instance with dependencies injected
-/// via constructor, then register with JSBindingRegistry.Install(realm, instance).
+/// Marks a class as providing JavaScript bindings installed on a scope object.
+/// All public methods become JS-callable, all public properties become JS properties.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
 public class JSScopeAttribute : Attribute
 {
-    /// <summary>
-    /// Where to install: "global" for global object, or a dotted path like "console" or "Math".
-    /// </summary>
     public string Scope { get; }
-
     public JSScopeAttribute(string scope) => Scope = scope;
 }
 
 /// <summary>
-/// Marks a method as a JavaScript-callable function.
-/// Works on both static and instance methods.
+/// Maps a C# class to a JavaScript constructor + prototype.
 ///
-/// Supported parameter types:
-///   - JSValue (raw, no conversion)
-///   - double / int (auto-converted via ToNumber)
-///   - string (auto-converted via ToStringJS)
-///   - bool (auto-converted via ToBoolean)
-///   - JSValue[] (rest params — receives remaining args)
+/// All public instance members are automatically exposed:
+///   - Public methods → prototype methods (or constructor statics if static)
+///   - Public properties → prototype getters (or constructor properties if static)
+///   - Public constructor → JS `new` constructor
 ///
-/// Supported return types:
-///   - JSValue (raw), double, string, bool, void
+/// Use [JSAlias] to override the JS name of any member.
+/// Use internal/private to hide members from JS.
 /// </summary>
-[AttributeUsage(AttributeTargets.Method)]
-public class JSExportAttribute : Attribute
+[AttributeUsage(AttributeTargets.Class)]
+public class JSObjectAttribute : Attribute
 {
     public string? Name { get; }
-    public JSExportAttribute(string? name = null) => Name = name;
+    public string Scope { get; }
+
+    public JSObjectAttribute(string? name = null, string scope = "global")
+    {
+        Name = name;
+        Scope = scope;
+    }
 }
 
 /// <summary>
-/// Marks a property or field as a JavaScript property.
-/// Works on both static and instance members.
+/// Override the JavaScript name of a member. Only needed when the JS name
+/// should differ from the C# name (after camelCase conversion).
+///
+/// Without [JSAlias]: public method `DoSomething()` → JS `doSomething()`
+/// With [JSAlias("customName")]: → JS `customName()`
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
-public class JSPropertyAttribute : Attribute
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Field)]
+public class JSAliasAttribute : Attribute
 {
-    public string? Name { get; }
-    public JSPropertyAttribute(string? name = null) => Name = name;
+    public string Name { get; }
+    public JSAliasAttribute(string name) => Name = name;
+}
+
+/// <summary>
+/// Exclude a public member from JavaScript exposure.
+/// Use when a member must be public for C# but shouldn't appear in JS.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Field)]
+public class JSIgnoreAttribute : Attribute { }
+
+// === Backward compatibility aliases ===
+// These still work but [JSAlias] is preferred for name overrides.
+// Public members without any attribute are exposed by default.
+
+/// <summary>Alias for [JSAlias]. Kept for backward compatibility.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public class JSExportAttribute : JSAliasAttribute
+{
+    public JSExportAttribute(string? name = null) : base(name ?? "") { }
+}
+
+/// <summary>Alias for [JSAlias]. Kept for backward compatibility.</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public class JSPropertyAttribute : JSAliasAttribute
+{
+    public JSPropertyAttribute(string? name = null) : base(name ?? "") { }
 }
