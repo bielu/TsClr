@@ -10,13 +10,12 @@ namespace TsClr.Runtime.WebApis;
 ///   ac.abort("reason");
 ///   ac.signal.aborted  // true
 /// </summary>
-[JSObject("AbortController")]
+[JSExport("AbortController")]
 public class AbortController
 {
     private readonly AbortSignal _signal = new();
-    private JSValue? _signalJSValue;
 
-    public JSValue Signal => _signalJSValue ??= _signal.ToJSValue();
+    public AbortSignal Signal => _signal;
 
     public void Abort(JSValue[] args)
     {
@@ -31,7 +30,7 @@ public class AbortController
 ///   signal.aborted / signal.reason / signal.throwIfAborted()
 ///   signal.addEventListener("abort", fn) / signal.removeEventListener("abort", fn)
 /// </summary>
-[JSObject("AbortSignal")]
+[JSExport("AbortSignal")]
 public class AbortSignal
 {
     private readonly CancellationTokenSource _cts = new();
@@ -68,16 +67,16 @@ public class AbortSignal
 
     // === Static (→ constructor statics) ===
 
-    [JSAlias("abort")]
-    public static JSValue AbortFactory(JSValue[] args)
+    [JSExport("abort")]
+    public static AbortSignal AbortFactory(JSValue[] args)
     {
         var signal = new AbortSignal();
         var reason = args.Length > 0 ? args[0] : JSValue.FromString("AbortError: The operation was aborted.");
         signal.DoAbort(reason);
-        return signal.ToJSValue();
+        return signal;
     }
 
-    public static JSValue Timeout(double ms)
+    public static AbortSignal Timeout(double ms)
     {
         var signal = new AbortSignal();
         var cts = new CancellationTokenSource();
@@ -89,7 +88,7 @@ public class AbortSignal
             if (loop != null) loop.EnqueueMicrotask(abort);
             else abort();
         });
-        return signal.ToJSValue();
+        return signal;
     }
 
     // === Internal ===

@@ -30,10 +30,10 @@ public static class JSBindingManifest
 
         foreach (var type in assembly.GetTypes())
         {
-            var scope = type.GetCustomAttribute<JSScopeAttribute>();
+            var scope = type.GetCustomAttribute<JSExportAttribute>();
             if (scope == null) continue;
 
-            var prefix = scope.Scope == "global" ? "" : scope.Scope + ".";
+            var prefix = string.IsNullOrEmpty(scope.Name) ? "" : scope.Name + ".";
 
             foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Static))
             {

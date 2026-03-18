@@ -47,7 +47,7 @@ public static class NodeInstaller
 
     /// <summary>
     /// Create a JSObject module from a static binding class.
-    /// Installs [JSExport] methods and [JSProperty] fields onto a fresh object.
+    /// Installs [JSExport] methods and [JSExport] fields onto a fresh object.
     /// </summary>
     private static JSObject CreateModuleFromBindings(Realm realm, Type bindingType)
     {
@@ -65,7 +65,7 @@ public static class NodeInstaller
 
         foreach (var prop in bindingType.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
         {
-            var attr = prop.GetCustomAttribute<JSPropertyAttribute>();
+            var attr = prop.GetCustomAttribute<JSExportAttribute>();
             if (attr == null) continue;
             var name = attr.Name ?? char.ToLowerInvariant(prop.Name[0]) + prop.Name[1..];
             var value = prop.GetValue(null);

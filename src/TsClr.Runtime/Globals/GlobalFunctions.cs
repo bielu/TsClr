@@ -5,9 +5,9 @@ namespace TsClr.Runtime.Globals;
 /// <summary>
 /// Global functions: eval, isNaN, isFinite, parseInt, parseFloat,
 /// encodeURIComponent, decodeURIComponent, encodeURI, decodeURI.
-/// Registered via [JSScope("global")] — automatically installed by JSBindingRegistry.
+/// Registered via [JSExport] — automatically installed by JSBindingRegistry.
 /// </summary>
-[JSScope("global")]
+[JSExport]
 public static class GlobalFunctions
 {
     [JSExport("eval")]

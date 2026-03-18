@@ -17,18 +17,18 @@ namespace TsClr.Runtime.Globals;
 ///   [JSExport("abs")]
 ///   public static double Abs(double x) => Math.Abs(x);
 /// </summary>
-[JSScope("Math")]
+[JSExport("Math")]
 public static class MathBindings
 {
     // Constants
-    [JSProperty("PI")] public static double PI => Math.PI;
-    [JSProperty("E")] public static double E => Math.E;
-    [JSProperty("LN2")] public static double LN2 => Math.Log(2);
-    [JSProperty("LN10")] public static double LN10 => Math.Log(10);
-    [JSProperty("LOG2E")] public static double LOG2E => Math.Log2(Math.E);
-    [JSProperty("LOG10E")] public static double LOG10E => Math.Log10(Math.E);
-    [JSProperty("SQRT2")] public static double SQRT2 => Math.Sqrt(2);
-    [JSProperty("SQRT1_2")] public static double SQRT1_2 => Math.Sqrt(0.5);
+    [JSExport("PI")] public static double PI => Math.PI;
+    [JSExport("E")] public static double E => Math.E;
+    [JSExport("LN2")] public static double LN2 => Math.Log(2);
+    [JSExport("LN10")] public static double LN10 => Math.Log(10);
+    [JSExport("LOG2E")] public static double LOG2E => Math.Log2(Math.E);
+    [JSExport("LOG10E")] public static double LOG10E => Math.Log10(Math.E);
+    [JSExport("SQRT2")] public static double SQRT2 => Math.Sqrt(2);
+    [JSExport("SQRT1_2")] public static double SQRT1_2 => Math.Sqrt(0.5);
 
     // Single-arg numeric functions — all take/return native double
     [JSExport("abs")] public static double Abs(double x) => Math.Abs(x);

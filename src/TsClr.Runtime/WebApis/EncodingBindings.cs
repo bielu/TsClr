@@ -5,7 +5,7 @@ namespace TsClr.Runtime.WebApis;
 /// Base64 encoding/decoding globals: atob and btoa.
 /// These are installed directly on the global object.
 /// </summary>
-[JSScope("global")]
+[JSExport]
 public static class EncodingBindings
 {
     [JSExport("atob")]

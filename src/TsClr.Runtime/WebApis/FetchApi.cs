@@ -18,7 +18,7 @@ namespace TsClr.Runtime.WebApis;
 ///   JSBindingRegistry.Install(realm, fetchApi);
 ///   fetchApi.InstallConstructors(realm);
 /// </summary>
-[JSScope("global")]
+[JSExport]
 public class FetchApi
 {
     private const string HeadersSlot = "[[HeadersData]]";

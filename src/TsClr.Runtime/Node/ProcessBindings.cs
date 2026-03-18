@@ -7,22 +7,22 @@ namespace TsClr.Runtime.Node;
 /// <summary>
 /// Node.js 'process' global bindings — process info and control.
 /// </summary>
-[JSScope("process")]
+[JSExport("process")]
 public static class ProcessBindings
 {
-    [JSProperty("platform")]
+    [JSExport("platform")]
     public static string Platform =>
         OperatingSystem.IsWindows() ? "win32" :
         OperatingSystem.IsMacOS() ? "darwin" : "linux";
 
-    [JSProperty("arch")]
+    [JSExport("arch")]
     public static string Arch =>
         RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
 
-    [JSProperty("version")]
+    [JSExport("version")]
     public static string Version => "v20.0.0";
 
-    [JSProperty("pid")]
+    [JSExport("pid")]
     public static double Pid => System.Environment.ProcessId;
 
     [JSExport("cwd")]

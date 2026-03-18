@@ -16,6 +16,8 @@
         "ldsfld",
         "ldstr",
         "Lowerer",
+        "macrotask",
+        "macrotasks",
         "maxstack",
         "msbuild",
         "newobj",

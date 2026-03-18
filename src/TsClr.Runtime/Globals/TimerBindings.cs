@@ -13,7 +13,7 @@ namespace TsClr.Runtime.Globals;
 ///   var timers = new TimerBindings(eventLoop);
 ///   JSBindingRegistry.Install(realm, timers);
 /// </summary>
-[JSScope("global")]
+[JSExport]
 public class TimerBindings
 {
     private readonly EventLoop _loop;

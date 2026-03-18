@@ -1,11 +1,22 @@
 # Runtime Object Binding
 
-TsClr provides an attribute-driven binding system that maps C# classes to JavaScript APIs. Public members are exposed by default — no boilerplate needed.
+TsClr maps C# classes to JavaScript APIs using normal C# conventions. Write regular C# — public members are automatically available in JavaScript.
+
+## The Golden Rule
+
+**Write normal C# code.** The binding system follows your access modifiers:
+
+- `public` → visible to JavaScript
+- `internal` / `private` → hidden from JavaScript
+- Return types are auto-converted
+- Method names are auto-camelCased (`DoSomething` → `doSomething`)
+
+Only use `[JSExport]` to mark classes for exposure and optionally override names.
 
 ## Quick Start
 
 ```csharp
-[JSObject("Counter")]
+[JSExport("Counter")]
 public class Counter
 {
     private int _count;
@@ -21,296 +32,299 @@ const c = new Counter();
 c.increment();
 c.increment();
 console.log(c.value); // 2
-c.reset();
 ```
 
-## Core Concepts
+## Attributes
 
-### Convention Over Configuration
-
-All public members on a marked class are exposed to JavaScript automatically:
-
-- **Public methods** → JS callable functions
-- **Public properties** → JS property getters
-- **C# name** → camelCase in JS (`DoSomething` → `doSomething`)
-- **Access modifiers work as expected** — `internal`/`private` members are hidden from JS
-
-Use attributes only when you need to deviate from the conventions.
-
-### Attributes
+There are only two attributes in the entire system:
 
 | Attribute | Target | Purpose |
 |-----------|--------|---------|
-| `[JSObject("Name")]` | Class | Maps a class to a JS constructor + prototype |
-| `[JSScope("path")]` | Class | Installs members directly on a scope object |
-| `[JSAlias("name")]` | Method, Property | Override the JS name |
-| `[JSIgnore]` | Method, Property | Hide a public member from JS |
+| `[JSExport]` | Class or member | Mark for JS exposure, optionally set name |
+| `[JSIgnore]` | Member | Hide a public member from JS |
 
-## `[JSObject]` — Constructor + Prototype Binding
+### `[JSExport]` on a Class
 
-Maps a C# class to a JavaScript constructor with a prototype. Supports mixed static and instance members.
+| Usage | Effect |
+|-------|--------|
+| `[JSExport]` | Members installed on the global object |
+| `[JSExport("Math")]` | Named scope (static class) or constructor (instance class) |
+| `[JSExport("console", AsScope = true)]` | Explicitly a scope object, not a constructor |
 
-### Instance Members → Prototype
+### `[JSExport]` on a Member
+
+| Usage | Effect |
+|-------|--------|
+| No attribute | Exposed with camelCased C# name (default) |
+| `[JSExport("customName")]` | Override the JS name |
+
+## How Classes Map to JavaScript
+
+The binding system decides how to install a class based on its shape:
+
+| C# Class | `AsScope` | JS Result |
+|-----------|-----------|-----------|
+| `static class` | — | Named scope object (like `Math`) |
+| Class + `AsScope = true` | `true` | Named scope object (like `console`) |
+| Class + public constructor | `false` | JS constructor + prototype (like `AbortController`) |
+| Class + no public constructor + instance members | `false` | Non-constructable object with prototype (like `AbortSignal`) |
+| `[JSExport]` (no name) | — | Members on global object |
+
+## Patterns
+
+### Global Functions
+
+No name → members go directly on the global object:
 
 ```csharp
-[JSObject("Point")]
-public class Point
+[JSExport]
+public static class GlobalFunctions
 {
-    public double X { get; set; }
-    public double Y { get; set; }
-
-    public Point(double x, double y) { X = x; Y = y; }
-
-    public double DistanceTo(double x, double y)
-        => Math.Sqrt((X - x) * (X - x) + (Y - y) * (Y - y));
-
-    public override string ToString() => $"({X}, {Y})";
+    public static bool IsNaN(double x) => double.IsNaN(x);
+    public static double ParseInt(string str, double radix) { /* ... */ }
 }
 ```
 
 ```javascript
-const p = new Point(3, 4);
-console.log(p.x, p.y);           // 3 4
-console.log(p.distanceTo(0, 0)); // 5
-console.log(p.toString());       // (3, 4)
+isNaN(NaN);         // true
+parseInt("ff", 16); // 255
 ```
 
-### Static Members → Constructor Statics
+### Named Scope — Static Class
 
-Static methods and properties are installed on the constructor object itself.
+A static class with a name becomes a scope object:
 
 ```csharp
-[JSObject("Color")]
-public class Color
+[JSExport("Math")]
+public static class MathBindings
 {
-    public int R { get; }
-    public int G { get; }
-    public int B { get; }
-
-    public Color(double r, double g, double b) { R = (int)r; G = (int)g; B = (int)b; }
-
-    // Static factory → Color.fromHex("#ff0000")
-    public static JSValue FromHex(string hex) { /* ... */ }
-
-    // Static property → Color.red
-    public static JSValue Red => new Color(255, 0, 0).ToJSValue();
+    public static double Abs(double x) => Math.Abs(x);
+    public static double Floor(double x) => Math.Floor(x);
+    public static double PI => Math.PI;
 }
 ```
 
 ```javascript
-const c = new Color(128, 64, 32);
-const red = Color.red;
-const blue = Color.fromHex("#0000ff");
+Math.abs(-5);  // 5
+Math.PI;       // 3.14159...
 ```
 
-### Non-Constructable Classes
+### Named Scope — Instance with Dependencies
 
-If there's no public constructor, `new` throws a `TypeError`. Useful for utility namespaces with only static methods.
+Use `AsScope = true` for non-static classes that should be scope objects, not constructors. This is for bindings that need dependency injection:
 
 ```csharp
-[JSObject("AbortSignal")]
+[JSExport("console", AsScope = true)]
+public class ConsoleBindings
+{
+    private readonly TextWriter _out;
+
+    public ConsoleBindings(TextWriter stdout, TextWriter stderr) { _out = stdout; }
+
+    public void Log(JSValue[] args) => _out.WriteLine(FormatArgs(args));
+    public void Error(JSValue[] args) => _err.WriteLine(FormatArgs(args));
+}
+```
+
+```csharp
+// Registration with injected dependencies
+JSBindingRegistry.Install(realm, new ConsoleBindings(Console.Out, Console.Error));
+```
+
+```javascript
+console.log("hello");  // works — scope object, not a constructor
+new console();         // won't happen — it's a scope
+```
+
+### JS Constructor
+
+A named non-static class with a public constructor becomes a JS constructor:
+
+```csharp
+[JSExport("AbortController")]
+public class AbortController
+{
+    private readonly AbortSignal _signal = new();
+
+    public AbortSignal Signal => _signal;  // auto-wrapped to JS object
+
+    public void Abort(JSValue[] args) { _signal.DoAbort(reason); }
+}
+```
+
+```javascript
+const ac = new AbortController();
+ac.signal.aborted;  // false
+ac.abort("reason");
+ac.signal.aborted;  // true
+```
+
+### Non-Constructable Object
+
+No public constructor but has instance members → JS object type that can't be `new`'d, but instances can be returned from factories:
+
+```csharp
+[JSExport("AbortSignal")]
 public class AbortSignal
 {
-    internal AbortSignal() { }  // no public ctor
+    internal AbortSignal() { }  // no public ctor → new AbortSignal() throws
 
-    // Only statics are accessible from JS
-    public static JSValue Abort(JSValue[] args) { /* ... */ }
-    public static JSValue Timeout(double ms) { /* ... */ }
+    // Instance members → prototype (on returned signal objects)
+    public bool Aborted => _aborted;
+    public JSValue Reason => _reason;
+    public void ThrowIfAborted() { /* ... */ }
+    public void AddEventListener(string type, JSValue callback) { /* ... */ }
+
+    // Static members → constructor statics
+    [JSExport("abort")]
+    public static AbortSignal AbortFactory(JSValue[] args) { /* ... */ }
+    public static AbortSignal Timeout(double ms) { /* ... */ }
 }
 ```
 
 ```javascript
-new AbortSignal();              // TypeError: AbortSignal is not a constructor
-AbortSignal.abort("reason");    // works
-AbortSignal.timeout(5000);      // works
+new AbortSignal();             // TypeError: AbortSignal is not a constructor
+AbortSignal.abort("reason");   // works — returns a signal object
+AbortSignal.timeout(5000);     // works
 ```
 
 ### Mixed Static + Instance
 
-A class can have both. Static members go on the constructor, instance members on the prototype.
+A single class can have both. Static members go on the constructor, instance members on the prototype:
 
 ```csharp
-[JSObject("AbortSignal")]
+[JSExport("AbortSignal")]
 public class AbortSignal
 {
     internal AbortSignal() { }
 
     // Instance → prototype
     public bool Aborted => _aborted;
-    public JSValue Reason => _reason;
-    public void ThrowIfAborted() { /* ... */ }
     public void AddEventListener(string type, JSValue callback) { /* ... */ }
 
     // Static → constructor
-    [JSAlias("abort")]
-    public static JSValue AbortFactory(JSValue[] args) { /* ... */ }
-    public static JSValue Timeout(double ms) { /* ... */ }
+    [JSExport("abort")]
+    public static AbortSignal AbortFactory(JSValue[] args) { /* ... */ }
+    public static AbortSignal Timeout(double ms) { /* ... */ }
 
-    // Internal helper — hidden from JS automatically
-    [JSIgnore]
-    public JSValue ToJSValue() => JSBindingRegistry.Wrap(Realm.Current, this);
+    // Hidden from JS
+    [JSIgnore] internal void DoAbort(JSValue reason) { /* ... */ }
 }
 ```
 
-## `[JSScope]` — Scope Object Binding
+## Return Type Auto-Conversion
 
-Installs members directly on a scope object (like `Math`, `console`, `JSON`). Good for utility namespaces that aren't constructors.
+Methods return normal C# types — the runtime converts automatically:
 
-### Static Scope
+| C# Return Type | JavaScript |
+|----------------|-----------|
+| `void` | `undefined` |
+| `double`, `int`, `long`, `float` | number |
+| `string` | string |
+| `bool` | boolean |
+| `JSValue` | passed through |
+| `JSObject` | object |
+| Any `[JSExport]` class | auto-wrapped object with prototype |
+| `null` | `undefined` |
 
-```csharp
-[JSScope("Math")]
-public static class MathBindings
-{
-    public static double Abs(double x) => Math.Abs(x);
-    public static double Floor(double x) => Math.Floor(x);
-    public static double Random() => Random.Shared.NextDouble();
-
-    // Property
-    public static double PI => Math.PI;
-}
-```
-
-```javascript
-Math.abs(-5);     // 5
-Math.floor(3.7);  // 3
-Math.PI;          // 3.14159...
-```
-
-### Instance Scope (Dependency Injection)
-
-For bindings that need state or dependencies, use a non-static class and register manually.
+Returning a C# object that has `[JSExport]` auto-wraps it:
 
 ```csharp
-[JSScope("console")]
-public class ConsoleBindings
-{
-    private readonly TextWriter _stdout;
-    private readonly TextWriter _stderr;
-
-    public ConsoleBindings(TextWriter stdout, TextWriter stderr)
-    {
-        _stdout = stdout;
-        _stderr = stderr;
-    }
-
-    public void Log(JSValue[] args) => Print(args, _stdout);
-    public void Error(JSValue[] args) => Print(args, _stderr);
-}
+public AbortSignal Signal => _signal;  // auto-wrapped, no manual conversion needed
 ```
 
+## Parameter Type Conversion
+
+| C# Parameter | Converted From JS |
+|--------------|-------------------|
+| `double` | `ToNumber()` |
+| `int` | `(int)ToNumber()` |
+| `string` | `ToStringJS()` |
+| `bool` | `ToBoolean()` |
+| `JSValue` | raw, no conversion |
+| `JSValue[]` | rest params |
+| `JSObject` | `.AsObject()` |
+
+## `[JSExport("name")]` on Members — Rename
+
+Only needed when the auto-camelCased name isn't what you want:
+
 ```csharp
-// Registration — inject your dependencies
-var console = new ConsoleBindings(Console.Out, Console.Error);
-JSBindingRegistry.Install(realm, console);
+[JSExport("abort")]
+public static AbortSignal AbortFactory(JSValue[] args) { /* ... */ }
+// JS: AbortSignal.abort()  (not "abortFactory")
+```
+
+## `[JSIgnore]` — Hide
+
+Hide public members from JS:
+
+```csharp
+[JSIgnore] public CancellationToken Token => _cts.Token;
+```
+
+Or just use `internal`:
+
+```csharp
+internal void DoAbort(JSValue reason) { /* ... */ }
 ```
 
 ## Registration
 
-### Auto-Registration (Assembly Scanning)
+### Automatic (Assembly Scan)
 
-Static `[JSScope]` and `[JSObject]` classes are auto-discovered during realm initialization:
+`InstallBuiltins` discovers and installs all `[JSExport]` classes from the runtime assembly:
 
 ```csharp
 JSBindingRegistry.InstallBuiltins(realm);
-// Scans the runtime assembly for all attributed static classes
 ```
 
-### Manual Registration
+This handles:
+- Static classes → scope objects
+- Non-static classes with constructors → JS constructors
+- Non-static classes without constructors → non-constructable objects
 
-Instance classes need manual registration (for dependency injection):
+### Manual (Dependency Injection)
+
+Instance classes that need dependencies are registered explicitly:
 
 ```csharp
-// [JSScope] instance
+JSBindingRegistry.Install(realm, new ConsoleBindings(Console.Out, Console.Error));
 JSBindingRegistry.Install(realm, new TimerBindings(eventLoop));
-
-// [JSObject] type (installs constructor + prototype)
-JSBindingRegistry.InstallObject(realm, typeof(MyClass));
+JSBindingRegistry.Install(realm, new PerformanceBindings());
 ```
 
-### Wrapping C# Instances
+`AsScope = true` on the class tells the registry to install as a scope even though an instance is provided.
 
-Create a JSValue from a C# object with its `[JSObject]` prototype:
+### Wrapping Instances Programmatically
 
-```csharp
-var signal = new AbortSignal();
-JSValue jsSignal = JSBindingRegistry.Wrap(realm, signal);
-// jsSignal.aborted, jsSignal.throwIfAborted(), etc. all work
-```
-
-## Parameter Types
-
-Methods automatically convert between JS and .NET types based on the parameter signature:
-
-| C# Type | JS Conversion | Direction |
-|---------|---------------|-----------|
-| `double` | `ToNumber()` / `FromDouble()` | Both |
-| `int` | `(int)ToNumber()` / `FromDouble()` | Both |
-| `string` | `ToStringJS()` / `FromString()` | Both |
-| `bool` | `ToBoolean()` / `FromBool()` | Both |
-| `JSValue` | No conversion (raw) | Both |
-| `JSValue[]` | Rest params (remaining args) | In |
-| `JSObject` | `.AsObject()` | In |
-| `void` | Returns `undefined` | Out |
-
-## Controlling Exposure
-
-### `[JSAlias("name")]` — Rename
-
-Override the auto-generated camelCase name:
+Usually automatic via return type conversion. Manual if needed:
 
 ```csharp
-[JSAlias("abort")]
-public static JSValue AbortFactory(JSValue[] args) { /* ... */ }
-// JS: AbortSignal.abort()  (not "abortFactory")
-```
-
-### `[JSIgnore]` — Hide
-
-Exclude a public member from JS. Use when a member must be public for C# interop but shouldn't be visible to JS.
-
-```csharp
-[JSIgnore]
-public CancellationToken Token => _cts.Token;  // C#-only
-
-[JSIgnore]
-public JSValue ToJSValue() => JSBindingRegistry.Wrap(Realm.Current, this);
-```
-
-### Access Modifiers
-
-The simplest way to hide members — `internal` and `private` are never exposed:
-
-```csharp
-internal void DoAbort(JSValue reason) { /* ... */ }  // hidden
-private int _count;                                    // hidden
+JSValue jsSignal = JSBindingRegistry.Wrap(realm, mySignalInstance);
 ```
 
 ## File Organization
 
-Binding classes live alongside the APIs they expose:
-
 ```
 Globals/          — JS language globals
-  MathBindings.cs           [JSScope("Math")]
-  ConsoleBindings.cs        [JSScope("console")]
-  TimerBindings.cs          [JSScope("global")]
-  GlobalFunctions.cs        [JSScope("global")]  isNaN, parseInt, etc.
-  ReflectBindings.cs        [JSScope("Reflect")]
+  MathBindings         [JSExport("Math")]
+  ConsoleBindings      [JSExport("console", AsScope = true)]
+  TimerBindings        [JSExport]
+  GlobalFunctions      [JSExport]
+  GlobalConstants      [JSExport]
+  ReflectBindings      [JSExport("Reflect")]
+  JSONBindings         [JSExport("JSON")]
 
 WebApis/          — Web Platform APIs
-  FetchApi.cs               [JSScope("global")]  fetch() + constructors
-  AbortApi.cs               [JSObject("AbortController")] + [JSObject("AbortSignal")]
-  EncodingBindings.cs       [JSScope("global")]  atob, btoa
-  NavigatorBindings.cs      [JSScope("navigator")]
-  PerformanceBindings.cs    [JSScope("performance")]
+  FetchApi             [JSExport]
+  AbortApi             [JSExport("AbortController")] + [JSExport("AbortSignal")]
+  EncodingBindings     [JSExport]
+  NavigatorBindings    [JSExport("navigator")]
+  PerformanceBindings  [JSExport("performance", AsScope = true)]
 
 Node/             — Node.js modules
-  PathBindings.cs           [JSScope("path")]
-  OsBindings.cs             [JSScope("os")]
-  ProcessBindings.cs        [JSScope("process")]
+  PathBindings         [JSExport("path")]
+  OsBindings           [JSExport("os")]
+  ProcessBindings      [JSExport("process")]
 ```
-
-## Legacy Attributes
-
-`[JSExport]` and `[JSProperty]` still work as aliases for `[JSAlias]`. They're no longer required since public members are exposed by default, but existing code using them will continue to compile.

@@ -6,9 +6,9 @@ namespace TsClr.Runtime.Globals;
 
 /// <summary>
 /// JSON object bindings — stringify and parse.
-/// Registered via [JSScope("JSON")] — automatically installed by JSBindingRegistry.
+/// Registered via [JSExport("JSON")] — automatically installed by JSBindingRegistry.
 /// </summary>
-[JSScope("JSON")]
+[JSExport("JSON")]
 public static class JSONBindings
 {
     [JSExport("stringify")]

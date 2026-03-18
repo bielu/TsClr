@@ -36,13 +36,15 @@ public class EventLoop
     /// Set this event loop as the current one for the thread.
     /// Call this before module init so Promise.then can queue microtasks.
     /// </summary>
-    public void Install()
+    public EventLoop Install()
     {
         _current = this;
         // Install SynchronizationContext early so .NET Task continuations
         // route through our microtask queue even during module init.
         SynchronizationContext.SetSynchronizationContext(
             new EventLoopSynchronizationContext(this));
+
+        return this;
     }
 
     /// <summary>

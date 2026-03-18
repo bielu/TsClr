@@ -7,10 +7,10 @@ namespace TsClr.Runtime.Node;
 /// <summary>
 /// Node.js 'os' module bindings — operating system utilities.
 /// </summary>
-[JSScope("os")]
+[JSExport("os")]
 public static class OsBindings
 {
-    [JSProperty("EOL")] public static string EOL => System.Environment.NewLine;
+    [JSExport("EOL")] public static string EOL => System.Environment.NewLine;
 
     [JSExport("platform")]
     public static string Platform() => System.Environment.OSVersion.Platform switch

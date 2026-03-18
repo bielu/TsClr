@@ -7,12 +7,12 @@ namespace TsClr.Runtime.WebApis;
 /// Navigator object bindings — provides browser-like navigator properties.
 /// Installed as the "navigator" global object.
 /// </summary>
-[JSScope("navigator")]
+[JSExport("navigator")]
 public static class NavigatorBindings
 {
-    [JSProperty("userAgent")] public static string UserAgent => "TsClr/1.0";
-    [JSProperty("language")] public static string Language => CultureInfo.CurrentCulture.Name;
-    [JSProperty("hardwareConcurrency")] public static double HardwareConcurrency => global::System.Environment.ProcessorCount;
-    [JSProperty("platform")] public static string Platform => "dotnet";
-    [JSProperty("onLine")] public static bool OnLine => true;
+    [JSExport("userAgent")] public static string UserAgent => "TsClr/1.0";
+    [JSExport("language")] public static string Language => CultureInfo.CurrentCulture.Name;
+    [JSExport("hardwareConcurrency")] public static double HardwareConcurrency => global::System.Environment.ProcessorCount;
+    [JSExport("platform")] public static string Platform => "dotnet";
+    [JSExport("onLine")] public static bool OnLine => true;
 }

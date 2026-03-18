@@ -15,18 +15,13 @@ public class ModuleResolver
     private static ModuleResolver? _current;
     public static ModuleResolver Current => _current ?? throw new InvalidOperationException("No ModuleResolver initialized");
 
-    public ModuleResolver()
+    public ModuleResolver(TsClrConfig config)
     {
         _current = this;
-    }
-
-    /// <summary>
-    /// Load import map from a TsClrConfig.
-    /// </summary>
-    public void LoadImportMap(TsClrConfig config)
-    {
         foreach (var (specifier, target) in config.Imports)
+        {
             _importMap[specifier] = target;
+        }
     }
 
     /// <summary>

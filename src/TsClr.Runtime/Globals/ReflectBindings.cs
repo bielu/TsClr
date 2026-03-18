@@ -4,7 +4,7 @@ namespace TsClr.Runtime.Globals;
 /// Reflect object bindings — ES2015 meta-object operations.
 /// All methods are static — pure operations on objects.
 /// </summary>
-[JSScope("Reflect")]
+[JSExport("Reflect")]
 public static class ReflectBindings
 {
     [JSExport("get")]

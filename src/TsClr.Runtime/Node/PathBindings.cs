@@ -7,11 +7,11 @@ namespace TsClr.Runtime.Node;
 /// Node.js 'path' module bindings — path manipulation utilities.
 /// Backed by .NET System.IO.Path.
 /// </summary>
-[JSScope("path")]
+[JSExport("path")]
 public static class PathBindings
 {
-    [JSProperty("sep")] public static string Sep => Path.DirectorySeparatorChar.ToString();
-    [JSProperty("delimiter")] public static string Delimiter => Path.PathSeparator.ToString();
+    [JSExport("sep")] public static string Sep => Path.DirectorySeparatorChar.ToString();
+    [JSExport("delimiter")] public static string Delimiter => Path.PathSeparator.ToString();
 
     [JSExport("join")]
     public static string Join(JSValue[] args)

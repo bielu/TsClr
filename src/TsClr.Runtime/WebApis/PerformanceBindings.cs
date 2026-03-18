@@ -11,7 +11,7 @@ namespace TsClr.Runtime.WebApis;
 ///   var perf = new PerformanceBindings();
 ///   JSBindingRegistry.Install(realm, perf);
 /// </summary>
-[JSScope("performance")]
+[JSExport("performance", AsScope = true)]
 public class PerformanceBindings
 {
     private readonly long _startTimestamp;
@@ -24,7 +24,7 @@ public class PerformanceBindings
         _startEpochMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     }
 
-    [JSProperty("timeOrigin")]
+    [JSExport("timeOrigin")]
     public double TimeOrigin => _startEpochMs;
 
     [JSExport("now")]

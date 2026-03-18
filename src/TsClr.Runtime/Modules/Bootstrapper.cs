@@ -15,49 +15,31 @@ public class Bootstrapper
     public EventLoop? EventLoop { get; private set; }
     public List<IBootstrapPlugin> Plugins { get; } = new();
 
-    /// <summary>
-    /// Register a plugin. Call before Main().
-    /// </summary>
     public void Use(IBootstrapPlugin plugin) => Plugins.Add(plugin);
 
-    /// <summary>
-    /// Main execution entry point.
-    /// </summary>
     public void Main(string[] args, Action initializeModules, TsClrConfig? config = null)
     {
-        // 1. Create Realm
+        config ??= TsClrConfig.Load();
+
         Realm = Realm.CreateDefault();
+        EventLoop = new EventLoop().Install();
 
-        // 2. Create EventLoop, install as current
-        EventLoop = new EventLoop();
-        EventLoop.Install();
-
-        // 3. Install instance-based bindings (dependencies injected via constructor)
         Globals.JSBindingRegistry.Install(Realm, new Globals.TimerBindings(EventLoop));
         Globals.JSBindingRegistry.Install(Realm, new Globals.ConsoleBindings());
-
-        // 4. Install attribute-driven bindings from plugins
         foreach (var plugin in Plugins)
         {
             var assembly = plugin.GetType().Assembly;
             Globals.JSBindingRegistry.Install(Realm, assembly);
         }
 
-        // 3. Create ModuleResolver
-        ModuleResolver = new ModuleResolver();
-
-        // 4. Load import map
-        config ??= TsClrConfig.Load();
-        ModuleResolver.LoadImportMap(config);
-
-        // 5. Install Node.js built-in modules and globals
+        ModuleResolver = new ModuleResolver(config);
         Node.NodeInstaller.Install(Realm, ModuleResolver);
 
-        // 6. Notify plugins: Realm created
         foreach (var plugin in Plugins)
+        {
             plugin.OnRealmCreated(Realm, this);
+        }
 
-        // 7. Initialise all modules in dependency order
         try
         {
             initializeModules();
@@ -69,12 +51,11 @@ public class Bootstrapper
             return;
         }
 
-        // 8. Notify plugins: modules loaded
         foreach (var plugin in Plugins)
+        {
             plugin.OnModulesLoaded(Realm, this);
+        }
 
-        // 9. Run the event loop until all async work completes
-        //    (setTimeout callbacks, pending Promise.then microtasks, etc.)
         try
         {
             EventLoop.RunUntilComplete();

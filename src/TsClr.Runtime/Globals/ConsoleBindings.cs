@@ -9,7 +9,7 @@ namespace TsClr.Runtime.Globals;
 ///   var console = new ConsoleBindings(Console.Out, Console.Error);
 ///   JSBindingRegistry.Install(realm, console);
 /// </summary>
-[JSScope("console")]
+[JSExport("console", AsScope = true)]
 public class ConsoleBindings
 {
     private readonly TextWriter _stdout;
