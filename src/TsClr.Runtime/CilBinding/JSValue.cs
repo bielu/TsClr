@@ -63,6 +63,7 @@ public readonly struct JSValue
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue FromString(string s) => new(JSType.String, s);
 
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue FromObject(JSObject obj) => new(JSType.Object, obj);
 
@@ -177,6 +178,9 @@ public readonly struct JSValue
     public JSValue Call(JSValue thisArg, JSValue arg0) => CallFunc1(this, thisArg, arg0);
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1) => CallFunc2(this, thisArg, arg0, arg1);
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2) => CallFunc3(this, thisArg, arg0, arg1, arg2);
+    public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3) => CallFunc4(this, thisArg, arg0, arg1, arg2, arg3);
+    public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3, JSValue arg4) => CallFunc5(this, thisArg, arg0, arg1, arg2, arg3, arg4);
+    public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3, JSValue arg4, JSValue arg5) => CallFunc6(this, thisArg, arg0, arg1, arg2, arg3, arg4, arg5);
     public JSValue Construct(JSValue[] args, JSValue? newTarget = null) => ConstructFunc(this, args, newTarget ?? Undefined);
 
     // ====================================================================
@@ -307,16 +311,26 @@ public readonly struct JSValue
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue GetElement(JSValue arr, int index)
     {
-        if (arr.Type == JSType.Object && arr._ref is JSArray jsArr)
-            return jsArr.GetIndex(index);
+        if (arr.Type == JSType.Object)
+        {
+            if (arr._ref is JSArray jsArr)
+                return jsArr.GetIndex(index);
+            // Fallback for non-array objects (e.g. TypedArrays)
+            return ((JSObject)arr._ref!).Get(index.ToString());
+        }
         return Undefined;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void SetElement(JSValue arr, int index, JSValue value)
     {
-        if (arr.Type == JSType.Object && arr._ref is JSArray jsArr)
-            jsArr.SetIndex(index, value);
+        if (arr.Type == JSType.Object)
+        {
+            if (arr._ref is JSArray jsArr)
+                jsArr.SetIndex(index, value);
+            else
+                ((JSObject)arr._ref!).Set(index.ToString(), value);
+        }
     }
 
     // === Call (static methods for CIL emitter) ===
@@ -353,6 +367,27 @@ public readonly struct JSValue
     {
         if (func.Type == JSType.Object && func._ref is JSFunction fn)
             return fn.Call(thisArg, arg0, arg1, arg2);
+        throw new JSTypeError($"{ToStr(func)} is not a function");
+    }
+
+    public static JSValue CallFunc4(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3)
+    {
+        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+            return fn.Call(thisArg, a0, a1, a2, a3);
+        throw new JSTypeError($"{ToStr(func)} is not a function");
+    }
+
+    public static JSValue CallFunc5(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3, JSValue a4)
+    {
+        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+            return fn.Call(thisArg, a0, a1, a2, a3, a4);
+        throw new JSTypeError($"{ToStr(func)} is not a function");
+    }
+
+    public static JSValue CallFunc6(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3, JSValue a4, JSValue a5)
+    {
+        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+            return fn.Call(thisArg, a0, a1, a2, a3, a4, a5);
         throw new JSTypeError($"{ToStr(func)} is not a function");
     }
 

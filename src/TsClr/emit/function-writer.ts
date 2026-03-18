@@ -204,6 +204,13 @@ export class FunctionWriter implements FunctionHandler {
       this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName(fn.name + "$typed")}(${paramTypes})`);
       this.s.w.emit(`ret`);
     } else {
+      // Cache ClosureEnv.get_Current() in a local to avoid repeated thread-static lookups
+      if (this.s.readsClosure.length > 0) {
+        this.s.addLocal("$env_cache", CLOSURE_ENV);
+        this.s.w.emit(`call ${CLOSURE_ENV} ${CLOSURE_ENV}::get_Current()`);
+        this.s.storeLocal("$env_cache");
+      }
+
       for (const stmt of fn.body) {
         this.s.statements.emit(stmt);
       }

@@ -48,6 +48,9 @@ export class EmitState {
   inlineCacheCounter = 0;
   inlineCacheFields: string[] = [];
 
+  // Property name string constants (propName → fieldName)
+  propertyNameConstants = new Map<string, string>();
+
   // Static path
   staticNumberLocals = new Set<string>();
 

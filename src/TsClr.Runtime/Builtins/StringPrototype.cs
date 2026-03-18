@@ -49,6 +49,7 @@ public class StringPrototype : ICreatePrototype
     {
         var proto = new JSObject();
         JSBindingRegistry.InstallPrototypeMethods(proto, typeof(StringPrototype));
+        // String.prototype.length is handled by GetStringProp, not the prototype
         return proto;
     }
 

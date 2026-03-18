@@ -22,6 +22,16 @@ const GLOBAL_NAMES = new Set([
 export class ExpressionWriter implements ExpressionHandler {
   constructor(private s: EmitState) {}
 
+  /** Get or create a module-level static string field for a property name constant */
+  private emitPropertyNameLoad(name: string): void {
+    if (!this.s.propertyNameConstants.has(name)) {
+      const field = `'$pn_${name.replace(/[^a-zA-Z0-9_]/g, '_')}'`;
+      this.s.propertyNameConstants.set(name, field);
+    }
+    const field = this.s.propertyNameConstants.get(name)!;
+    this.s.w.emit(`ldsfld string ${this.s.currentModuleClass}::${field}`);
+  }
+
   /**
    * Emit an expression. ALWAYS produces a JSValue on the stack.
    * Static-typed expressions are auto-boxed at the end.
@@ -220,13 +230,17 @@ export class ExpressionWriter implements ExpressionHandler {
     this.s.w.emit(`call class ${REALM} ${REALM}::get_Current()`);
     this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
     this.s.emitWrapObject();
-    this.s.w.emit(`ldstr "${escapeILString(id.name)}"`);
+    this.emitPropertyNameLoad(id.name);
     this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
   }
 
   /** Read a captured variable from ClosureEnv.Current */
   emitClosureRead(name: string): void {
-    this.s.w.emit(`call ${CLOSURE_ENV} ${CLOSURE_ENV}::get_Current()`);
+    if (this.s.locals.has("$env_cache")) {
+      this.s.loadLocal("$env_cache");
+    } else {
+      this.s.w.emit(`call ${CLOSURE_ENV} ${CLOSURE_ENV}::get_Current()`);
+    }
     const slot = this.s.closureSlotMap.get(name);
     if (slot !== undefined) {
       this.s.w.emit(`ldc.i4 ${slot}`);
@@ -244,7 +258,11 @@ export class ExpressionWriter implements ExpressionHandler {
       const tmp = "$cw_tmp_" + this.s.w.newLabel("");
       if (!this.s.locals.has(tmp)) this.s.addLocal(tmp, JSV);
       this.s.storeLocal(tmp);
-      this.s.w.emit(`call ${CLOSURE_ENV} ${CLOSURE_ENV}::get_Current()`);
+      if (this.s.locals.has("$env_cache")) {
+        this.s.loadLocal("$env_cache");
+      } else {
+        this.s.w.emit(`call ${CLOSURE_ENV} ${CLOSURE_ENV}::get_Current()`);
+      }
       this.s.w.emit(`ldc.i4 ${slot}`);
       this.s.loadLocal(tmp);
       this.s.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
@@ -327,6 +345,20 @@ export class ExpressionWriter implements ExpressionHandler {
       return;
     }
 
+    // === Numeric fast path: both operands known numeric — skip ToPrimitive/BigInt ===
+    if (this.s.isKnownNumeric(expr.left) && this.s.isKnownNumeric(expr.right)) {
+      const numericOps: Record<string, string> = {
+        "+": "AddNumeric", "-": "SubtractNumeric", "*": "MultiplyNumeric",
+        "/": "DivideNumeric", "%": "RemainderNumeric",
+      };
+      if (numericOps[expr.op]) {
+        this.emitAsJSValue(expr.left);
+        this.emitAsJSValue(expr.right);
+        this.s.w.emit(`call ${JSV} ${JSRT}::${numericOps[expr.op]}(${JSV}, ${JSV})`);
+        return;
+      }
+    }
+
     // === Dynamic path: call JSRuntime operations ===
     this.emitAsJSValue(expr.left);
     this.emitAsJSValue(expr.right);
@@ -382,7 +414,7 @@ export class ExpressionWriter implements ExpressionHandler {
     if (expr.op === "delete") {
       if (expr.operand.kind === "PropertyAccess") {
         this.emit(expr.operand.object);
-        this.s.w.emit(`ldstr "${escapeILString(expr.operand.property)}"`);
+        this.emitPropertyNameLoad(expr.operand.property);
         this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
         this.s.w.emit(`call bool ${JSV}::DeleteProp(${JSV}, ${JSV})`);
         this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
@@ -462,7 +494,7 @@ export class ExpressionWriter implements ExpressionHandler {
     if (expr.prefix) {
       // Load current value
       this.emit(expr.operand.object);
-      this.s.w.emit(`ldstr "${escapeILString(expr.operand.property)}"`);
+      this.emitPropertyNameLoad(expr.operand.property);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
       // Compute new value
       this.s.w.emit(`call float64 ${JSV}::ToNum(${JSV})`);
@@ -475,7 +507,7 @@ export class ExpressionWriter implements ExpressionHandler {
     } else {
       // Load current value and ToNumber
       this.emit(expr.operand.object);
-      this.s.w.emit(`ldstr "${escapeILString(expr.operand.property)}"`);
+      this.emitPropertyNameLoad(expr.operand.property);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
       this.s.w.emit(`call float64 ${JSV}::ToNum(${JSV})`);
       // Dup old numeric value
@@ -576,17 +608,30 @@ export class ExpressionWriter implements ExpressionHandler {
         && !GLOBAL_NAMES.has(call.callee.name)
         && !this.s.importBindings.has(call.callee.name)
         && !call.args.some(a => a.kind === "Spread")) {
-      // Direct static call — skip JSFunction virtual dispatch entirely
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
-      this.s.w.emit(`ldc.i4 ${call.args.length}`);
-      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
-      for (let i = 0; i < call.args.length; i++) {
-        this.s.w.emit(`dup`);
-        this.s.w.emit(`ldc.i4 ${i}`);
-        this.emit(call.args[i]);
-        this.s.w.emit(`stelem ${JSV}`);
+      if (call.args.length <= 6) {
+        // Buffered arg path — avoid JSValue[] allocation
+        this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(call.callee.name)}`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+        for (const arg of call.args) {
+          this.emit(arg);
+        }
+        const devirtCallNames = ["CallFunc0", "CallFunc1", "CallFunc2", "CallFunc3", "CallFunc4", "CallFunc5", "CallFunc6"];
+        const devirtCallName = devirtCallNames[call.args.length];
+        const devirtParams = [JSV, JSV, ...call.args.map(() => JSV)].join(", ");
+        this.s.w.emit(`call ${JSV} ${JSV}::${devirtCallName}(${devirtParams})`);
+      } else {
+        // Direct static call with array for 7+ args
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+        this.s.w.emit(`ldc.i4 ${call.args.length}`);
+        this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
+        for (let i = 0; i < call.args.length; i++) {
+          this.s.w.emit(`dup`);
+          this.s.w.emit(`ldc.i4 ${i}`);
+          this.emit(call.args[i]);
+          this.s.w.emit(`stelem ${JSV}`);
+        }
+        this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName(call.callee.name)}(${JSV}, ${JSV}[])`);
       }
-      this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName(call.callee.name)}(${JSV}, ${JSV}[])`);
       return;
     }
 
@@ -600,7 +645,7 @@ export class ExpressionWriter implements ExpressionHandler {
     // Push callee (resolve from property if method call)
     if (call.callee.kind === "PropertyAccess") {
       this.emit(call.callee.object);
-      this.s.w.emit(`ldstr "${escapeILString(call.callee.property)}"`);
+      this.emitPropertyNameLoad(call.callee.property);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
     } else {
       this.emit(call.callee);
@@ -609,8 +654,8 @@ export class ExpressionWriter implements ExpressionHandler {
     // Build args and invoke
     const hasSpread = call.args.some(a => a.kind === "Spread");
 
-    // Arity-specific fast path: 0-3 args without spread
-    if (!hasSpread && call.args.length <= 3) {
+    // Arity-specific fast path: 0-6 args without spread
+    if (!hasSpread && call.args.length <= 6) {
       // Stack currently: [thisArg, func]
       // We need: [func, thisArg, arg0, arg1, ...] for static call
       const tmpFunc = "$call_func_" + this.s.w.newLabel("");
@@ -627,7 +672,7 @@ export class ExpressionWriter implements ExpressionHandler {
         this.emit(arg);
       }
 
-      const callNames = ["CallFunc0", "CallFunc1", "CallFunc2", "CallFunc3"];
+      const callNames = ["CallFunc0", "CallFunc1", "CallFunc2", "CallFunc3", "CallFunc4", "CallFunc5", "CallFunc6"];
       const callName = callNames[call.args.length];
       const allParams = [JSV, JSV, ...call.args.map(() => JSV)].join(", ");
       this.s.w.emit(`call ${JSV} ${JSV}::${callName}(${allParams})`);
@@ -711,7 +756,7 @@ export class ExpressionWriter implements ExpressionHandler {
 
   private emitPropertyAccess(expr: { object: IRExpression; property: string }): void {
     this.emit(expr.object);
-    this.s.w.emit(`ldstr "${escapeILString(expr.property)}"`);
+    this.emitPropertyNameLoad(expr.property);
 
     // Use inline-cached property access for hot paths
     const cacheField = `'$ic_${this.s.inlineCacheCounter++}'`;
@@ -763,7 +808,7 @@ export class ExpressionWriter implements ExpressionHandler {
       if (!this.s.locals.has(tmp)) this.s.addLocal(tmp, JSV);
       this.s.storeLocal(tmp);
       this.emit(target.object);
-      this.s.w.emit(`ldstr "${escapeILString(target.property)}"`);
+      this.emitPropertyNameLoad(target.property);
       this.s.loadLocal(tmp);
       this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
       this.s.w.emit(`pop`);
@@ -772,10 +817,17 @@ export class ExpressionWriter implements ExpressionHandler {
       if (!this.s.locals.has(tmp)) this.s.addLocal(tmp, JSV);
       this.s.storeLocal(tmp);
       this.emit(target.object);
-      this.emit(target.index);
-      this.s.loadLocal(tmp);
-      this.s.w.emit(`call bool ${JSV}::SetPropJSV(${JSV}, ${JSV}, ${JSV})`);
-      this.s.w.emit(`pop`);
+      if (this.s.isKnownNumeric(target.index)) {
+        this.emitAsFloat64(target.index);
+        this.s.w.emit(`conv.i4`);
+        this.s.loadLocal(tmp);
+        this.s.w.emit(`call void ${JSV}::SetElement(${JSV}, int32, ${JSV})`);
+      } else {
+        this.emit(target.index);
+        this.s.loadLocal(tmp);
+        this.s.w.emit(`call bool ${JSV}::SetPropJSV(${JSV}, ${JSV}, ${JSV})`);
+        this.s.w.emit(`pop`);
+      }
     }
   }
 

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Operations;
@@ -8,9 +9,37 @@ namespace TsClr.Runtime.Operations;
 /// </summary>
 public static partial class JSRuntime
 {
+    // === Fast-path numeric operations: both operands known numeric at compile time ===
+    // These skip ToPrimitive/BigInt checks for a significant speedup.
+
+    /// <summary>Fast path: both operands known numeric at compile time.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue AddNumeric(JSValue lhs, JSValue rhs)
+        => JSNumber.Create(lhs.AsNumber() + rhs.AsNumber());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue SubtractNumeric(JSValue lhs, JSValue rhs)
+        => JSNumber.Create(lhs.AsNumber() - rhs.AsNumber());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue MultiplyNumeric(JSValue lhs, JSValue rhs)
+        => JSNumber.Create(lhs.AsNumber() * rhs.AsNumber());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue DivideNumeric(JSValue lhs, JSValue rhs)
+        => JSNumber.Create(lhs.AsNumber() / rhs.AsNumber());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue RemainderNumeric(JSValue lhs, JSValue rhs)
+        => JSNumber.Create(lhs.AsNumber() % rhs.AsNumber());
+
     // === Addition (ES §13.15.3 — the most complex operator) ===
     public static JSValue Add(JSValue lhs, JSValue rhs)
     {
+        // Fast path: both already strings → direct concat
+        if (lhs.Type == JSType.String && rhs.Type == JSType.String)
+            return JSValue.FromString((string)lhs.AsString() + rhs.AsString());
+
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Add(lhs.AsBigInt(), rhs.AsBigInt()));
 
         var lprim = lhs.ToPrimitive();

@@ -17,6 +17,9 @@ public class JSFunction : JSObject
     [ThreadStatic] private static JSValue[]? _buf1;
     [ThreadStatic] private static JSValue[]? _buf2;
     [ThreadStatic] private static JSValue[]? _buf3;
+    [ThreadStatic] private static JSValue[]? _buf4;
+    [ThreadStatic] private static JSValue[]? _buf5;
+    [ThreadStatic] private static JSValue[]? _buf6;
 
     public JSFunction(Func<JSValue, JSValue[], JSValue> callTarget, string name = "", int length = 0)
     {
@@ -75,6 +78,33 @@ public class JSFunction : JSObject
         if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
         try { return _callTarget(thisArg, buf); }
         finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; }
+    }
+
+    public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3)
+    {
+        var buf = _buf4 ??= new JSValue[4];
+        buf[0] = arg0; buf[1] = arg1; buf[2] = arg2; buf[3] = arg3;
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
+        try { return _callTarget(thisArg, buf); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; }
+    }
+
+    public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3, JSValue arg4)
+    {
+        var buf = _buf5 ??= new JSValue[5];
+        buf[0] = arg0; buf[1] = arg1; buf[2] = arg2; buf[3] = arg3; buf[4] = arg4;
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
+        try { return _callTarget(thisArg, buf); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; buf[4] = default; }
+    }
+
+    public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3, JSValue arg4, JSValue arg5)
+    {
+        var buf = _buf6 ??= new JSValue[6];
+        buf[0] = arg0; buf[1] = arg1; buf[2] = arg2; buf[3] = arg3; buf[4] = arg4; buf[5] = arg5;
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
+        try { return _callTarget(thisArg, buf); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; buf[4] = default; buf[5] = default; }
     }
 
     public JSValue Construct(JSValue[] args, JSValue? newTarget = null)

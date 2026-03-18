@@ -133,6 +133,12 @@ export class AssemblyWriter {
     }
     if (this.s.inlineCacheFields.length > 0) this.s.w.emitBlank();
 
+    // Emit property name constant fields
+    for (const [, fieldName] of this.s.propertyNameConstants) {
+      this.s.w.emit(`.field private static string ${fieldName}`);
+    }
+    if (this.s.propertyNameConstants.size > 0) this.s.w.emitBlank();
+
     // Emit source map as a static string field
     // Also record $Initialize as the module-level entry
     this.s.sourceMap.set("$Initialize", `${mod.fileName}:1`);
@@ -154,6 +160,11 @@ export class AssemblyWriter {
       this.s.w.emit(`newobj instance void ${INLINE_CACHE}::.ctor()`);
       this.s.w.emit(`stsfld ${INLINE_CACHE} ${sanitizeName(className)}::${cacheField}`);
     }
+    // Initialize property name constants
+    for (const [propName, fieldName] of this.s.propertyNameConstants) {
+      this.s.w.emit(`ldstr "${escapeILString(propName)}"`);
+      this.s.w.emit(`stsfld string ${sanitizeName(className)}::${fieldName}`);
+    }
     this.s.w.emit(`ret`);
     this.s.w.dedent();
     this.s.w.emit(`}`);
@@ -168,6 +179,7 @@ export class AssemblyWriter {
     this.s.sourceMap.clear();
     this.s.inlineCacheCounter = 0;
     this.s.inlineCacheFields = [];
+    this.s.propertyNameConstants = new Map();
 
     this.s.w.dedent();
     this.s.w.emit(`}`);
