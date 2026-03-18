@@ -7,6 +7,8 @@
         "endfinally",
         "forof",
         "hidebysig",
+        "hmac",
+        "HMACSHA",
         "ilproj",
         "JSRT",
         "JSSTR",
