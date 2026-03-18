@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 
-namespace TsClr.Runtime;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// JavaScript value — discriminated union struct.

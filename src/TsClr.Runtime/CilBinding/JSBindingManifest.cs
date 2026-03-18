@@ -1,6 +1,6 @@
 using System.Reflection;
 
-namespace TsClr.Runtime.Globals;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 ///     Generates a manifest of all attribute-driven bindings that the CIL emitter

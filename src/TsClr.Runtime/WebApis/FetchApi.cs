@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using TsClr.Runtime.Async;
+using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 using TsClr.Runtime.Globals;
 

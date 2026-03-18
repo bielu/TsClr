@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using TsClr.Runtime.Environment;
 
-namespace TsClr.Runtime.Globals;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 ///     Scans for [JSExport]-attributed classes and installs them into the Realm.

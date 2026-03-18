@@ -1,4 +1,4 @@
-namespace TsClr.Runtime;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// Closure environment: holds captured variables as an indexed array.

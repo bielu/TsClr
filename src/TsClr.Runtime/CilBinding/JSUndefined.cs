@@ -1,4 +1,4 @@
-namespace TsClr.Runtime;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// JSUndefined is no longer a class — undefined is default(JSValue) in the struct.

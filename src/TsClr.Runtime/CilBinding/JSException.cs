@@ -1,4 +1,4 @@
-namespace TsClr.Runtime;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// .NET exception wrapping a JavaScript thrown value.

@@ -1,4 +1,5 @@
 using System.Reflection;
+using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 using TsClr.Runtime.Globals;
 using TsClr.Runtime.Modules;

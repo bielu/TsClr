@@ -1,4 +1,4 @@
-namespace TsClr.Runtime;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// JavaScript Function object.
@@ -38,43 +38,43 @@ public class JSFunction : JSObject
 
     public JSValue Call(JSValue thisArg, JSValue[] args)
     {
-        if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Push(ClosureEnv);
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
         try { return _callTarget(thisArg, args); }
-        finally { if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Pop(); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); }
     }
 
     public JSValue Call(JSValue thisArg)
     {
-        if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Push(ClosureEnv);
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
         try { return _callTarget(thisArg, Array.Empty<JSValue>()); }
-        finally { if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Pop(); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); }
     }
 
     public JSValue Call(JSValue thisArg, JSValue arg0)
     {
         var buf = _buf1 ??= new JSValue[1];
         buf[0] = arg0;
-        if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Push(ClosureEnv);
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
         try { return _callTarget(thisArg, buf); }
-        finally { if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Pop(); buf[0] = default; }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; }
     }
 
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1)
     {
         var buf = _buf2 ??= new JSValue[2];
         buf[0] = arg0; buf[1] = arg1;
-        if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Push(ClosureEnv);
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
         try { return _callTarget(thisArg, buf); }
-        finally { if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Pop(); buf[0] = default; buf[1] = default; }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; }
     }
 
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2)
     {
         var buf = _buf3 ??= new JSValue[3];
         buf[0] = arg0; buf[1] = arg1; buf[2] = arg2;
-        if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Push(ClosureEnv);
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
         try { return _callTarget(thisArg, buf); }
-        finally { if (ClosureEnv != null) TsClr.Runtime.ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; }
     }
 
     public JSValue Construct(JSValue[] args, JSValue? newTarget = null)

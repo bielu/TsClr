@@ -95,12 +95,12 @@ export class EmitState {
 
   /** Wrap a JSObject (class) on the stack into a JSValue (valuetype) */
   emitWrapObject(): void {
-    this.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.JSObject)`);
+    this.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject)`);
   }
 
   /** Wrap a JSArray (class) on the stack into a JSValue (valuetype) */
   emitWrapArray(): void {
-    this.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.JSObject)`);
+    this.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject)`);
   }
 
   syncVarToEnv(name: string): void {

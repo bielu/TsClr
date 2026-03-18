@@ -1,6 +1,6 @@
 using System.Reflection;
 
-namespace TsClr.Runtime;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// Looks up TypeScript source locations from compiled module source maps.

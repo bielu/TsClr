@@ -1,3 +1,5 @@
+using TsClr.Runtime.CilBinding;
+
 namespace TsClr.Runtime.Modules;
 
 /// <summary>

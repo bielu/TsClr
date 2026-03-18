@@ -1,3 +1,5 @@
+using TsClr.Runtime.CilBinding;
+
 namespace TsClr.Runtime.Environment;
 
 using TsClr.Runtime.Builtins;
@@ -66,10 +68,10 @@ public class Realm
 
         // Install attribute-driven global bindings
         // Static bindings (Math, JSON, global functions, encoding, navigator, etc.)
-        Globals.JSBindingRegistry.InstallBuiltins(this);
+        JSBindingRegistry.InstallBuiltins(this);
         // Instance bindings (need dependencies)
-        Globals.JSBindingRegistry.Install(this, new Globals.ConsoleBindings());
-        Globals.JSBindingRegistry.Install(this, new WebApis.PerformanceBindings());
+        JSBindingRegistry.Install(this, new Globals.ConsoleBindings());
+        JSBindingRegistry.Install(this, new WebApis.PerformanceBindings());
     }
 
     private void InstallBuiltinConstructors()
@@ -160,7 +162,7 @@ public class Realm
     private void InstallWebApis()
     {
         // FetchApi needs HttpClient injection — registered as instance binding
-        Globals.JSBindingRegistry.Install(this, new WebApis.FetchApi(SharedHttpClient));
+        JSBindingRegistry.Install(this, new WebApis.FetchApi(SharedHttpClient));
 
         // XHR needs HttpClient configured before auto-discovery
         WebApis.XmlHttpRequest.Configure(SharedHttpClient);

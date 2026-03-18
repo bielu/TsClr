@@ -1,4 +1,5 @@
 using TsClr.Runtime.Async;
+using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Globals;
 

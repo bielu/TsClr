@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace TsClr.Runtime;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// JavaScript RegExp object wrapping .NET Regex.

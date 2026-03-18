@@ -211,7 +211,7 @@ export class AssemblyWriter {
         this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
         this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
         this.s.w.emit(`ldc.i4 ${stmt.params.length}`);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
         this.s.emitWrapObject();
         this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
       }
@@ -225,7 +225,7 @@ export class AssemblyWriter {
         this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
         this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
         this.s.w.emit(`ldc.i4.0`);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
 
         // Install static methods on the constructor function
         for (const sm of stmt.staticMethods) {
@@ -252,7 +252,7 @@ export class AssemblyWriter {
           this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
           this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
           this.s.w.emit(`ldc.i4 ${sm.params.length}`);
-          this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+          this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
           this.s.emitWrapObject();
           this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
           this.s.w.emit(`pop`);
@@ -270,7 +270,7 @@ export class AssemblyWriter {
           this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
           this.s.w.emit(`ldstr "prototype"`);
           this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-          this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSObject::SetPrototype(${JSV})`);
+          this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::SetPrototype(${JSV})`);
         }
 
         this.s.emitWrapObject();
@@ -288,7 +288,7 @@ export class AssemblyWriter {
             if (sp.init) {
               this.s.expressions.emit(sp.init);
             } else {
-              this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+              this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
             }
             this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
             this.s.w.emit(`pop`);
@@ -300,12 +300,12 @@ export class AssemblyWriter {
           for (const dec of stmt.decorators) {
             // Call decorator(classValue, { kind: "class", name: "ClassName" })
             // If it returns non-undefined, replace the class
-            this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`); // thisArg
+            this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`); // thisArg
             this.s.expressions.emit(dec); // decorator function
 
             // Build args: [classValue, context]
             this.s.w.emit(`ldc.i4.2`);
-            this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
+            this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
             this.s.w.emit(`dup`);
             this.s.w.emit(`ldc.i4.0`);
             this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
@@ -350,7 +350,7 @@ export class AssemblyWriter {
             // If the result is not undefined, replace the class
             const skipReplace = this.s.w.newLabel("SKIP_DEC");
             this.s.w.emit(`dup`);
-            this.s.w.emit(`ldfld valuetype [TsClr.Runtime]TsClr.Runtime.JSType ${JSV}::Type`);
+            this.s.w.emit(`ldfld valuetype [TsClr.Runtime]TsClr.Runtime.CilBinding.JSType ${JSV}::Type`);
             this.s.w.emit(`ldc.i4.0`); // JSType.Undefined = 0
             this.s.w.emit(`beq ${skipReplace}`);
             this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);

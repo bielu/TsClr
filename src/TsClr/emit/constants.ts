@@ -6,14 +6,14 @@
  * All other types (JSObject, JSArray, JSFunction, etc.) remain reference types (classes).
  */
 
-export const JSV = "valuetype [TsClr.Runtime]TsClr.Runtime.JSValue";
-export const JSOBJ = "class [TsClr.Runtime]TsClr.Runtime.JSObject";
-export const JSARR = "class [TsClr.Runtime]TsClr.Runtime.JSArray";
-export const JSFN = "class [TsClr.Runtime]TsClr.Runtime.JSFunction";
-export const JSSTR = "class [TsClr.Runtime]TsClr.Runtime.JSString";
+export const JSV = "valuetype [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue";
+export const JSOBJ = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject";
+export const JSARR = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray";
+export const JSFN = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction";
+export const JSSTR = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSString";
 export const JSRT = "[TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime";
 export const REALM = "[TsClr.Runtime]TsClr.Runtime.Environment.Realm";
-export const CLOSURE_ENV = "class [TsClr.Runtime]TsClr.Runtime.ClosureEnv";
+export const CLOSURE_ENV = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.ClosureEnv";
 
 // Func<JSValue, JSValue[], JSValue> — the JS function delegate type
 export const FUNC3 = `class [System.Runtime]System.Func\`3<${JSV}, ${JSV}[], ${JSV}>`;

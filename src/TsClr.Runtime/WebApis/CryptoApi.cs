@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using TsClr.Runtime.Async;
 using TsClr.Runtime.Builtins;
+using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 using TsClr.Runtime.Globals;
 

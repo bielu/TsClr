@@ -1,4 +1,5 @@
 using System.Globalization;
+using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Globals;
 

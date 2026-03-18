@@ -1,3 +1,5 @@
+using TsClr.Runtime.CilBinding;
+
 namespace TsClr.Runtime.Modules;
 
 using TsClr.Runtime.Async;
@@ -24,12 +26,12 @@ public class Bootstrapper
         Realm = Realm.CreateDefault();
         EventLoop = new EventLoop().Install();
 
-        Globals.JSBindingRegistry.Install(Realm, new Globals.TimerBindings(EventLoop));
-        Globals.JSBindingRegistry.Install(Realm, new Globals.ConsoleBindings());
+        JSBindingRegistry.Install(Realm, new Globals.TimerBindings(EventLoop));
+        JSBindingRegistry.Install(Realm, new Globals.ConsoleBindings());
         foreach (var plugin in Plugins)
         {
             var assembly = plugin.GetType().Assembly;
-            Globals.JSBindingRegistry.Install(Realm, assembly);
+            JSBindingRegistry.Install(Realm, assembly);
         }
 
         ModuleResolver = new ModuleResolver(config);

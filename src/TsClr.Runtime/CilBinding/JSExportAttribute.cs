@@ -1,4 +1,4 @@
-namespace TsClr.Runtime.Globals;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 ///     Marks a type or member for JavaScript exposure.

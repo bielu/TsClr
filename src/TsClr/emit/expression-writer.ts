@@ -49,7 +49,7 @@ export class ExpressionWriter implements ExpressionHandler {
     if (producesFloat64) {
       this.s.w.emit(`call ${JSV} ${JSV}::FromDouble(float64)`);
     } else if (producesBool) {
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
     }
   }
 
@@ -117,11 +117,11 @@ export class ExpressionWriter implements ExpressionHandler {
         this.emit(expr.left);
         this.emit(expr.right);
         this.s.w.emit(`call bool ${JSRT}::InstanceOf(${JSV}, ${JSV})`);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
         break;
       default:
         this.s.w.emit(`// TODO expression: ${(expr as any).kind}`);
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
     }
   }
 
@@ -129,20 +129,20 @@ export class ExpressionWriter implements ExpressionHandler {
     // BigInt literal
     if ((lit as any).__bigint && typeof lit.value === "string") {
       this.s.w.emit(`ldstr "${escapeILString(lit.value)}"`);
-      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.JSBigInt [TsClr.Runtime]TsClr.Runtime.JSBigInt::From(string)`);
-      this.s.w.emit(`call ${JSV} ${JSV}::FromBigInt(class [TsClr.Runtime]TsClr.Runtime.JSBigInt)`);
+      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSBigInt [TsClr.Runtime]TsClr.Runtime.CilBinding.JSBigInt::From(string)`);
+      this.s.w.emit(`call ${JSV} ${JSV}::FromBigInt(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSBigInt)`);
       return;
     }
 
     if (lit.value === undefined) {
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
     } else if (lit.value === null) {
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Null`);
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Null`);
     } else if (typeof lit.value === "boolean") {
       if (lit.strategy?.mode === "static") {
         this.s.w.emit(lit.value ? `ldc.i4.1` : `ldc.i4.0`);
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::${lit.value ? "True" : "False"}`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::${lit.value ? "True" : "False"}`);
       }
     } else if (typeof lit.value === "number") {
       this.s.w.emit(`ldc.r8 ${lit.value}`);
@@ -233,7 +233,7 @@ export class ExpressionWriter implements ExpressionHandler {
       this.s.w.emit(`callvirt instance ${JSV} ${CLOSURE_ENV}::Get(int32)`);
     } else {
       this.s.w.emit(`pop`);
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
     }
   }
 
@@ -344,20 +344,20 @@ export class ExpressionWriter implements ExpressionHandler {
       this.s.w.emit(`call ${JSV} ${JSRT}::${runtimeOps[expr.op]}(${JSV}, ${JSV})`);
     } else if (expr.op === "===") {
       this.s.w.emit(`call bool ${JSRT}::StrictEquals(${JSV}, ${JSV})`);
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
     } else if (expr.op === "!==") {
       this.s.w.emit(`call bool ${JSRT}::StrictEquals(${JSV}, ${JSV})`);
       this.s.w.emit(`ldc.i4.0`);
       this.s.w.emit(`ceq`);
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
     } else if (expr.op === "==") {
       this.s.w.emit(`call bool ${JSRT}::AbstractEquals(${JSV}, ${JSV})`);
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
     } else if (expr.op === "!=") {
       this.s.w.emit(`call bool ${JSRT}::AbstractEquals(${JSV}, ${JSV})`);
       this.s.w.emit(`ldc.i4.0`);
       this.s.w.emit(`ceq`);
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
     } else if (expr.op === ",") {
       const tmpR = "$comma_r_" + this.s.w.newLabel("");
       if (!this.s.locals.has(tmpR)) this.s.addLocal(tmpR, JSV);
@@ -374,7 +374,7 @@ export class ExpressionWriter implements ExpressionHandler {
       this.s.loadLocal(tmpObj);
       this.s.loadLocal(tmpKey);
       this.s.w.emit(`call bool ${JSV}::HasPropJSV(${JSV}, ${JSV})`);
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
     }
   }
 
@@ -385,14 +385,14 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`ldstr "${escapeILString(expr.operand.property)}"`);
         this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
         this.s.w.emit(`call bool ${JSV}::DeleteProp(${JSV}, ${JSV})`);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
       } else if (expr.operand.kind === "ElementAccess") {
         this.emit(expr.operand.object);
         this.emit(expr.operand.index);
         this.s.w.emit(`call bool ${JSV}::DeleteProp(${JSV}, ${JSV})`);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::FromBool(bool)`);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::True`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::True`);
       }
       return;
     }
@@ -405,7 +405,7 @@ export class ExpressionWriter implements ExpressionHandler {
       case "~": this.s.w.emit(`call ${JSV} ${JSRT}::BitwiseNot(${JSV})`); break;
       case "void":
         this.s.w.emit(`pop`);
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
         break;
     }
   }
@@ -516,7 +516,7 @@ export class ExpressionWriter implements ExpressionHandler {
     // Special: $runtime_createYieldCollector() → create a JSArray to collect yield values
     if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_createYieldCollector") {
       this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.Environment.Realm [TsClr.Runtime]TsClr.Runtime.Environment.Realm::get_Current()`);
-      this.s.w.emit(`callvirt instance class [TsClr.Runtime]TsClr.Runtime.JSArray [TsClr.Runtime]TsClr.Runtime.Environment.Realm::CreateArray()`);
+      this.s.w.emit(`callvirt instance class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray [TsClr.Runtime]TsClr.Runtime.Environment.Realm::CreateArray()`);
       this.s.emitWrapObject();
       return;
     }
@@ -540,9 +540,9 @@ export class ExpressionWriter implements ExpressionHandler {
     // Special: super(args) in a class constructor
     if (call.callee.kind === "Identifier" && call.callee.name === "super" && this.s.currentSuperClassName) {
       this.s.loadLocal("$obj");
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
       this.s.w.emit(`ldc.i4 ${call.args.length}`);
-      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
+      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
       for (let i = 0; i < call.args.length; i++) {
         this.s.w.emit(`dup`);
         this.s.w.emit(`ldc.i4 ${i}`);
@@ -577,9 +577,9 @@ export class ExpressionWriter implements ExpressionHandler {
         && !this.s.importBindings.has(call.callee.name)
         && !call.args.some(a => a.kind === "Spread")) {
       // Direct static call — skip JSFunction virtual dispatch entirely
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
       this.s.w.emit(`ldc.i4 ${call.args.length}`);
-      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
+      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
       for (let i = 0; i < call.args.length; i++) {
         this.s.w.emit(`dup`);
         this.s.w.emit(`ldc.i4 ${i}`);
@@ -594,7 +594,7 @@ export class ExpressionWriter implements ExpressionHandler {
     if (call.thisArg) {
       this.emit(call.thisArg);
     } else {
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
     }
 
     // Push callee (resolve from property if method call)
@@ -644,13 +644,13 @@ export class ExpressionWriter implements ExpressionHandler {
           this.s.w.emit(`call void ${JSRT}::SpreadIntoArray(${JSARR}, ${JSV})`);
         } else {
           this.emit(arg);
-          this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSArray::Push(${JSV})`);
+          this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray::Push(${JSV})`);
         }
       }
       this.s.w.emit(`call ${JSV}[] ${JSRT}::ArrayToArgs(${JSARR})`);
     } else {
       this.s.w.emit(`ldc.i4 ${call.args.length}`);
-      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
+      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
       for (let i = 0; i < call.args.length; i++) {
         this.s.w.emit(`dup`);
         this.s.w.emit(`ldc.i4 ${i}`);
@@ -689,7 +689,7 @@ export class ExpressionWriter implements ExpressionHandler {
       } else {
         this.s.w.emit(`ldstr ""`);
       }
-      this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSRegExp::.ctor(string, string)`);
+      this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSRegExp::.ctor(string, string)`);
       this.s.emitWrapObject();
       return;
     }
@@ -697,7 +697,7 @@ export class ExpressionWriter implements ExpressionHandler {
     this.emit(expr.callee);
 
     this.s.w.emit(`ldc.i4 ${expr.args.length}`);
-    this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.JSValue`);
+    this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
     for (let i = 0; i < expr.args.length; i++) {
       this.s.w.emit(`dup`);
       this.s.w.emit(`ldc.i4 ${i}`);
@@ -883,12 +883,12 @@ export class ExpressionWriter implements ExpressionHandler {
       if (acc.getter) {
         this.emit(acc.getter);
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
       }
       if (acc.setter) {
         this.emit(acc.setter);
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
       }
       this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
     }
@@ -908,10 +908,10 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`call void ${JSRT}::SpreadIntoArray(${JSARR}, ${JSV})`);
       } else if (elem) {
         this.emit(elem);
-        this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSArray::Push(${JSV})`);
+        this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray::Push(${JSV})`);
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
-        this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSArray::Push(${JSV})`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
+        this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray::Push(${JSV})`);
       }
     }
 
@@ -955,12 +955,12 @@ export class ExpressionWriter implements ExpressionHandler {
     this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
     this.s.w.emit(`ldstr "${escapeILString(expr.name ?? "")}"`);
     this.s.w.emit(`ldc.i4 ${expr.params.length}`);
-    this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+    this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
 
     if (hasClosure) {
       this.s.w.emit(`dup`);
       this.s.loadLocal("$env");
-      this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::set_ClosureEnv(${CLOSURE_ENV})`);
+      this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::set_ClosureEnv(${CLOSURE_ENV})`);
     }
 
     // Wrap JSFunction to JSValue

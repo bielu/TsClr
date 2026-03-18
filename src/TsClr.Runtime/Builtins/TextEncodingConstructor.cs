@@ -1,4 +1,5 @@
 using System.Text;
+using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Builtins;
 

@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 
-namespace TsClr.Runtime;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// Backward compatibility shim — JSNumber is no longer a JSValue subclass.

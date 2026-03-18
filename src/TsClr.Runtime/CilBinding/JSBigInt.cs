@@ -1,6 +1,6 @@
 using System.Numerics;
 
-namespace TsClr.Runtime;
+namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// JavaScript BigInt primitive type.

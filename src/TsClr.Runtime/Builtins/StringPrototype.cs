@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Builtins;
 

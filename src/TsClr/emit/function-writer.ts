@@ -109,7 +109,7 @@ export class FunctionWriter implements FunctionHandler {
         const hasArg = this.s.w.newLabel("HAS_ARG");
         const endArg = this.s.w.newLabel("END_ARG");
         this.s.w.emit(`bgt ${hasArg}`);
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
 
         if (p.defaultValue) {
           this.s.w.emit(`pop`);
@@ -124,7 +124,7 @@ export class FunctionWriter implements FunctionHandler {
 
         if (p.defaultValue) {
           this.s.w.emit(`dup`);
-          this.s.w.emit(`ldfld valuetype [TsClr.Runtime]TsClr.Runtime.JSType ${JSV}::Type`);
+          this.s.w.emit(`ldfld valuetype [TsClr.Runtime]TsClr.Runtime.CilBinding.JSType ${JSV}::Type`);
           this.s.w.emit(`ldc.i4.0`);
           const notUndef = this.s.w.newLabel("NOT_UNDEF");
           this.s.w.emit(`bne.un ${notUndef}`);
@@ -208,7 +208,7 @@ export class FunctionWriter implements FunctionHandler {
         this.s.statements.emit(stmt);
       }
 
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
       this.s.w.emit(`ret`);
     }
 
@@ -379,7 +379,7 @@ export class FunctionWriter implements FunctionHandler {
       this.s.statements.emit(stmt);
     }
 
-    this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+    this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
     this.s.w.emit(`ret`);
 
     this.s.currentFunctionName = parentFunctionName;
@@ -442,7 +442,7 @@ export class FunctionWriter implements FunctionHandler {
     this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
     this.s.w.emit(`ldstr "prototype"`);
     this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-    this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.JSObject::SetPrototype(${JSV})`);
+    this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::SetPrototype(${JSV})`);
 
     this.s.storeLocal("$obj");
 
@@ -453,7 +453,7 @@ export class FunctionWriter implements FunctionHandler {
       if (prop.init) {
         this.s.expressions.emit(prop.init);
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
       }
       this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
       this.s.w.emit(`pop`);
@@ -468,7 +468,7 @@ export class FunctionWriter implements FunctionHandler {
       const hasArg = this.s.w.newLabel("HAS_ARG");
       const endArg = this.s.w.newLabel("END_ARG");
       this.s.w.emit(`bgt ${hasArg}`);
-      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+      this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
       this.s.w.emit(`br ${endArg}`);
       this.s.w.emit(`${hasArg}:`);
       this.s.w.emit(`ldarg.1`);
@@ -541,7 +541,7 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
         this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
         this.s.w.emit(`ldc.i4 ${method.params.length}`);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
         this.s.emitWrapObject();
         this.s.w.emit(`call bool ${JSV}::SetPropJSV(${JSV}, ${JSV}, ${JSV})`);
       } else {
@@ -551,7 +551,7 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
         this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
         this.s.w.emit(`ldc.i4 ${method.params.length}`);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
         this.s.emitWrapObject();
         this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
       }
@@ -569,10 +569,10 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
         this.s.w.emit(`ldstr "get ${escapeILString(name)}"`);
         this.s.w.emit(`ldc.i4.0`);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
         this.s.emitWrapObject();
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
       }
       if (acc.setterLambda) {
         this.s.w.emit(`ldnull`);
@@ -580,10 +580,10 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
         this.s.w.emit(`ldstr "set ${escapeILString(name)}"`);
         this.s.w.emit(`ldc.i4.1`);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
         this.s.emitWrapObject();
       } else {
-        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+        this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::Undefined`);
       }
       this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
     }
