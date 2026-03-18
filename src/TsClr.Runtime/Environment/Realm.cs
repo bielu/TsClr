@@ -159,8 +159,8 @@ public class Realm
 
     private void InstallWebApis()
     {
-        // FetchApi needs HttpClient injection
-        new WebApis.FetchApi(SharedHttpClient).Install(this);
+        // FetchApi needs HttpClient injection — registered as instance binding
+        Globals.JSBindingRegistry.Install(this, new WebApis.FetchApi(SharedHttpClient));
 
         // XHR needs HttpClient configured before auto-discovery
         WebApis.XmlHttpRequest.Configure(SharedHttpClient);
