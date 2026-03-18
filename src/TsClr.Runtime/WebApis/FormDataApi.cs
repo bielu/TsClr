@@ -1,106 +1,75 @@
-using TsClr.Runtime;
 using TsClr.Runtime.Environment;
+using TsClr.Runtime.Globals;
 
 namespace TsClr.Runtime.WebApis;
 
-public static class FormDataApi
+/// <summary>
+///   const fd = new FormData();
+///   fd.append("key", "value");
+///   fd.get("key")  // "value"
+/// </summary>
+[JSExport("FormData")]
+public class FormData
 {
-    public static void Install(Realm realm)
+    private readonly List<(string key, JSValue value)> _entries = new();
+
+    public void Append(string key, JSValue value) => _entries.Add((key, value));
+
+    public void Set(string key, JSValue value)
     {
-        var ctor = new JSFunction(
-            (_, __) => CreateFormData(realm),
-            (args, _) => CreateFormData(realm),
-            "FormData", 0
-        );
-        realm.GlobalObject.Set("FormData", ctor);
+        _entries.RemoveAll(e => e.key == key);
+        _entries.Add((key, value));
     }
 
-    private static JSObject CreateFormData(Realm realm)
+    public JSValue Get(string key)
     {
-        var fd = realm.CreateObject();
-        var entries = new List<(string key, JSValue value)>();
+        var entry = _entries.FirstOrDefault(e => e.key == key);
+        return entry.key != null ? entry.value : JSValue.Null;
+    }
 
-        fd.DefineMethod("append", (_, args) =>
+    public JSValue GetAll(string key)
+    {
+        var result = Realm.Current.CreateArray();
+        foreach (var e in _entries.Where(e => e.key == key)) result.Push(e.value);
+        return JSValue.FromObject(result);
+    }
+
+    public bool Has(string key) => _entries.Any(e => e.key == key);
+
+    [JSExport("delete")]
+    public void Remove(string key) => _entries.RemoveAll(e => e.key == key);
+
+    public JSValue Entries()
+    {
+        var result = Realm.Current.CreateArray();
+        foreach (var e in _entries)
         {
-            var key = args.Length > 0 ? args[0].ToStringJS() : "";
-            var value = args.Length > 1 ? args[1] : JSValue.Undefined;
-            entries.Add((key, value));
-            return JSValue.Undefined;
-        }, 2);
+            var pair = Realm.Current.CreateArray();
+            pair.Push(JSValue.FromString(e.key));
+            pair.Push(e.value);
+            result.Push(JSValue.FromObject(pair));
+        }
+        return JSValue.FromObject(result);
+    }
 
-        fd.DefineMethod("set", (_, args) =>
-        {
-            var key = args.Length > 0 ? args[0].ToStringJS() : "";
-            var value = args.Length > 1 ? args[1] : JSValue.Undefined;
-            entries.RemoveAll(e => e.key == key);
-            entries.Add((key, value));
-            return JSValue.Undefined;
-        }, 2);
+    public JSValue Keys()
+    {
+        var result = Realm.Current.CreateArray();
+        foreach (var e in _entries) result.Push(JSValue.FromString(e.key));
+        return JSValue.FromObject(result);
+    }
 
-        fd.DefineMethod("get", (_, args) =>
-        {
-            var key = args.Length > 0 ? args[0].ToStringJS() : "";
-            var entry = entries.FirstOrDefault(e => e.key == key);
-            return entry.key != null ? entry.value : JSValue.Null;
-        }, 1);
+    public JSValue Values()
+    {
+        var result = Realm.Current.CreateArray();
+        foreach (var e in _entries) result.Push(e.value);
+        return JSValue.FromObject(result);
+    }
 
-        fd.DefineMethod("getAll", (_, args) =>
-        {
-            var key = args.Length > 0 ? args[0].ToStringJS() : "";
-            var result = realm.CreateArray();
-            foreach (var e in entries.Where(e => e.key == key))
-                result.Push(e.value);
-            return result;
-        }, 1);
-
-        fd.DefineMethod("has", (_, args) =>
-        {
-            var key = args.Length > 0 ? args[0].ToStringJS() : "";
-            return JSValue.FromBool(entries.Any(e => e.key == key));
-        }, 1);
-
-        fd.DefineMethod("delete", (_, args) =>
-        {
-            var key = args.Length > 0 ? args[0].ToStringJS() : "";
-            entries.RemoveAll(e => e.key == key);
-            return JSValue.Undefined;
-        }, 1);
-
-        fd.DefineMethod("entries", (_, __) =>
-        {
-            var result = realm.CreateArray();
-            foreach (var e in entries)
-            {
-                var pair = realm.CreateArray();
-                pair.Push(new JSString(e.key));
-                pair.Push(e.value);
-                result.Push(pair);
-            }
-            return result;
-        });
-
-        fd.DefineMethod("keys", (_, __) =>
-        {
-            var result = realm.CreateArray();
-            foreach (var e in entries) result.Push(new JSString(e.key));
-            return result;
-        });
-
-        fd.DefineMethod("values", (_, __) =>
-        {
-            var result = realm.CreateArray();
-            foreach (var e in entries) result.Push(e.value);
-            return result;
-        });
-
-        fd.DefineMethod("forEach", (_, args) =>
-        {
-            var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-            foreach (var e in entries)
-                callback.Call(JSValue.Undefined, [e.value, new JSString(e.key), fd]);
-            return JSValue.Undefined;
-        }, 1);
-
-        return fd;
+    public void ForEach(JSValue callback)
+    {
+        var self = JSBindingRegistry.Wrap(Realm.Current, this);
+        foreach (var e in _entries)
+            callback.Call(JSValue.Undefined, [e.value, JSValue.FromString(e.key), self]);
     }
 }

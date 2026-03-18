@@ -1,209 +1,126 @@
-using TsClr.Runtime;
 using TsClr.Runtime.Environment;
+using TsClr.Runtime.Globals;
 
 namespace TsClr.Runtime.WebApis;
 
 /// <summary>
-/// EventTarget, Event, and CustomEvent Web APIs.
+///   const evt = new Event("click", { bubbles: true });
+///   evt.type            // "click"
+///   evt.preventDefault()
 /// </summary>
-public static class EventTargetApi
+[JSExport("Event")]
+public class Event
 {
-    private const string ListenersSlot = "[[EventListeners]]";
+    public string Type { get; }
+    public bool Bubbles { get; }
+    public bool Cancelable { get; }
+    public bool DefaultPrevented { get; private set; }
+    public JSValue Target { get; internal set; } = JSValue.Null;
+    public JSValue CurrentTarget { get; internal set; } = JSValue.Null;
+    public double TimeStamp { get; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    public static void Install(Realm realm)
+    [JSIgnore] internal bool PropagationStopped { get; private set; }
+    [JSIgnore] internal bool ImmediateStopped { get; private set; }
+
+    public Event(JSValue[] args)
     {
-        var eventProto = CreateEventPrototype(realm);
-        var customEventProto = CreateCustomEventPrototype(realm, eventProto);
-        var eventTargetProto = CreateEventTargetPrototype(realm);
-
-        // Event constructor
-        var eventCtor = new JSFunction(
-            (_, args) => CreateEvent(realm, eventProto, args),
-            (args, _) => CreateEvent(realm, eventProto, args),
-            "Event", 1
-        );
-        eventCtor.Set("prototype", eventProto);
-        realm.GlobalObject.Set("Event", eventCtor);
-
-        // CustomEvent constructor
-        var customEventCtor = new JSFunction(
-            (_, args) => CreateCustomEvent(realm, customEventProto, args),
-            (args, _) => CreateCustomEvent(realm, customEventProto, args),
-            "CustomEvent", 1
-        );
-        customEventCtor.Set("prototype", customEventProto);
-        realm.GlobalObject.Set("CustomEvent", customEventCtor);
-
-        // EventTarget constructor
-        var eventTargetCtor = new JSFunction(
-            (_, _) => CreateEventTarget(realm, eventTargetProto),
-            (_, _) => CreateEventTarget(realm, eventTargetProto),
-            "EventTarget", 0
-        );
-        eventTargetCtor.Set("prototype", eventTargetProto);
-        realm.GlobalObject.Set("EventTarget", eventTargetCtor);
+        Type = args.Length > 0 ? args[0].ToStringJS() : "";
+        var options = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
+        Bubbles = options?.Get("bubbles").ToBoolean() ?? false;
+        Cancelable = options?.Get("cancelable").ToBoolean() ?? false;
     }
 
-    private static JSObject CreateEventPrototype(Realm realm)
+    internal Event(string type, bool bubbles = false, bool cancelable = false)
     {
-        var proto = new JSObject
-        {
-            Prototype = realm.ObjectPrototype
-        };
-
-        proto.DefineMethod("preventDefault", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                var cancelable = obj.Get("cancelable");
-                if (cancelable.ToBoolean())
-                    obj.Set("defaultPrevented", JSValue.True);
-            }
-            return JSValue.Undefined;
-        });
-
-        proto.DefineMethod("stopPropagation", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-                obj.Set("_propagationStopped", JSValue.True);
-            return JSValue.Undefined;
-        });
-
-        proto.DefineMethod("stopImmediatePropagation", (thisArg, _) =>
-        {
-            if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject obj)
-            {
-                obj.Set("_propagationStopped", JSValue.True);
-                obj.Set("_immediateStopped", JSValue.True);
-            }
-            return JSValue.Undefined;
-        });
-
-        return proto;
+        Type = type;
+        Bubbles = bubbles;
+        Cancelable = cancelable;
     }
 
-    private static JSObject CreateCustomEventPrototype(Realm realm, JSObject eventProto)
+    public void PreventDefault()
     {
-        var proto = new JSObject
-        {
-            Prototype = eventProto
-        };
-        return proto;
+        if (Cancelable) DefaultPrevented = true;
     }
 
-    internal static JSObject CreateEvent(Realm realm, JSObject proto, JSValue[] args)
-    {
-        var type = args.Length > 0 ? args[0].ToStringJS() : "";
-        var options = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject opts ? opts : null;
+    public void StopPropagation() => PropagationStopped = true;
+    public void StopImmediatePropagation() { PropagationStopped = true; ImmediateStopped = true; }
+}
 
-        var evt = realm.CreateObject();
-        evt.Prototype = proto;
-        evt.Set("type", type);
-        evt.Set("target", JSValue.Null);
-        evt.Set("currentTarget", JSValue.Null);
-        evt.Set("bubbles", JSValue.FromBool(options?.Get("bubbles").ToBoolean() ?? false));
-        evt.Set("cancelable", JSValue.FromBool(options?.Get("cancelable").ToBoolean() ?? false));
-        evt.Set("defaultPrevented", JSValue.False);
-        evt.Set("timeStamp", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        return evt;
+/// <summary>
+///   const evt = new CustomEvent("myevent", { detail: { foo: 1 } });
+///   evt.detail  // { foo: 1 }
+/// </summary>
+[JSExport("CustomEvent")]
+public class CustomEvent : Event
+{
+    public JSValue Detail { get; }
+
+    public CustomEvent(JSValue[] args) : base(args)
+    {
+        var options = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
+        Detail = options?.Get("detail") ?? JSValue.Null;
+    }
+}
+
+/// <summary>
+///   const target = new EventTarget();
+///   target.addEventListener("click", fn);
+///   target.dispatchEvent(new Event("click"));
+/// </summary>
+[JSExport("EventTarget")]
+public class EventTargetBinding
+{
+    private readonly Dictionary<string, List<JSValue>> _listeners = new();
+
+    public void AddEventListener(string type, JSValue callback)
+    {
+        if (!callback.IsCallable) return;
+        if (!_listeners.TryGetValue(type, out var list)) { list = []; _listeners[type] = list; }
+        if (!list.Contains(callback)) list.Add(callback);
     }
 
-    private static JSObject CreateCustomEvent(Realm realm, JSObject proto, JSValue[] args)
+    public void RemoveEventListener(string type, JSValue callback)
     {
-        var type = args.Length > 0 ? args[0].ToStringJS() : "";
-        var options = args.Length > 1 && args[1].Type == JSType.Object && args[1].AsObject() is JSObject opts ? opts : null;
-
-        var evt = realm.CreateObject();
-        evt.Prototype = proto;
-        evt.Set("type", type);
-        evt.Set("target", JSValue.Null);
-        evt.Set("currentTarget", JSValue.Null);
-        evt.Set("bubbles", JSValue.FromBool(options?.Get("bubbles").ToBoolean() ?? false));
-        evt.Set("cancelable", JSValue.FromBool(options?.Get("cancelable").ToBoolean() ?? false));
-        evt.Set("defaultPrevented", JSValue.False);
-        evt.Set("detail", options?.Get("detail") ?? JSValue.Null);
-        evt.Set("timeStamp", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        return evt;
+        if (_listeners.TryGetValue(type, out var list)) list.Remove(callback);
     }
 
-    internal static JSObject CreateEventTarget(Realm realm, JSObject proto)
+    public bool DispatchEvent(JSValue[] args)
     {
-        var obj = realm.CreateObject();
-        obj.Prototype = proto;
-        obj.SetInternalSlot(ListenersSlot, new Dictionary<string, List<JSValue>>());
-        return obj;
-    }
+        if (args.Length == 0) return false;
+        var evtValue = args[0];
+        if (evtValue.Type != JSType.Object) return false;
+        var evtObj = evtValue.AsObject();
 
-    private static JSObject CreateEventTargetPrototype(Realm realm)
-    {
-        var proto = new JSObject
+        // Try to get the backing Event instance
+        var backing = evtObj.GetInternalSlot<object>("[[Backing]]");
+        var selfValue = JSBindingRegistry.Wrap(Realm.Current, this);
+
+        if (backing is Event evt)
         {
-            Prototype = realm.ObjectPrototype
-        };
+            evt.Target = selfValue;
+            evt.CurrentTarget = selfValue;
 
-        proto.DefineMethod("addEventListener", (thisArg, args) =>
-        {
-            if (thisArg.Type != JSType.Object) return JSValue.Undefined;
-            var obj = thisArg.AsObject();
-            var type = args.Length > 0 ? args[0].ToStringJS() : "";
-            var listener = args.Length > 1 ? args[1] : JSValue.Undefined;
-            if (!listener.IsCallable) return JSValue.Undefined;
-
-            var map = obj.GetInternalSlot<Dictionary<string, List<JSValue>>>(ListenersSlot);
-            if (map == null)
-            {
-                map = new Dictionary<string, List<JSValue>>();
-                obj.SetInternalSlot(ListenersSlot, map);
-            }
-            if (!map.TryGetValue(type, out var list))
-            {
-                list = new List<JSValue>();
-                map[type] = list;
-            }
-            if (!list.Contains(listener))
-                list.Add(listener);
-            return JSValue.Undefined;
-        }, 2);
-
-        proto.DefineMethod("removeEventListener", (thisArg, args) =>
-        {
-            if (thisArg.Type != JSType.Object) return JSValue.Undefined;
-            var obj = thisArg.AsObject();
-            var type = args.Length > 0 ? args[0].ToStringJS() : "";
-            var listener = args.Length > 1 ? args[1] : JSValue.Undefined;
-
-            var map = obj.GetInternalSlot<Dictionary<string, List<JSValue>>>(ListenersSlot);
-            if (map != null && map.TryGetValue(type, out var list))
-            {
-                list.Remove(listener);
-            }
-            return JSValue.Undefined;
-        }, 2);
-
-        proto.DefineMethod("dispatchEvent", (thisArg, args) =>
-        {
-            if (thisArg.Type != JSType.Object) return JSValue.False;
-            var obj = thisArg.AsObject();
-            var evt = args.Length > 0 ? (args[0].Type == JSType.Object ? args[0].AsObject() : null) : null;
-            if (evt == null) return JSValue.False;
-
-            evt.Set("target", JSValue.FromObject(obj));
-            evt.Set("currentTarget", JSValue.FromObject(obj));
-
-            var type = evt.Get("type").ToStringJS();
-            var map = obj.GetInternalSlot<Dictionary<string, List<JSValue>>>(ListenersSlot);
-            if (map != null && map.TryGetValue(type, out var list))
+            if (_listeners.TryGetValue(evt.Type, out var list))
             {
                 foreach (var listener in list.ToArray())
                 {
-                    if (evt.Get("_immediateStopped").ToBoolean()) break;
-                    listener.Call(JSValue.FromObject(obj), [JSValue.FromObject(evt)]);
+                    if (evt.ImmediateStopped) break;
+                    listener.Call(selfValue, [evtValue]);
                 }
             }
+            return !evt.DefaultPrevented;
+        }
 
-            return JSValue.FromBool(!evt.Get("defaultPrevented").ToBoolean());
-        }, 1);
+        // Fallback: plain JSObject event
+        evtObj.Set("target", selfValue);
+        evtObj.Set("currentTarget", selfValue);
 
-        return proto;
+        var type = evtObj.Get("type").ToStringJS();
+        if (_listeners.TryGetValue(type, out var listeners))
+        {
+            foreach (var listener in listeners.ToArray())
+                listener.Call(selfValue, [evtValue]);
+        }
+        return !evtObj.Get("defaultPrevented").ToBoolean();
     }
 }

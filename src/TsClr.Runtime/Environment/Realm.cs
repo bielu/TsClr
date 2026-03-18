@@ -162,12 +162,8 @@ public class Realm
         // FetchApi needs HttpClient injection
         new WebApis.FetchApi(SharedHttpClient).Install(this);
 
-        // These still use old-style Install() — to be migrated to [JSExport]
-        WebApis.CryptoApi.Install(this);
-        WebApis.BlobApi.Install(this);
-        WebApis.EventTargetApi.Install(this);
-        WebApis.XhrApi.Install(this, SharedHttpClient);
-        WebApis.FormDataApi.Install(this);
+        // XHR needs HttpClient configured before auto-discovery
+        WebApis.XmlHttpRequest.Configure(SharedHttpClient);
 
         // Auto-installed via [JSExport] in InstallBuiltins:
         // AbortController, AbortSignal, CompressionStream, DecompressionStream,
