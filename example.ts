@@ -25,11 +25,16 @@ const names = people
 
 console.log("People 30+: " + names.join(", "));
 
+const abortController = new AbortController();
+const signal = abortController.signal;
+
+console.log(signal.aborted); // false
+abortController.abort();
+console.log(signal.aborted); // true
+
 const response = await fetch("https://jsonplaceholder.typicode.com/todos/1");
 const data = await response.text();
 console.log("Fetched data:", data);
 
-const fileContents = fs.readFileSync("example.ts", "utf-8");
-console.log("File contents of example.ts:\n" + fileContents);
 
 export {};

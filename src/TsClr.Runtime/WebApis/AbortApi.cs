@@ -11,7 +11,7 @@ namespace TsClr.Runtime.WebApis;
 ///   ac.signal.aborted  // true
 /// </summary>
 [JSObject("AbortController")]
-public class AbortControllerBinding
+public class AbortController
 {
     private readonly AbortSignal _signal = new();
     private JSValue? _signalJSValue;
