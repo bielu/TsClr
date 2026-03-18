@@ -1,148 +1,128 @@
 using System.Globalization;
 using TsClr.Runtime.CilBinding;
+using TsClr.Runtime.Environment;
 
 namespace TsClr.Runtime.Builtins;
 
 /// <summary>
-/// Number.prototype methods and Number constructor with static methods.
+/// Number.prototype methods + Number constructor installation.
+/// Implements ICreatePrototype for auto-discovery — no manual wiring in Realm needed.
+///
+/// Prototype methods operate on `thisArg` (a number primitive), not a backing C# instance,
+/// so they can't use the standard [JSExport] binding path.
 /// </summary>
-public static class NumberPrototype
+public class NumberPrototype : ICreatePrototype
 {
-    public static JSObject CreatePrototype()
+    public static void Register(Realm realm)
     {
-        var proto = new JSObject();
+        var proto = realm.NumberPrototype;
+        proto.DefineMethod("toFixed", ToFixed, 1);
+        proto.DefineMethod("toString", ToString, 1);
+        proto.DefineMethod("valueOf", ValueOf);
 
-        // Number.prototype.toFixed(digits)
-        proto.DefineMethod("toFixed", (thisArg, args) =>
-        {
-            var value = thisArg.ToNumber();
-            var digits = args.Length > 0 ? (int)args[0].ToNumber() : 0;
-            if (digits is < 0 or > 100)
-                throw new JSRangeError("toFixed() digits argument must be between 0 and 100");
-            if (double.IsNaN(value)) return JSValue.FromString("NaN");
-            if (double.IsInfinity(value)) return JSValue.FromString(value > 0 ? "Infinity" : "-Infinity");
-            return JSValue.FromString(value.ToString("F" + digits, CultureInfo.InvariantCulture));
-        }, 1);
+        // Number constructor — Number(x) converts to number
+        var numberCtor = new JSFunction(
+            (_, args) => args.Length > 0 ? JSValue.FromDouble(args[0].ToNumber()) : JSValue.FromDouble(0),
+            "Number", 1);
+        numberCtor.Set("prototype", JSValue.FromObject(proto));
 
-        proto.DefineMethod("toString", (thisArg, args) =>
-        {
-            var value = thisArg.ToNumber();
-            if (args.Length > 0 && !args[0].IsNullOrUndefined)
-            {
-                var radix = (int)args[0].ToNumber();
-                if (radix is < 2 or > 36)
-                    throw new JSRangeError("toString() radix must be between 2 and 36");
-                if (radix == 10) return JSValue.FromString(JSNumber.Create(value).ToStringJS());
-                return JSValue.FromString(Convert.ToString((long)value, radix));
-            }
-            return JSValue.FromString(JSNumber.Create(value).ToStringJS());
-        }, 1);
+        // Install statics (isInteger, isNaN, MAX_SAFE_INTEGER, etc.)
+        JSBindingRegistry.InstallMembersOnTarget(numberCtor, typeof(NumberStatics));
 
-        proto.DefineMethod("valueOf", (thisArg, _) => JSNumber.Create(thisArg.ToNumber()));
-
-        return proto;
+        realm.GlobalObject.Set("Number", JSValue.FromObject(numberCtor));
     }
 
-    public static JSObject CreateConstructor(JSObject numberPrototype)
+    public static JSValue ToFixed(JSValue thisArg, JSValue[] args)
     {
-        var numberCtor = new JSFunction(
-            callTarget: (_, args) =>
-            {
-                if (args.Length == 0) return JSNumber.Zero;
-                return JSNumber.Create(args[0].ToNumber());
-            },
-            constructTarget: (args, _) =>
-            {
-                // new Number() returns a Number object wrapper (simplified: just return number)
-                if (args.Length == 0) return JSNumber.Zero;
-                return JSNumber.Create(args[0].ToNumber());
-            },
-            name: "Number",
-            length: 1
-        );
+        var value = thisArg.ToNumber();
+        var digits = args.Length > 0 ? (int)args[0].ToNumber() : 0;
+        if (digits is < 0 or > 100)
+            throw new JSRangeError("toFixed() digits argument must be between 0 and 100");
+        if (double.IsNaN(value)) return JSValue.FromString("NaN");
+        if (double.IsInfinity(value)) return JSValue.FromString(value > 0 ? "Infinity" : "-Infinity");
+        return JSValue.FromString(value.ToString("F" + digits, CultureInfo.InvariantCulture));
+    }
 
-        numberCtor.Set("prototype", numberPrototype);
-
-        // Number.isInteger(value)
-        numberCtor.DefineMethod("isInteger", (_, args) =>
+    public static JSValue ToString(JSValue thisArg, JSValue[] args)
+    {
+        var value = thisArg.ToNumber();
+        if (args.Length > 0 && !args[0].IsNullOrUndefined)
         {
-            if (args.Length == 0) return JSValue.False;
-            var val = args[0];
-            if (val.Type != JSType.Number) return JSValue.False;
-            var num = val.AsNumber();
-            if (double.IsNaN(num) || double.IsInfinity(num)) return JSValue.False;
-            return JSValue.FromBool(Math.Floor(num) == num);
-        }, 1);
+            var radix = (int)args[0].ToNumber();
+            if (radix is < 2 or > 36)
+                throw new JSRangeError("toString() radix must be between 2 and 36");
+            if (radix == 10) return JSValue.FromString(value.ToString("G"));
+            return JSValue.FromString(Convert.ToString((long)value, radix));
+        }
+        return JSValue.FromString(value.ToString("G"));
+    }
 
-        // Number.isNaN(value)
-        numberCtor.DefineMethod("isNaN", (_, args) =>
-        {
-            if (args.Length == 0) return JSValue.False;
-            var val = args[0];
-            if (val.Type != JSType.Number) return JSValue.False;
-            var num = val.AsNumber();
-            return JSValue.FromBool(double.IsNaN(num));
-        }, 1);
+    public static JSValue ValueOf(JSValue thisArg, JSValue[] _) => JSValue.FromDouble(thisArg.ToNumber());
+}
 
-        // Number.isFinite(value)
-        numberCtor.DefineMethod("isFinite", (_, args) =>
-        {
-            if (args.Length == 0) return JSValue.False;
-            var val = args[0];
-            if (val.Type != JSType.Number) return JSValue.False;
-            var num = val.AsNumber();
-            return JSValue.FromBool(!double.IsNaN(num) && !double.IsInfinity(num));
-        }, 1);
+/// <summary>
+///   Number.isInteger(42)       // true
+///   Number.isNaN(NaN)          // true
+///   Number.MAX_SAFE_INTEGER    // 9007199254740991
+///   Number.parseFloat("3.14")  // 3.14
+/// </summary>
+// No [JSExport] name — statics are installed on the Number constructor via ICreatePrototype
+// because Number() has a non-standard calling convention (converts to number, not new-able as object)
+public static class NumberStatics
+{
+    // Constants
+    [JSExport("MAX_SAFE_INTEGER")] public static double MaxSafeInteger => 9007199254740991.0;
+    [JSExport("MIN_SAFE_INTEGER")] public static double MinSafeInteger => -9007199254740991.0;
+    [JSExport("EPSILON")] public static double Epsilon => 2.2204460492503131e-16;
+    [JSExport("MAX_VALUE")] public static double MaxValue => double.MaxValue;
+    [JSExport("MIN_VALUE")] public static double MinValue => double.Epsilon;
+    [JSExport("POSITIVE_INFINITY")] public static double PosInfinity => double.PositiveInfinity;
+    [JSExport("NEGATIVE_INFINITY")] public static double NegInfinity => double.NegativeInfinity;
+    [JSExport("NaN")] public static double NaNValue => double.NaN;
 
-        // Number.parseFloat(string)
-        numberCtor.DefineMethod("parseFloat", (_, args) =>
-        {
-            var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
-            if (double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var result))
-                return JSNumber.Create(result);
-            return JSNumber.NaN;
-        }, 1);
+    // Static methods
+    public static bool IsInteger(JSValue[] args)
+    {
+        if (args.Length == 0 || args[0].Type != JSType.Number) return false;
+        var num = args[0].AsNumber();
+        return !double.IsNaN(num) && !double.IsInfinity(num) && Math.Floor(num) == num;
+    }
 
-        // Number.parseInt(string, radix?)
-        numberCtor.DefineMethod("parseInt", (_, args) =>
-        {
-            var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
-            var radix = args.Length > 1 ? (int)args[1].ToNumber() : 0;
-            if (radix == 0) radix = 10;
-            if (radix is < 2 or > 36) return JSNumber.NaN;
+    public static bool IsNaN(JSValue[] args)
+    {
+        if (args.Length == 0 || args[0].Type != JSType.Number) return false;
+        return double.IsNaN(args[0].AsNumber());
+    }
 
-            try
-            {
-                return JSNumber.Create(Convert.ToInt64(str, radix));
-            }
-            catch
-            {
-                return JSNumber.NaN;
-            }
-        }, 2);
+    public static bool IsFinite(JSValue[] args)
+    {
+        if (args.Length == 0 || args[0].Type != JSType.Number) return false;
+        var num = args[0].AsNumber();
+        return !double.IsNaN(num) && !double.IsInfinity(num);
+    }
 
-        // Static constants
-        numberCtor.Set("MAX_SAFE_INTEGER", 9007199254740991.0); // 2^53 - 1
-        numberCtor.Set("MIN_SAFE_INTEGER", -9007199254740991.0);
-        numberCtor.Set("EPSILON", 2.2204460492503131e-16);
-        numberCtor.Set("MAX_VALUE", double.MaxValue);
-        numberCtor.Set("MIN_VALUE", double.Epsilon); // smallest positive value
-        numberCtor.Set("POSITIVE_INFINITY", double.PositiveInfinity);
-        numberCtor.Set("NEGATIVE_INFINITY", double.NegativeInfinity);
-        numberCtor.Set("NaN", JSNumber.NaN);
+    public static bool IsSafeInteger(JSValue[] args)
+    {
+        if (args.Length == 0 || args[0].Type != JSType.Number) return false;
+        var num = args[0].AsNumber();
+        if (double.IsNaN(num) || double.IsInfinity(num) || Math.Floor(num) != num) return false;
+        return Math.Abs(num) <= 9007199254740991.0;
+    }
 
-        // Number.isSafeInteger(value)
-        numberCtor.DefineMethod("isSafeInteger", (_, args) =>
-        {
-            if (args.Length == 0) return JSValue.False;
-            var val = args[0];
-            if (val.Type != JSType.Number) return JSValue.False;
-            var num = val.AsNumber();
-            if (double.IsNaN(num) || double.IsInfinity(num)) return JSValue.False;
-            if (Math.Floor(num) != num) return JSValue.False;
-            return JSValue.FromBool(Math.Abs(num) <= 9007199254740991.0);
-        }, 1);
+    public static double ParseFloat(string str)
+    {
+        var trimmed = str.Trim();
+        return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var result)
+            ? result : double.NaN;
+    }
 
-        return numberCtor;
+    public static double ParseInt(JSValue[] args)
+    {
+        var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
+        var radix = args.Length > 1 ? (int)args[1].ToNumber() : 0;
+        if (radix == 0) radix = 10;
+        if (radix is < 2 or > 36) return double.NaN;
+        try { return Convert.ToInt64(str, radix); }
+        catch { return double.NaN; }
     }
 }

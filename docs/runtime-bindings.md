@@ -271,9 +271,11 @@ internal void DoAbort(JSValue reason) { /* ... */ }
 
 ## Registration
 
-### Automatic (Assembly Scan)
+There are three registration approaches. Default to `[JSExport]` data-driven bindings whenever possible. Fall back to `ICreatePrototype` only when the binding system can't express your needs.
 
-`InstallBuiltins` discovers and installs all `[JSExport]` classes from the runtime assembly:
+### 1. `[JSExport]` — Data-Driven (Default)
+
+The preferred approach. `InstallBuiltins` discovers and installs all `[JSExport]` classes from the runtime assembly:
 
 ```csharp
 JSBindingRegistry.InstallBuiltins(realm);
@@ -284,13 +286,51 @@ This handles:
 - Non-static classes with constructors → JS constructors
 - Non-static classes without constructors → non-constructable objects
 
-### Manual (Dependency Injection)
+Works well for: Date, Map, Set, Error types, AbortController, TextEncoder, WeakRef, etc.
+
+### 2. `ICreatePrototype` — Manual Prototype Configuration
+
+For types that can't be expressed with `[JSExport]` — typically because they have non-standard calling conventions, operate on primitives via `thisArg`, or need custom constructor/prototype wiring.
+
+Implement the `ICreatePrototype` interface with a static `Register(Realm)` method. The registry auto-discovers all implementations during `InstallBuiltins`.
+
+```csharp
+public class NumberPrototype : ICreatePrototype
+{
+    public static void Register(Realm realm)
+    {
+        var proto = realm.NumberPrototype;
+        proto.DefineMethod("toFixed", ToFixed, 1);
+        proto.DefineMethod("toString", ToString, 1);
+
+        var ctor = new JSFunction(
+            (_, args) => JSValue.FromDouble(args.Length > 0 ? args[0].ToNumber() : 0),
+            "Number", 1);
+        ctor.Set("prototype", JSValue.FromObject(proto));
+        JSBindingRegistry.InstallMembersOnTarget(ctor, typeof(NumberStatics));
+        realm.GlobalObject.Set("Number", JSValue.FromObject(ctor));
+    }
+
+    public static JSValue ToFixed(JSValue thisArg, JSValue[] args) { /* ... */ }
+    public static JSValue ToString(JSValue thisArg, JSValue[] args) { /* ... */ }
+}
+```
+
+**When to use `ICreatePrototype`:**
+- **Primitive wrappers** (Number, String, Boolean) — prototype methods operate on `thisArg` (a primitive), not a backing C# instance
+- **Non-standard constructors** — Symbol() returns a primitive; Promise() takes an executor; TypedArrays have 12 variants
+- **Special prototype chains** — Iterator helpers need a shared prototype across lazy iterators
+- **Custom call-vs-new behavior** — Proxy requires `new`; Symbol rejects `new`
+
+**Currently using `ICreatePrototype`:** NumberPrototype, StringPrototype, ArrayPrototype, ObjectStatics, SymbolConstructor, PromiseConstructor, TypedArrayConstructor, ProxyConstructor, IteratorHelpers, RegExpConstructor, BooleanConstructor, ReflectObject
+
+### 3. Manual Instance Registration (Dependency Injection)
 
 Instance classes that need dependencies are registered explicitly:
 
 ```csharp
 JSBindingRegistry.Install(realm, new ConsoleBindings(Console.Out, Console.Error));
-JSBindingRegistry.Install(realm, new TimerBindings(eventLoop));
+JSBindingRegistry.Install(realm, new FetchApi(httpClient));
 JSBindingRegistry.Install(realm, new PerformanceBindings());
 ```
 
@@ -302,6 +342,16 @@ Usually automatic via return type conversion. Manual if needed:
 
 ```csharp
 JSValue jsSignal = JSBindingRegistry.Wrap(realm, mySignalInstance);
+```
+
+### Choosing the Right Approach
+
+```
+Can [JSExport] express it?
+  ├─ Yes → Use [JSExport] (data-driven, convention-based)
+  └─ No  → Does it need custom prototype/constructor wiring?
+              ├─ Yes → Use ICreatePrototype (auto-discovered, self-contained)
+              └─ No  → Use manual Install() (dependency injection)
 ```
 
 ## File Organization

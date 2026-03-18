@@ -14,7 +14,7 @@ namespace TsClr.Runtime.Builtins;
 /// (Symbol.for, Symbol.keyFor) are defined as public statics so they can be
 /// installed on the constructor function.
 /// </summary>
-public static class SymbolConstructor
+public class SymbolConstructor : ICreatePrototype
 {
     // Well-known symbols — installed as static properties on the Symbol constructor
     [JSExport("iterator")]
@@ -59,13 +59,9 @@ public static class SymbolConstructor
     /// symbol, while new Symbol() must throw TypeError. The auto-discovery system
     /// cannot model this non-standard calling convention.
     /// </summary>
-    public static void Install(Environment.Realm realm)
+    public static void Register(Environment.Realm realm)
     {
-        var ctor = new JSFunction((_, args) =>
-        {
-            var desc = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : null;
-            return JSValue.FromSymbol(new JSSymbol(desc));
-        }, "Symbol", 0);
+        var ctor = new JSFunction(Call, "Symbol", 0);
 
         // Install well-known symbols as static properties
         ctor.Set("iterator", Iterator);
@@ -76,11 +72,21 @@ public static class SymbolConstructor
         ctor.Set("dispose", Dispose);
 
         // Install static methods
-        ctor.DefineMethod("for", (_, args) =>
-            SymbolFor(args.Length > 0 ? args[0].ToStringJS() : "undefined"), 1);
-
-        ctor.DefineMethod("keyFor", (_, args) => KeyFor(args), 1);
+        ctor.DefineMethod("for", ForMethod, 1);
+        ctor.DefineMethod("keyFor", KeyForMethod, 1);
 
         realm.GlobalObject.Set("Symbol", ctor);
     }
+
+    private static JSValue Call(JSValue thisArg, JSValue[] args)
+    {
+        var desc = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : null;
+        return JSValue.FromSymbol(new JSSymbol(desc));
+    }
+
+    private static JSValue ForMethod(JSValue thisArg, JSValue[] args)
+        => SymbolFor(args.Length > 0 ? args[0].ToStringJS() : "undefined");
+
+    private static JSValue KeyForMethod(JSValue thisArg, JSValue[] args)
+        => KeyFor(args);
 }

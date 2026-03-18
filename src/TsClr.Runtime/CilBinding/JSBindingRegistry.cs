@@ -62,6 +62,24 @@ public static class JSBindingRegistry
             if (type.IsAbstract && type.IsSealed) continue; // skip statics (already handled)
             InstallClass(realm, type, null);
         }
+
+        // Auto-discover ICreatePrototype implementations for manual prototype configuration
+        InstallPrototypeCreators(realm, typeof(JSBindingRegistry).Assembly);
+    }
+
+    /// <summary>
+    /// Scan an assembly for ICreatePrototype implementations and invoke their Install method.
+    /// </summary>
+    public static void InstallPrototypeCreators(Realm realm, Assembly assembly)
+    {
+        var iface = typeof(ICreatePrototype);
+        foreach (var type in assembly.GetTypes())
+        {
+            if (type.IsAbstract || type.IsInterface) continue;
+            if (!iface.IsAssignableFrom(type)) continue;
+            var installMethod = type.GetMethod("Register", BindingFlags.Public | BindingFlags.Static, [typeof(Realm)]);
+            installMethod?.Invoke(null, [realm]);
+        }
     }
 
     /// <summary>
@@ -193,6 +211,13 @@ public static class JSBindingRegistry
             InstallAsObject(realm, type, jsName!);
         }
     }
+
+    /// <summary>
+    /// Install public static members from a type onto a target JSObject.
+    /// Used for adding statics to manually-created constructors.
+    /// </summary>
+    public static void InstallMembersOnTarget(JSObject target, Type type) =>
+        InstallMembersOnScope(target, type, instance: null);
 
     private static void InstallMembersOnScope(JSObject target, Type type, object? instance)
     {

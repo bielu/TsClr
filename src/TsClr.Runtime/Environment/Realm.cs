@@ -2,9 +2,6 @@ using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Environment;
 
-using TsClr.Runtime.Builtins;
-using TsClr.Runtime.WebApis;
-
 /// <summary>
 /// ES Realm (isolated global environment).
 /// Spec reference: 03-runtime-library.md §3
@@ -27,7 +24,6 @@ public class Realm
 
         InitializePrototypes();
         InitializeGlobalObject();
-        InstallBuiltinConstructors();
         InstallWebApis();
     }
 
@@ -53,7 +49,7 @@ public class Realm
         StringPrototype = Builtins.StringPrototype.Create();
         StringPrototype.Prototype = ObjectPrototype;
 
-        NumberPrototype = Builtins.NumberPrototype.CreatePrototype();
+        NumberPrototype = new JSObject();
         NumberPrototype.Prototype = ObjectPrototype;
     }
 
@@ -74,81 +70,10 @@ public class Realm
         JSBindingRegistry.Install(this, new WebApis.PerformanceBindings());
     }
 
-    private void InstallBuiltinConstructors()
-    {
-        GlobalObject.Set("Object", ObjectStatics.Create());
-        GlobalObject.Set("Array", Builtins.ArrayPrototype.CreateConstructor());
-        GlobalObject.Set("Number", Builtins.NumberPrototype.CreateConstructor(NumberPrototype));
-
-        InstallPrimitiveConstructors();
-
-        // Date auto-installed via [JSExport("Date")] in InstallBuiltins (DateBinding)
-        // Map and Set are now auto-installed via [JSExport] in InstallBuiltins
-        SymbolConstructor.Install(this);
-        PromiseConstructor.Install(this);
-        // Error, TypeError, RangeError, etc. auto-installed via [JSExport] with prototype inheritance
-        // WeakRef, WeakMap, WeakSet, FinalizationRegistry auto-installed via [JSExport]
-        // ArrayBuffer, DataView auto-installed via [JSExport]
-        TypedArrayConstructor.Install(this);
-        // TextEncoder/TextDecoder auto-installed via [JSExport] in InstallBuiltins
-        ProxyConstructor.Install(this);
-        // Reflect auto-installed via [JSExport] in InstallBuiltins (ReflectBindings)
-        // SharedArrayBuffer auto-installed via [JSExport]
-        // Atomics auto-installed via [JSExport] in InstallBuiltins
-        IteratorHelpers.Install(this);
-
-        // RegExp constructor with escape
-        var regExpCtor = new JSFunction(
-            (_, args) =>
-            {
-                var pattern = args.Length > 0 ? args[0].ToStringJS() : "";
-                var flags = args.Length > 1 ? args[1].ToStringJS() : "";
-                return new JSRegExp(pattern, flags);
-            },
-            (args, _) =>
-            {
-                var pattern = args.Length > 0 ? args[0].ToStringJS() : "";
-                var flags = args.Length > 1 ? args[1].ToStringJS() : "";
-                return new JSRegExp(pattern, flags);
-            },
-            "RegExp", 2
-        );
-        regExpCtor.DefineMethod("escape", (_, args) =>
-        {
-            var str = args.Length > 0 ? args[0].ToStringJS() : "";
-            return new JSString(System.Text.RegularExpressions.Regex.Escape(str));
-        }, 1);
-        GlobalObject.Set("RegExp", regExpCtor);
-    }
-
-    private void InstallPrimitiveConstructors()
-    {
-        var stringCtor = new JSFunction((_, args) =>
-            new JSString(args.Length > 0 ? args[0].ToStringJS() : ""), "String", 1);
-        stringCtor.Set("prototype", StringPrototype);
-        stringCtor.DefineMethod("fromCharCode", (_, args) =>
-        {
-            var chars = new char[args.Length];
-            for (int i = 0; i < args.Length; i++)
-                chars[i] = (char)(int)args[i].ToNumber();
-            return new JSString(new string(chars));
-        }, 1);
-        stringCtor.DefineMethod("fromCodePoint", (_, args) =>
-        {
-            var sb = new System.Text.StringBuilder();
-            foreach (var arg in args)
-            {
-                var cp = (int)arg.ToNumber();
-                sb.Append(char.ConvertFromUtf32(cp));
-            }
-            return new JSString(sb.ToString());
-        }, 1);
-        GlobalObject.Set("String", stringCtor);
-
-        var booleanCtor = new JSFunction((_, args) =>
-            JSValue.FromBool(args.Length > 0 && args[0].ToBoolean()), "Boolean", 1);
-        GlobalObject.Set("Boolean", booleanCtor);
-    }
+    // All builtin constructors (Object, Array, Number, String, Boolean, Symbol, Promise,
+    // TypedArrays, Proxy, RegExp, Iterator, Reflect) are auto-installed via ICreatePrototype.
+    // [JSExport]-attributed types (Date, Map, Set, Error, WeakRef, etc.) are auto-installed
+    // via JSBindingRegistry.InstallBuiltins().
 
     // Global functions (eval, isNaN, parseInt, encodeURI, etc.) are now
     // handled by Globals.GlobalFunctions binding class via InstallBuiltins().
