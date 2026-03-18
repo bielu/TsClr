@@ -44,6 +44,10 @@ export class EmitState {
   // Class state
   currentSuperClassName: string | null = null;
 
+  // Inline cache for property access
+  inlineCacheCounter = 0;
+  inlineCacheFields: string[] = [];
+
   // Static path
   staticNumberLocals = new Set<string>();
 

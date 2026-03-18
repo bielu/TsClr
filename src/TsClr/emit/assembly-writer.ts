@@ -6,7 +6,7 @@
 import type { IRModule, IRStatement, IRExpression, IRExport } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV } from "./constants";
+import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE } from "./constants";
 import { EmitState } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
 
@@ -127,6 +127,12 @@ export class AssemblyWriter {
       this.s.pendingClosureSlotMap = undefined;
     }
 
+    // Emit inline cache fields (one per property access site)
+    for (const cacheField of this.s.inlineCacheFields) {
+      this.s.w.emit(`.field private static ${INLINE_CACHE} ${cacheField}`);
+    }
+    if (this.s.inlineCacheFields.length > 0) this.s.w.emitBlank();
+
     // Emit source map as a static string field
     // Also record $Initialize as the module-level entry
     this.s.sourceMap.set("$Initialize", `${mod.fileName}:1`);
@@ -136,13 +142,18 @@ export class AssemblyWriter {
     this.s.w.emit(`.field public static string '$SourceMap'`);
     this.s.w.emitBlank();
 
-    // Static constructor to initialize $SourceMap
+    // Static constructor to initialize $SourceMap and inline caches
     this.s.w.emit(`.method private hidebysig specialname rtspecialname static void .cctor() cil managed`);
     this.s.w.emit(`{`);
     this.s.w.indent();
     this.s.w.emit(`.maxstack 1`);
     this.s.w.emit(`ldstr "${escapeILString(sourceMapStr)}"`);
     this.s.w.emit(`stsfld string ${sanitizeName(className)}::'$SourceMap'`);
+    // Initialize inline caches
+    for (const cacheField of this.s.inlineCacheFields) {
+      this.s.w.emit(`newobj instance void ${INLINE_CACHE}::.ctor()`);
+      this.s.w.emit(`stsfld ${INLINE_CACHE} ${sanitizeName(className)}::${cacheField}`);
+    }
     this.s.w.emit(`ret`);
     this.s.w.dedent();
     this.s.w.emit(`}`);
@@ -153,8 +164,10 @@ export class AssemblyWriter {
       this.emitExportGetter(exp, className);
     }
 
-    // Clear source map for next module
+    // Clear per-module state for next module
     this.s.sourceMap.clear();
+    this.s.inlineCacheCounter = 0;
+    this.s.inlineCacheFields = [];
 
     this.s.w.dedent();
     this.s.w.emit(`}`);

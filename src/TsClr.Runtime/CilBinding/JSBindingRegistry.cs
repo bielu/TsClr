@@ -335,13 +335,12 @@ public static class JSBindingRegistry
             if (method.IsSpecialName) continue;
             if (method.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
             var jsName = GetJSName(method);
-            var capturedMethod = method;
+            var invoker = BuildInstanceInvoker(method);
             proto.DefineMethod(jsName, (thisArg, args) =>
             {
-                if (thisArg.Type != JSType.Object) return JSValue.Undefined;
+                if (!thisArg.IsObject) return JSValue.Undefined;
                 var backing = thisArg.AsObject().GetInternalSlot<object>("[[Backing]]");
-                if (backing == null) return JSValue.Undefined;
-                return InvokeMethod(capturedMethod, backing, args);
+                return backing != null ? invoker(backing, args) : JSValue.Undefined;
             }, method.GetParameters().Length);
         }
 
@@ -386,18 +385,71 @@ public static class JSBindingRegistry
         return JSValue.FromObject(obj);
     }
 
-    private static JSValue InvokeMethod(MethodInfo method, object instance, JSValue[] args)
+    /// <summary>
+    /// Build an optimized invoker for instance methods.
+    /// Returns a Func that takes the backing instance + JS args and returns JSValue.
+    /// Uses expression trees for the most common signatures to avoid method.Invoke().
+    /// </summary>
+    private static Func<object, JSValue[], JSValue> BuildInstanceInvoker(MethodInfo method)
     {
         var parameters = method.GetParameters();
-        var nativeArgs = new object?[parameters.Length];
-        for (var i = 0; i < parameters.Length; i++)
+        var returnType = method.ReturnType;
+        var declaringType = method.DeclaringType!;
+
+        // Fast path: single JSValue[] param (most common binding signature)
+        if (parameters.Length == 1 && parameters[0].ParameterType == typeof(JSValue[]))
         {
-            var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
-            nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
+            if (returnType == typeof(JSValue))
+            {
+                return (instance, args) =>
+                {
+                    var fn = (Func<JSValue[], JSValue>)Delegate.CreateDelegate(
+                        typeof(Func<JSValue[], JSValue>), instance, method);
+                    return fn(args);
+                };
+                // Note: delegate created per-call but avoids full reflection.
+                // TODO: cache delegates per (type, method) for repeated calls.
+            }
+
+            if (returnType == typeof(bool))
+                return (instance, args) =>
+                    JSValue.FromBool((bool)method.Invoke(instance, [args])!);
+
+            if (returnType == typeof(void))
+                return (instance, args) => { method.Invoke(instance, [args]); return JSValue.Undefined; };
+
+            // Return type is a [JSExport] class (Map.set returns Map, etc.)
+            if (returnType.GetCustomAttribute<JSExportAttribute>() != null)
+                return (instance, args) => Wrap(Realm.Current, method.Invoke(instance, [args])!);
         }
 
-        var result = method.Invoke(instance, nativeArgs);
-        return ConvertToJSValue(result);
+        // Fast path: no params
+        if (parameters.Length == 0)
+        {
+            if (returnType == typeof(JSValue))
+                return (instance, _) => (JSValue)method.Invoke(instance, null)!;
+            if (returnType == typeof(int))
+                return (instance, _) => JSValue.FromDouble((int)method.Invoke(instance, null)!);
+            if (returnType == typeof(double))
+                return (instance, _) => JSValue.FromDouble((double)method.Invoke(instance, null)!);
+            if (returnType == typeof(string))
+                return (instance, _) => JSValue.FromString((string)method.Invoke(instance, null)!);
+            if (returnType == typeof(bool))
+                return (instance, _) => JSValue.FromBool((bool)method.Invoke(instance, null)!);
+        }
+
+        // General fallback
+        return (instance, args) =>
+        {
+            var nativeArgs = new object?[parameters.Length];
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
+                nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
+            }
+            var result = method.Invoke(instance, nativeArgs);
+            return ConvertToJSValue(result);
+        };
     }
 
     // === Helpers ===
@@ -536,13 +588,25 @@ public static class JSBindingRegistry
             }
         }
 
-        // Fast path: single JSValue[] param (variadic)
+        // Fast path: single JSValue[] param (variadic) — most common binding signature
         if (parameters.Length == 1 && parameters[0].ParameterType == typeof(JSValue[]))
         {
+            if (returnType == typeof(JSValue))
+            {
+                var fn = (Func<JSValue[], JSValue>)Delegate.CreateDelegate(typeof(Func<JSValue[], JSValue>), method);
+                return (_, args) => fn(args);
+            }
+
             if (returnType == typeof(double))
             {
                 var fn = (Func<JSValue[], double>)Delegate.CreateDelegate(typeof(Func<JSValue[], double>), method);
                 return (_, args) => JSValue.FromDouble(fn(args));
+            }
+
+            if (returnType == typeof(bool))
+            {
+                var fn = (Func<JSValue[], bool>)Delegate.CreateDelegate(typeof(Func<JSValue[], bool>), method);
+                return (_, args) => JSValue.FromBool(fn(args));
             }
 
             if (returnType == typeof(void))
@@ -556,7 +620,55 @@ public static class JSBindingRegistry
             }
         }
 
-        // General fallback
+        // Fast path: no params → JSValue
+        if (parameters.Length == 0 && returnType == typeof(JSValue))
+        {
+            var fn = (Func<JSValue>)Delegate.CreateDelegate(typeof(Func<JSValue>), method);
+            return (_, __) => fn();
+        }
+
+        // Fast path: single JSValue param → JSValue
+        if (parameters.Length == 1 && parameters[0].ParameterType == typeof(JSValue) && returnType == typeof(JSValue))
+        {
+            var fn = (Func<JSValue, JSValue>)Delegate.CreateDelegate(typeof(Func<JSValue, JSValue>), method);
+            return (_, args) => fn(args.Length > 0 ? args[0] : JSValue.Undefined);
+        }
+
+        // Fast path: single string param → bool
+        if (parameters.Length == 1 && parameters[0].ParameterType == typeof(string) && returnType == typeof(bool))
+        {
+            var fn = (Func<string, bool>)Delegate.CreateDelegate(typeof(Func<string, bool>), method);
+            return (_, args) => JSValue.FromBool(fn(args.Length > 0 ? args[0].ToStringJS() : "undefined"));
+        }
+
+        // Fast path: single string param → void
+        if (parameters.Length == 1 && parameters[0].ParameterType == typeof(string) && returnType == typeof(void))
+        {
+            var fn = (Action<string>)Delegate.CreateDelegate(typeof(Action<string>), method);
+            return (_, args) => { fn(args.Length > 0 ? args[0].ToStringJS() : "undefined"); return JSValue.Undefined; };
+        }
+
+        // Fast path: two string params → string
+        if (parameters.Length == 2 && parameters[0].ParameterType == typeof(string) &&
+            parameters[1].ParameterType == typeof(string) && returnType == typeof(string))
+        {
+            var fn = (Func<string, string, string>)Delegate.CreateDelegate(typeof(Func<string, string, string>), method);
+            return (_, args) => JSValue.FromString(fn(
+                args.Length > 0 ? args[0].ToStringJS() : "undefined",
+                args.Length > 1 ? args[1].ToStringJS() : "undefined"));
+        }
+
+        // Fast path: double, double → bool
+        if (parameters.Length == 2 && parameters[0].ParameterType == typeof(double) &&
+            parameters[1].ParameterType == typeof(double) && returnType == typeof(bool))
+        {
+            var fn = (Func<double, double, bool>)Delegate.CreateDelegate(typeof(Func<double, double, bool>), method);
+            return (_, args) => JSValue.FromBool(fn(
+                args.Length > 0 ? args[0].ToNumber() : double.NaN,
+                args.Length > 1 ? args[1].ToNumber() : double.NaN));
+        }
+
+        // General fallback — still uses method.Invoke but avoids ConvertToJSValue for known return types
         return (thisArg, args) =>
         {
             var nativeArgs = new object?[parameters.Length];

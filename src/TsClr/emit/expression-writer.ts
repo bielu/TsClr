@@ -6,7 +6,7 @@
 import type { IRExpression, IRParam, IRFunctionDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV } from "./constants";
+import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE } from "./constants";
 import { EmitState, type ExpressionHandler } from "./emit-state";
 
 // Names that are always resolved from the global object (not module fields)
@@ -712,7 +712,12 @@ export class ExpressionWriter implements ExpressionHandler {
   private emitPropertyAccess(expr: { object: IRExpression; property: string }): void {
     this.emit(expr.object);
     this.s.w.emit(`ldstr "${escapeILString(expr.property)}"`);
-    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+
+    // Use inline-cached property access for hot paths
+    const cacheField = `'$ic_${this.s.inlineCacheCounter++}'`;
+    this.s.inlineCacheFields.push(cacheField);
+    this.s.w.emit(`ldsfld ${INLINE_CACHE} ${this.s.currentModuleClass}::${cacheField}`);
+    this.s.w.emit(`call ${JSV} ${JSV}::GetPropCached(${JSV}, string, ${INLINE_CACHE})`);
   }
 
   private emitAssignment(expr: { op: string; target: IRExpression; value: IRExpression }): void {

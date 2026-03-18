@@ -17,3 +17,6 @@ export const CLOSURE_ENV = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.Closur
 
 // Func<JSValue, JSValue[], JSValue> — the JS function delegate type
 export const FUNC3 = `class [System.Runtime]System.Func\`3<${JSV}, ${JSV}[], ${JSV}>`;
+
+// InlineCache for property access optimization
+export const INLINE_CACHE = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.InlineCache";
