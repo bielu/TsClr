@@ -13,7 +13,7 @@ namespace TsClr.Runtime.Node;
 ///   const readFileAsync = util.promisify(fs.readFile);
 /// </summary>
 [JSExport(Module = "util")]
-public static class NodeUtilBindings
+public static class Util
 {
     public static string Inspect(JSValue[] args) =>
         args.Length > 0 ? args[0].ToStringJS() : "undefined";
@@ -60,16 +60,16 @@ public static class NodeUtilBindings
     }
 
     public static UtilTypes Types => new();
-}
 
-[JSExport]
-public class UtilTypes
-{
-    public bool IsDate(JSValue[] args) => false;
+    [JSExport]
+    public class UtilTypes
+    {
+        public bool IsDate(JSValue[] args) => false;
 
-    public bool IsRegExp(JSValue[] args) =>
-        args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSRegExp;
+        public bool IsRegExp(JSValue[] args) =>
+            args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSRegExp;
 
-    public bool IsPromise(JSValue[] args) =>
-        args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSPromise;
+        public bool IsPromise(JSValue[] args) =>
+            args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSPromise;
+    }
 }

@@ -9,7 +9,7 @@ namespace TsClr.Runtime.Node;
 /// Node.js 'process' global bindings — process info and control.
 /// </summary>
 [JSExport("process")]
-public static class ProcessBindings
+public static class Process
 {
     [JSExport("platform")]
     public static string Platform =>

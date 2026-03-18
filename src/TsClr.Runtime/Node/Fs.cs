@@ -12,7 +12,7 @@ namespace TsClr.Runtime.Node;
 ///   fs.promises.readFile("file.txt", "utf-8")
 /// </summary>
 [JSExport(Module = "fs")]
-public static class FsBindings
+public static class Fs
 {
     // fs.promises is linked after module registration in InstallModules
 
@@ -24,7 +24,7 @@ public static class FsBindings
         var encoding = ResolveEncoding(args, 1);
         return encoding != null
             ? JSValue.FromString(File.ReadAllText(path, encoding))
-            : BufferBinding.FromBytes(File.ReadAllBytes(path));
+            : Buffer.FromBytes(File.ReadAllBytes(path));
     }
 
     public static void WriteFileSync(JSValue[] args)
@@ -49,7 +49,7 @@ public static class FsBindings
         var entries = Directory.GetFileSystemEntries(path);
         var result = Realm.Current.CreateArray();
         foreach (var entry in entries)
-            result.Push(JSValue.FromString(Path.GetFileName(entry)));
+            result.Push(JSValue.FromString(System.IO.Path.GetFileName(entry)));
         return JSValue.FromObject(result);
     }
 
@@ -104,7 +104,7 @@ public static class FsBindings
             {
                 JSValue result = encoding != null
                     ? JSValue.FromString(await File.ReadAllTextAsync(path))
-                    : BufferBinding.FromBytes(await File.ReadAllBytesAsync(path));
+                    : Buffer.FromBytes(await File.ReadAllBytesAsync(path));
                 loop?.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, [JSValue.Null, result]));
             }
             catch (Exception ex)

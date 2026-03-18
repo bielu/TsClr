@@ -12,7 +12,7 @@ namespace TsClr.Runtime.Node;
 ///   const { URL } = require("url");
 /// </summary>
 [JSExport(Module = "url")]
-public static class NodeUrlBindings
+public static class LegacyUrl
 {
     public static JSValue Parse(string urlStr)
     {

@@ -11,7 +11,7 @@ namespace TsClr.Runtime.Node;
 ///   Buffer.concat([buf1, buf2])
 /// </summary>
 [JSExport("Buffer")]
-public static class BufferBinding
+public static class Buffer
 {
     public static JSValue From(JSValue[] args)
     {

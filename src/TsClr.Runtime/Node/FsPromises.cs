@@ -10,12 +10,12 @@ namespace TsClr.Runtime.Node;
 ///   const data = await readFile("file.txt", "utf-8");
 /// </summary>
 [JSExport(Module = "fs/promises")]
-public static class FsPromisesBindings
+public static class FsPromises
 {
     public static JSValue ReadFile(JSValue[] args)
     {
         var path = Args.RequireString(args, 0, "path");
-        var encoding = FsBindings.ResolveEncoding(args, 1);
+        var encoding = Fs.ResolveEncoding(args, 1);
         var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
 
         Task.Run(async () =>
@@ -24,12 +24,12 @@ public static class FsPromisesBindings
             {
                 JSValue result = encoding != null
                     ? JSValue.FromString(await File.ReadAllTextAsync(path, encoding))
-                    : BufferBinding.FromBytes(await File.ReadAllBytesAsync(path));
+                    : Buffer.FromBytes(await File.ReadAllBytesAsync(path));
                 EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(result));
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(FsBindings.CreateNodeError(ex)));
+                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
             }
         });
         return JSValue.FromObject(promise);
@@ -39,7 +39,7 @@ public static class FsPromisesBindings
     {
         var path = Args.RequireString(args, 0, "path");
         var data = args.Length > 1 ? args[1].ToStringJS() : "";
-        var encoding = FsBindings.ResolveEncoding(args, 2) ?? System.Text.Encoding.UTF8;
+        var encoding = Fs.ResolveEncoding(args, 2) ?? System.Text.Encoding.UTF8;
         var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
 
         Task.Run(async () =>
@@ -51,7 +51,7 @@ public static class FsPromisesBindings
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(FsBindings.CreateNodeError(ex)));
+                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
             }
         });
         return JSValue.FromObject(promise);
@@ -67,12 +67,12 @@ public static class FsPromisesBindings
                 var entries = Directory.GetFileSystemEntries(path);
                 var result = Realm.Current.CreateArray();
                 foreach (var entry in entries)
-                    result.Push(JSValue.FromString(Path.GetFileName(entry)));
+                    result.Push(JSValue.FromString(System.IO.Path.GetFileName(entry)));
                 EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.FromObject(result)));
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(FsBindings.CreateNodeError(ex)));
+                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
             }
         });
         return JSValue.FromObject(promise);
@@ -91,7 +91,7 @@ public static class FsPromisesBindings
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(FsBindings.CreateNodeError(ex)));
+                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
             }
         });
         return JSValue.FromObject(promise);
@@ -122,7 +122,7 @@ public static class FsPromisesBindings
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(FsBindings.CreateNodeError(ex)));
+                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
             }
         });
         return JSValue.FromObject(promise);

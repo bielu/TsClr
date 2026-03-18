@@ -10,17 +10,17 @@ namespace TsClr.Runtime.Node;
 ///   crypto.createHash("sha256").update("data").digest("hex")
 /// </summary>
 [JSExport(Module = "crypto")]
-public static class NodeCryptoBindings
+public static class Crypto
 {
     public static string RandomUUID() => Guid.NewGuid().ToString();
 
     public static JSValue RandomBytes(double size)
     {
         var bytes = RandomNumberGenerator.GetBytes((int)size);
-        return BufferBinding.FromBytes(bytes);
+        return Buffer.FromBytes(bytes);
     }
 
-    public static NodeHash CreateHash(string algorithm = "sha256") => new(algorithm);
+    public static CryptoHash CreateHash(string algorithm = "sha256") => new(algorithm);
 }
 
 /// <summary>
@@ -29,14 +29,14 @@ public static class NodeCryptoBindings
 ///   hash.digest("hex")  // "2cf24d..."
 /// </summary>
 [JSExport]
-public class NodeHash
+public class CryptoHash
 {
     private readonly string _algorithm;
     private readonly List<byte> _data = new();
 
-    internal NodeHash(string algorithm) => _algorithm = algorithm;
+    internal CryptoHash(string algorithm) => _algorithm = algorithm;
 
-    public NodeHash Update(string input)
+    public CryptoHash Update(string input)
     {
         _data.AddRange(System.Text.Encoding.UTF8.GetBytes(input));
         return this;
@@ -58,7 +58,7 @@ public class NodeHash
         {
             "hex" => JSValue.FromString(Convert.ToHexString(hashBytes).ToLowerInvariant()),
             "base64" => JSValue.FromString(Convert.ToBase64String(hashBytes)),
-            _ => BufferBinding.FromBytes(hashBytes),
+            _ => Buffer.FromBytes(hashBytes),
         };
     }
 }

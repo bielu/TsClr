@@ -9,7 +9,7 @@ namespace TsClr.Runtime.Node;
 /// Node.js 'os' module bindings — operating system utilities.
 /// </summary>
 [JSExport(Module = "os")]
-public static class OsBindings
+public static class Os
 {
     [JSExport("EOL")] public static string EOL => System.Environment.NewLine;
 
@@ -38,7 +38,7 @@ public static class OsBindings
 
     [JSExport("tmpdir")]
     public static string Tmpdir() =>
-        Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
+        System.IO.Path.GetTempPath().TrimEnd(System.IO.Path.DirectorySeparatorChar);
 
     [JSExport("hostname")]
     public static string Hostname() => System.Environment.MachineName;
