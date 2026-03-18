@@ -180,5 +180,5 @@ dotnet .out/bin/Release/net10.0/benchmark.dll
 
 ## Documentation
 
-- [Runtime Bindings](./docs/runtime-bindings.md) — How to expose C# APIs to JavaScript using the attribute-driven binding system
+- [Runtime Bindings](/docs/runtime-bindings.md) — How to expose C# APIs to JavaScript using the attribute-driven binding system
 - `specs/` — Detailed specification documents covering every aspect of the compiler and runtime
