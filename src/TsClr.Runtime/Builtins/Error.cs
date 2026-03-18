@@ -12,14 +12,14 @@ namespace TsClr.Runtime.Builtins;
 ///   TypeError.prototype → Error.prototype
 /// </summary>
 [JSExport("Error")]
-public class ErrorBinding
+public class Error
 {
     public string Name { get; set; }
     public string Message { get; }
     public string Stack { get; }
     public JSValue Cause { get; } = JSValue.Undefined;
 
-    public ErrorBinding(JSValue[] args)
+    public Error(JSValue[] args)
     {
         Name = "Error";
         Message = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
@@ -32,7 +32,7 @@ public class ErrorBinding
         }
     }
 
-    protected ErrorBinding(string name, JSValue[] args)
+    protected Error(string name, JSValue[] args)
     {
         Name = name;
         Message = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
@@ -59,7 +59,7 @@ public class ErrorBinding
         var val = args[0];
         if (val.Type != JSType.Object) return false;
         var backing = val.AsObject().GetInternalSlot<object>("[[Backing]]");
-        return backing is ErrorBinding;
+        return backing is Error;
     }
 
     [JSIgnore]
@@ -92,25 +92,13 @@ public class ErrorBinding
 }
 
 [JSExport("TypeError")]
-public class TypeErrorBinding : ErrorBinding
-{
-    public TypeErrorBinding(JSValue[] args) : base("TypeError", args) { }
-}
+public class TypeError(JSValue[] args) : Error("TypeError", args);
 
 [JSExport("RangeError")]
-public class RangeErrorBinding : ErrorBinding
-{
-    public RangeErrorBinding(JSValue[] args) : base("RangeError", args) { }
-}
+public class RangeError(JSValue[] args) : Error("RangeError", args);
 
 [JSExport("ReferenceError")]
-public class ReferenceErrorBinding : ErrorBinding
-{
-    public ReferenceErrorBinding(JSValue[] args) : base("ReferenceError", args) { }
-}
+public class ReferenceError(JSValue[] args) : Error("ReferenceError", args);
 
 [JSExport("SyntaxError")]
-public class SyntaxErrorBinding : ErrorBinding
-{
-    public SyntaxErrorBinding(JSValue[] args) : base("SyntaxError", args) { }
-}
+public class SyntaxError(JSValue[] args) : Error("SyntaxError", args);

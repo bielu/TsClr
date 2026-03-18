@@ -1,0 +1,156 @@
+using TsClr.Runtime.CilBinding;
+using TsClr.Runtime.Environment;
+
+namespace TsClr.Runtime.Builtins;
+
+/// <summary>
+///   const s = new Set();
+///   s.add("value");
+///   s.has("value")  // true
+/// </summary>
+[JSExport("Set")]
+public class Set
+{
+    private readonly HashSet<string> _store = new();
+
+    public int Size => _store.Count;
+
+    public Set Add(JSValue[] args)
+    {
+        var val = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        _store.Add(val);
+        return this;
+    }
+
+    public bool Has(JSValue[] args)
+    {
+        var val = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        return _store.Contains(val);
+    }
+
+    [JSExport("delete")]
+    public bool Remove(JSValue[] args)
+    {
+        var val = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        return _store.Remove(val);
+    }
+
+    public JSValue Clear(JSValue[] args)
+    {
+        _store.Clear();
+        return JSValue.Undefined;
+    }
+
+    public JSValue ForEach(JSValue[] args)
+    {
+        var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var thisWrapped = JSBindingRegistry.Wrap(Realm.Current, this);
+        foreach (var val in _store)
+            callback.Call(JSValue.Undefined, [new JSString(val), new JSString(val), thisWrapped]);
+        return JSValue.Undefined;
+    }
+
+    public JSObject Entries(JSValue[] args)
+    {
+        var realm = Realm.Current;
+        var items = _store.ToList();
+        return IteratorHelpers.CreateIterator(realm, items, v =>
+        {
+            var pair = realm.CreateArray();
+            pair.Push(new JSString(v));
+            pair.Push(new JSString(v));
+            return pair;
+        });
+    }
+
+    public JSObject Keys(JSValue[] args)
+    {
+        var realm = Realm.Current;
+        var items = _store.ToList();
+        return IteratorHelpers.CreateIterator(realm, items, v => new JSString(v));
+    }
+
+    public JSObject Values(JSValue[] args)
+    {
+        var realm = Realm.Current;
+        var items = _store.ToList();
+        return IteratorHelpers.CreateIterator(realm, items, v => new JSString(v));
+    }
+
+    public Set Union(JSValue[] args)
+    {
+        var other = GetOtherStore(args);
+        var result = new Set();
+        foreach (var v in _store) result._store.Add(v);
+        foreach (var v in other) result._store.Add(v);
+        return result;
+    }
+
+    public Set Intersection(JSValue[] args)
+    {
+        var other = GetOtherStore(args);
+        var result = new Set();
+        foreach (var v in _store)
+            if (other.Contains(v)) result._store.Add(v);
+        return result;
+    }
+
+    public Set Difference(JSValue[] args)
+    {
+        var other = GetOtherStore(args);
+        var result = new Set();
+        foreach (var v in _store)
+            if (!other.Contains(v)) result._store.Add(v);
+        return result;
+    }
+
+    public Set SymmetricDifference(JSValue[] args)
+    {
+        var other = GetOtherStore(args);
+        var result = new Set();
+        foreach (var v in _store)
+            if (!other.Contains(v)) result._store.Add(v);
+        foreach (var v in other)
+            if (!_store.Contains(v)) result._store.Add(v);
+        return result;
+    }
+
+    public bool IsSubsetOf(JSValue[] args)
+    {
+        var other = GetOtherStore(args);
+        foreach (var v in _store)
+            if (!other.Contains(v)) return false;
+        return true;
+    }
+
+    public bool IsSupersetOf(JSValue[] args)
+    {
+        var other = GetOtherStore(args);
+        foreach (var v in other)
+            if (!_store.Contains(v)) return false;
+        return true;
+    }
+
+    public bool IsDisjointFrom(JSValue[] args)
+    {
+        var other = GetOtherStore(args);
+        foreach (var v in _store)
+            if (other.Contains(v)) return false;
+        return true;
+    }
+
+    [JSIgnore]
+    public HashSet<string> GetStore() => _store;
+
+    private static HashSet<string> GetOtherStore(JSValue[] args)
+    {
+        if (args.Length == 0) return new HashSet<string>();
+        var arg = args[0];
+        if (arg.Type == JSType.Object && arg.AsObject() is JSObject obj)
+        {
+            var backing = obj.GetInternalSlot<object>("[[Backing]]");
+            if (backing is Set sb) return sb._store;
+        }
+        return new HashSet<string>();
+    }
+}

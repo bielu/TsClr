@@ -2,8 +2,63 @@ using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Builtins;
 
+/// <summary>
+/// Symbol constructor binding.
+///
+/// Symbol is non-standard: Symbol("desc") returns a symbol primitive (not an object),
+/// and `new Symbol()` must throw. The [JSExport] auto-discovery system can't model this
+/// because it always wraps constructor results as objects.
+///
+/// We keep a manual Install() for the custom call-vs-new behavior, but use the
+/// [JSExport] pattern for member naming. The well-known symbols and static methods
+/// (Symbol.for, Symbol.keyFor) are defined as public statics so they can be
+/// installed on the constructor function.
+/// </summary>
 public static class SymbolConstructor
 {
+    // Well-known symbols — installed as static properties on the Symbol constructor
+    [JSExport("iterator")]
+    public static JSValue Iterator => JSValue.FromSymbol(JSSymbol.Iterator);
+
+    [JSExport("asyncIterator")]
+    public static JSValue AsyncIterator => JSValue.FromSymbol(JSSymbol.AsyncIterator);
+
+    [JSExport("hasInstance")]
+    public static JSValue HasInstance => JSValue.FromSymbol(JSSymbol.HasInstance);
+
+    [JSExport("toPrimitive")]
+    public static JSValue ToPrimitive => JSValue.FromSymbol(JSSymbol.ToPrimitive);
+
+    [JSExport("toStringTag")]
+    public static JSValue ToStringTag => JSValue.FromSymbol(JSSymbol.ToStringTag);
+
+    [JSExport("dispose")]
+    public static JSValue Dispose => JSValue.FromSymbol(JSSymbol.Dispose);
+
+    // Symbol.for(key) — global symbol registry lookup/create
+    [JSExport("for")]
+    public static JSValue SymbolFor(string key)
+    {
+        return JSValue.FromSymbol(JSSymbol.For(key));
+    }
+
+    // Symbol.keyFor(sym) — reverse lookup in global registry
+    [JSExport("keyFor")]
+    public static JSValue KeyFor(JSValue[] args)
+    {
+        if (args.Length > 0 && args[0].Type == JSType.Symbol)
+        {
+            var sym = args[0].AsSymbol();
+            return JSSymbol.KeyFor(sym);
+        }
+        return JSValue.Undefined;
+    }
+
+    /// <summary>
+    /// Manual install required because Symbol() as a function call returns a primitive
+    /// symbol, while new Symbol() must throw TypeError. The auto-discovery system
+    /// cannot model this non-standard calling convention.
+    /// </summary>
     public static void Install(Environment.Realm realm)
     {
         var ctor = new JSFunction((_, args) =>
@@ -12,29 +67,19 @@ public static class SymbolConstructor
             return JSValue.FromSymbol(new JSSymbol(desc));
         }, "Symbol", 0);
 
-        // Well-known symbols as static properties
-        ctor.Set("iterator", JSValue.FromSymbol(JSSymbol.Iterator));
-        ctor.Set("asyncIterator", JSValue.FromSymbol(JSSymbol.AsyncIterator));
-        ctor.Set("hasInstance", JSValue.FromSymbol(JSSymbol.HasInstance));
-        ctor.Set("toPrimitive", JSValue.FromSymbol(JSSymbol.ToPrimitive));
-        ctor.Set("toStringTag", JSValue.FromSymbol(JSSymbol.ToStringTag));
-        ctor.Set("dispose", JSValue.FromSymbol(JSSymbol.Dispose));
+        // Install well-known symbols as static properties
+        ctor.Set("iterator", Iterator);
+        ctor.Set("asyncIterator", AsyncIterator);
+        ctor.Set("hasInstance", HasInstance);
+        ctor.Set("toPrimitive", ToPrimitive);
+        ctor.Set("toStringTag", ToStringTag);
+        ctor.Set("dispose", Dispose);
 
+        // Install static methods
         ctor.DefineMethod("for", (_, args) =>
-        {
-            var key = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-            return JSValue.FromSymbol(JSSymbol.For(key));
-        }, 1);
+            SymbolFor(args.Length > 0 ? args[0].ToStringJS() : "undefined"), 1);
 
-        ctor.DefineMethod("keyFor", (_, args) =>
-        {
-            if (args.Length > 0 && args[0].Type == JSType.Symbol)
-            {
-                var sym = args[0].AsSymbol();
-                return JSSymbol.KeyFor(sym);
-            }
-            return JSValue.Undefined;
-        }, 1);
+        ctor.DefineMethod("keyFor", (_, args) => KeyFor(args), 1);
 
         realm.GlobalObject.Set("Symbol", ctor);
     }

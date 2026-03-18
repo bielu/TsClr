@@ -9,22 +9,13 @@ public static class TypedArrayConstructor
 {
     private const string SlotName = "[[TypedArrayData]]";
 
-    internal class TypedArrayData
+    internal class TypedArrayData(byte[] buffer, int byteOffset, int length, int bytesPerElement, string typeName)
     {
-        public byte[] Buffer;
-        public int ByteOffset;
-        public int Length;
-        public int BytesPerElement;
-        public string TypeName;
-
-        public TypedArrayData(byte[] buffer, int byteOffset, int length, int bytesPerElement, string typeName)
-        {
-            Buffer = buffer;
-            ByteOffset = byteOffset;
-            Length = length;
-            BytesPerElement = bytesPerElement;
-            TypeName = typeName;
-        }
+        public byte[] Buffer = buffer;
+        public int ByteOffset = byteOffset;
+        public int Length = length;
+        public int BytesPerElement = bytesPerElement;
+        public string TypeName = typeName;
     }
 
     public static void Install(Environment.Realm realm)
@@ -116,10 +107,10 @@ public static class TypedArrayConstructor
             length = args.Length > 0 ? (int)args[0].ToNumber() : 0;
             buffer = new byte[length * bytesPerElement];
         }
-        else if (args.Length >= 1 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject arrBufObj && ArrayBufferConstructor.HasBuffer(arrBufObj))
+        else if (args.Length >= 1 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject arrBufObj && ArrayBuffer.HasBuffer(arrBufObj))
         {
             // From ArrayBuffer
-            var abBuffer = ArrayBufferConstructor.GetBuffer(arrBufObj);
+            var abBuffer = ArrayBuffer.GetBuffer(arrBufObj);
             byteOffset = args.Length > 1 ? (int)args[1].ToNumber() : 0;
             if (args.Length > 2 && !args[2].IsNullOrUndefined)
                 length = (int)args[2].ToNumber();
@@ -171,7 +162,7 @@ public static class TypedArrayConstructor
         obj.DefineOwnProperty("BYTES_PER_ELEMENT", PropertyDescriptor.Data(JSNumber.Create(bytesPerElement), writable: false, enumerable: false));
 
         // buffer property — create/wrap an ArrayBuffer
-        var abObj = ArrayBufferConstructor.WrapBuffer(realm, data.Buffer);
+        var abObj = ArrayBuffer.WrapBuffer(realm, data.Buffer);
         obj.DefineOwnProperty("buffer", PropertyDescriptor.Data(abObj, writable: false, enumerable: false));
 
         // Numeric index access — define accessor properties for each index

@@ -82,22 +82,18 @@ public class Realm
 
         InstallPrimitiveConstructors();
 
-        DateConstructor.Install(this);
-        MapConstructor.Install(this);
-        SetConstructor.Install(this);
+        // Date auto-installed via [JSExport("Date")] in InstallBuiltins (DateBinding)
+        // Map and Set are now auto-installed via [JSExport] in InstallBuiltins
         SymbolConstructor.Install(this);
         PromiseConstructor.Install(this);
         // Error, TypeError, RangeError, etc. auto-installed via [JSExport] with prototype inheritance
-        WeakRefConstructor.Install(this);
-        WeakMapConstructor.Install(this);
-        WeakSetConstructor.Install(this);
-        FinalizationRegistryConstructor.Install(this);
-        ArrayBufferConstructor.Install(this);
+        // WeakRef, WeakMap, WeakSet, FinalizationRegistry auto-installed via [JSExport]
+        // ArrayBuffer, DataView auto-installed via [JSExport]
         TypedArrayConstructor.Install(this);
         // TextEncoder/TextDecoder auto-installed via [JSExport] in InstallBuiltins
         ProxyConstructor.Install(this);
         // Reflect auto-installed via [JSExport] in InstallBuiltins (ReflectBindings)
-        SharedArrayBufferConstructor.Install(this);
+        // SharedArrayBuffer auto-installed via [JSExport]
         // Atomics auto-installed via [JSExport] in InstallBuiltins
         IteratorHelpers.Install(this);
 

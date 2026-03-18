@@ -9,7 +9,7 @@ namespace TsClr.Runtime.Builtins;
 ///   Atomics.compareExchange(typedArray, index, expected, replacement)
 /// </summary>
 [JSExport("Atomics")]
-public static class AtomicsBindings
+public static class Atomics
 {
     private static readonly Lock Lock = new();
 
