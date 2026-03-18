@@ -65,14 +65,20 @@ public class Realm
             Prototype = ObjectPrototype
         };
 
-        GlobalObject.Set("undefined", JSValue.Undefined);
-        GlobalObject.Set("NaN", JSNumber.NaN);
-        GlobalObject.Set("Infinity", JSNumber.PositiveInfinity);
-        GlobalObject.Set("globalThis", GlobalObject);
+        GlobalObject.Set("globalThis", JSValue.FromObject(GlobalObject));
 
-        GlobalObject.Set("console", ConsoleObject.Create());
-        GlobalObject.Set("Math", MathObject.Create());
-        GlobalObject.Set("JSON", JSONObject.Create());
+        // Install attribute-driven global bindings (console, Math, JSON,
+        // global functions like isNaN/parseInt/encodeURI, timer stubs, etc.)
+        Globals.JSBindingRegistry.InstallBuiltins(this);
+
+        // Keep legacy console/Math/JSON for compatibility (binding system
+        // may not fully replace these yet due to prototype chain needs)
+        if (GlobalObject.Get("console").IsNullOrUndefined)
+            GlobalObject.Set("console", ConsoleObject.Create());
+        if (GlobalObject.Get("Math").IsNullOrUndefined)
+            GlobalObject.Set("Math", MathObject.Create());
+        if (GlobalObject.Get("JSON").IsNullOrUndefined)
+            GlobalObject.Set("JSON", JSONObject.Create());
     }
 
     private void InstallBuiltinConstructors()

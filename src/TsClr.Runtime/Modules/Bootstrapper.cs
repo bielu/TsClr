@@ -28,10 +28,20 @@ public class Bootstrapper
         // 1. Create Realm
         Realm = Realm.CreateDefault();
 
-        // 2. Create EventLoop, install as current, and register timer globals
+        // 2. Create EventLoop, install as current
         EventLoop = new EventLoop();
-        EventLoop.Install(); // Set as current BEFORE module init so microtasks queue properly
-        InstallTimerGlobals(Realm, EventLoop);
+        EventLoop.Install();
+
+        // 3. Install instance-based bindings (dependencies injected via constructor)
+        Globals.JSBindingRegistry.Install(Realm, new Globals.TimerBindings(EventLoop));
+        Globals.JSBindingRegistry.Install(Realm, new Globals.ConsoleBindings());
+
+        // 4. Install attribute-driven bindings from plugins
+        foreach (var plugin in Plugins)
+        {
+            var assembly = plugin.GetType().Assembly;
+            Globals.JSBindingRegistry.Install(Realm, assembly);
+        }
 
         // 3. Create ModuleResolver
         ModuleResolver = new ModuleResolver();
@@ -151,60 +161,6 @@ public class Bootstrapper
         stderr.WriteLine();
     }
 
-    /// <summary>
-    /// Install setTimeout, setInterval, clearTimeout, clearInterval, queueMicrotask
-    /// on the global object.
-    /// </summary>
-    private static void InstallTimerGlobals(Realm realm, EventLoop loop)
-    {
-        var global = realm.GlobalObject;
-
-        global.DefineMethod("setTimeout", (_, args) =>
-        {
-            var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-            var delay = args.Length > 1 ? (int)args[1].ToNumber() : 0;
-            if (!callback.IsCallable)
-                throw new JSTypeError("setTimeout callback is not a function");
-            var id = loop.SetTimeout(
-                () => callback.Call(JSValue.Undefined, []),
-                delay);
-            return JSNumber.Create(id);
-        }, 2);
-
-        global.DefineMethod("setInterval", (_, args) =>
-        {
-            var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-            var interval = args.Length > 1 ? (int)args[1].ToNumber() : 0;
-            if (!callback.IsCallable)
-                throw new JSTypeError("setInterval callback is not a function");
-            var id = loop.SetInterval(
-                () => callback.Call(JSValue.Undefined, []),
-                interval);
-            return JSNumber.Create(id);
-        }, 2);
-
-        global.DefineMethod("clearTimeout", (_, args) =>
-        {
-            if (args.Length > 0)
-                loop.ClearTimeout((int)args[0].ToNumber());
-            return JSValue.Undefined;
-        }, 1);
-
-        global.DefineMethod("clearInterval", (_, args) =>
-        {
-            if (args.Length > 0)
-                loop.ClearInterval((int)args[0].ToNumber());
-            return JSValue.Undefined;
-        }, 1);
-
-        global.DefineMethod("queueMicrotask", (_, args) =>
-        {
-            var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-            if (!callback.IsCallable)
-                throw new JSTypeError("queueMicrotask callback is not a function");
-            loop.EnqueueMicrotask(
-                () => callback.Call(JSValue.Undefined, []));
-            return JSValue.Undefined;
-        }, 1);
-    }
+    // Timer globals are now installed via TimerBindings (instance-based binding)
+    // Console globals are now installed via ConsoleBindings (instance-based binding)
 }

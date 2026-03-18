@@ -168,21 +168,38 @@ export class FunctionWriter implements FunctionHandler {
       }
     }
 
-    // Check if all params are typed AND this is a top-level named function
-    const allParamsTyped = fn.params.length > 0
+    // Check if all params are typed number AND body is pure numeric → $fast variant redirect
+    const isPureNumeric = fn.params.length > 0
       && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
       && fn.closureCaptures.length === 0
       && this.s.moduleVarNames.has(fn.name)
       && !fn.name.startsWith("$")
       && this.s.isPureNumericBody(fn.body, fn.name);
 
-    if (allParamsTyped) {
+    // Check if we can redirect to a typed variant (params are native float64)
+    const hasTypedNumberParams = fn.params.length > 0
+      && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
+      && fn.closureCaptures.length === 0
+      && this.s.moduleVarNames.has(fn.name)
+      && !fn.name.startsWith("$")
+      && !fn.isAsync && !fn.isGenerator;
+
+    if (isPureNumeric) {
+      // Redirect to $fast variant (all-float64 body)
       for (const p of fn.params) {
         this.s.loadLocal(p.name);
       }
       const paramTypes = fn.params.map(() => "float64").join(", ");
       this.s.w.emit(`call float64 ${this.s.currentModuleClass}::${sanitizeName(fn.name + "$fast")}(${paramTypes})`);
       this.s.w.emit(`call ${JSV} ${JSV}::FromDouble(float64)`);
+      this.s.w.emit(`ret`);
+    } else if (hasTypedNumberParams) {
+      // Redirect to $typed variant (native params, normal body)
+      for (const p of fn.params) {
+        this.s.loadLocal(p.name);
+      }
+      const paramTypes = fn.params.map(() => "float64").join(", ");
+      this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName(fn.name + "$typed")}(${paramTypes})`);
       this.s.w.emit(`ret`);
     } else {
       for (const stmt of fn.body) {
@@ -218,7 +235,7 @@ export class FunctionWriter implements FunctionHandler {
     this.s.w.emit(`}`);
     this.s.w.emitBlank();
 
-    // === Generate $fast typed variant ===
+    // === Generate $fast typed variant (pure numeric body → all-float64) ===
     const allParamsNumber = fn.params.length > 0
       && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
       && fn.closureCaptures.length === 0
@@ -228,6 +245,23 @@ export class FunctionWriter implements FunctionHandler {
 
     if (allParamsNumber) {
       this.emitFastVariant(fn);
+    }
+
+    // === Generate $typed variant (typed params, normal body) ===
+    // For functions with typed number params but non-pure-numeric bodies.
+    // Skips: JSValue[] unpacking, ToNum extraction — params arrive as native float64.
+    // Body runs with type-aware locals (float64 for number-typed vars).
+    // C# code can call this directly: Module.sieve$typed(100000.0)
+    const hasTypedParams = !allParamsNumber  // don't duplicate if $fast exists
+      && fn.params.length > 0
+      && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
+      && fn.closureCaptures.length === 0
+      && this.s.moduleVarNames.has(fn.name)
+      && !fn.name.startsWith("$")
+      && !fn.isAsync && !fn.isGenerator;
+
+    if (hasTypedParams) {
+      this.emitTypedVariant(fn);
     }
   }
 
@@ -288,6 +322,90 @@ export class FunctionWriter implements FunctionHandler {
     this.s.w.dedent();
     this.s.w.emit(`}`);
     this.s.w.emitBlank();
+  }
+
+  /**
+   * Emit a $typed variant: takes native float64 params, returns JSValue.
+   * Unlike $fast (which requires pure numeric body), $typed allows any body.
+   * Params are stored as float64 locals, body runs with type-aware optimizations.
+   * C# code can call this to avoid JSValue[] packing for typed functions.
+   */
+  emitTypedVariant(fn: IRFunctionDecl): void {
+    const parentWriter = this.s.w;
+    const bodyWriter = new ILWriter();
+    this.s.w = bodyWriter;
+
+    const parentLocals = this.s.locals;
+    const parentLocalCount = this.s.localCount;
+    const parentCurrentLocals = this.s.currentLocals;
+    const parentStaticNumberLocals = this.s.staticNumberLocals;
+    const parentFunctionName = this.s.currentFunctionName;
+    const parentCapturedVars = this.s.capturedVars;
+    const parentReadsClosure = this.s.readsClosure;
+    const parentClosureSlotMap = this.s.closureSlotMap;
+
+    this.s.locals = new Map();
+    this.s.localCount = 0;
+    this.s.currentLocals = [];
+    this.s.staticNumberLocals = new Set();
+    this.s.currentFunctionName = fn.name;
+    this.s.currentFastVariant = false; // NOT fast — normal body emission
+    this.s.capturedVars = new Map();
+    this.s.readsClosure = [];
+    this.s.closureSlotMap = new Map();
+
+    // Params are float64 locals (loaded from native float64 args, no JSValue unpacking)
+    for (let i = 0; i < fn.params.length; i++) {
+      this.s.addLocal(fn.params[i].name, "float64");
+      this.s.staticNumberLocals.add(fn.params[i].name);
+    }
+
+    this.s.prescanLocals(fn.body);
+
+    // Load native float64 args directly into locals
+    for (let i = 0; i < fn.params.length; i++) {
+      this.s.w.emit(`ldarg ${i}`);
+      this.s.storeLocal(fn.params[i].name);
+    }
+
+    // Emit body normally — type-aware locals handle the rest
+    for (const stmt of fn.body) {
+      this.s.statements.emit(stmt);
+    }
+
+    this.s.w.emit(`ldsfld ${JSV} [TsClr.Runtime]TsClr.Runtime.JSValue::Undefined`);
+    this.s.w.emit(`ret`);
+
+    this.s.currentFunctionName = parentFunctionName;
+    this.s.capturedVars = parentCapturedVars;
+    this.s.readsClosure = parentReadsClosure;
+    this.s.closureSlotMap = parentClosureSlotMap;
+
+    // Write the method
+    this.s.w = parentWriter;
+    const paramSig = fn.params.map((p) => `float64 '${p.name}'`).join(", ");
+    this.s.w.emit(`.method public hidebysig static ${JSV}`);
+    this.s.w.emit(`  ${sanitizeName(fn.name + "$typed")}(${paramSig}) cil managed`);
+    this.s.w.emit(`{`);
+    this.s.w.indent();
+    this.s.w.emit(`.maxstack ${this.s.currentMaxStack}`);
+    if (this.s.currentLocals.length > 0) {
+      const decls = this.s.currentLocals.map((t, i) => `${t} V_${i}`).join(", ");
+      this.s.w.emit(`.locals init (${decls})`);
+    }
+    this.s.w.emitBlank();
+    for (const line of bodyWriter.toString().split("\n")) {
+      if (line.length > 0) this.s.w.emit(line);
+    }
+    this.s.w.dedent();
+    this.s.w.emit(`}`);
+    this.s.w.emitBlank();
+
+    // Restore state
+    this.s.locals = parentLocals;
+    this.s.localCount = parentLocalCount;
+    this.s.currentLocals = parentCurrentLocals;
+    this.s.staticNumberLocals = parentStaticNumberLocals;
   }
 
   emitClassAsFunction(cls: IRClassDecl): void {
