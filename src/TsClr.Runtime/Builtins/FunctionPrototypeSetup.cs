@@ -1,0 +1,73 @@
+using TsClr.Runtime.CilBinding;
+using TsClr.Runtime.Environment;
+
+namespace TsClr.Runtime.Builtins;
+
+/// <summary>
+/// Function.prototype methods: call, apply, bind.
+/// These operate on thisArg (the function being invoked) so they can't use [JSExport].
+/// Auto-discovered by JSBindingRegistry via ICreatePrototype.
+/// </summary>
+public class FunctionPrototypeSetup : ICreatePrototype
+{
+    public static void Register(Realm realm)
+    {
+        realm.FunctionPrototype.DefineMethod("call", Call, 1);
+        realm.FunctionPrototype.DefineMethod("apply", Apply, 2);
+        realm.FunctionPrototype.DefineMethod("bind", Bind, 1);
+    }
+
+    public static JSValue Call(JSValue thisArg, JSValue[] args)
+    {
+        // thisArg is the function being called
+        // args[0] is the 'this' to use, args[1..] are the call arguments
+        var fn = thisArg;
+        var callThis = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var callArgs = args.Length > 1 ? args[1..] : Array.Empty<JSValue>();
+        return fn.Call(callThis, callArgs);
+    }
+
+    public static JSValue Apply(JSValue thisArg, JSValue[] args)
+    {
+        // thisArg is the function being called
+        // args[0] is the 'this' to use, args[1] is an array of arguments
+        var fn = thisArg;
+        var callThis = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var argArray = args.Length > 1 ? args[1] : JSValue.Undefined;
+
+        JSValue[] callArgs;
+        if (argArray.AsArray() is { } arr)
+        {
+            callArgs = new JSValue[arr.ArrayLength];
+            for (int i = 0; i < arr.ArrayLength; i++)
+                callArgs[i] = arr.GetIndex(i);
+        }
+        else if (argArray.IsNullOrUndefined)
+        {
+            callArgs = Array.Empty<JSValue>();
+        }
+        else
+        {
+            callArgs = Array.Empty<JSValue>();
+        }
+
+        return fn.Call(callThis, callArgs);
+    }
+
+    public static JSValue Bind(JSValue thisArg, JSValue[] args)
+    {
+        // thisArg is the function being bound
+        // args[0] is the 'this' to bind, args[1..] are partial args
+        var fn = thisArg;
+        var boundThis = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var boundArgs = args.Length > 1 ? args[1..] : Array.Empty<JSValue>();
+
+        return JSValue.FromObject(new JSNativeFunction((_, callArgs) =>
+        {
+            var allArgs = new JSValue[boundArgs.Length + callArgs.Length];
+            boundArgs.CopyTo(allArgs, 0);
+            callArgs.CopyTo(allArgs, boundArgs.Length);
+            return fn.Call(boundThis, allArgs);
+        }));
+    }
+}

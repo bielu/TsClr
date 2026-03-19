@@ -41,6 +41,14 @@ public static partial class JSRuntime
         }
     }
 
+    // === Arguments object ===
+    public static JSValue CreateArgumentsObject(JSValue[] args)
+    {
+        var realm = Environment.Realm.Current;
+        var arr = realm.CreateArray(args);
+        return JSValue.FromObject(arr);
+    }
+
     // === Rest parameters ===
     public static JSValue CreateRestArray(JSValue[] args, int startIndex)
     {

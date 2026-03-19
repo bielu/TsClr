@@ -13,6 +13,7 @@ public class Realm
     public JSObject ObjectPrototype { get; private set; } = null!;
     public JSObject StringPrototype { get; private set; } = null!;
     public JSObject NumberPrototype { get; private set; } = null!;
+    public JSObject FunctionPrototype { get; private set; } = null!;
 
     private static Realm? _current;
     public static Realm Current => _current ?? throw new InvalidOperationException("No realm initialized");
@@ -39,6 +40,9 @@ public class Realm
 
         NumberPrototype = new JSObject();
         NumberPrototype.Prototype = ObjectPrototype;
+
+        FunctionPrototype = new JSObject();
+        FunctionPrototype.Prototype = ObjectPrototype;
     }
 
     private void InitializeGlobalObject()

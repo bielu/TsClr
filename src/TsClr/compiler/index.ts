@@ -15,6 +15,8 @@ export interface CompileOptions {
   inputFiles: string[];
   assemblyName: string;
   outputDir: string;
+  /** Map of npm package name → compiled assembly DLL name (e.g. "express" → "npmref-express-4.18.2.dll") */
+  npmAssemblyMap?: Record<string, string>;
 }
 
 export interface CompileResult {
@@ -30,13 +32,15 @@ export function compile(options: CompileOptions): CompileResult {
   const diagnostics: string[] = [];
 
   // Phase 1: Parse and type-check via TypeScript Compiler API
+  const hasJsFiles = options.inputFiles.some(f => f.endsWith(".js"));
   const program = ts.createProgram(options.inputFiles, {
     target: ts.ScriptTarget.Latest,
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
-    strict: true,
+    strict: !hasJsFiles, // Relax strict mode for JS files
     noEmit: true,
     skipLibCheck: true,
+    allowJs: true,
   });
 
   const checker = program.getTypeChecker();
@@ -73,7 +77,7 @@ export function compile(options: CompileOptions): CompileResult {
   const result = emitter.emit();
 
   // Phase 4: Generate import map (tsclr.imports.json)
-  const importsConfig = generateImportsConfig(options.assemblyName, modules, options.inputFiles);
+  const importsConfig = generateImportsConfig(options.assemblyName, modules, options.inputFiles, options.npmAssemblyMap);
 
   return {
     il: result.il,
@@ -89,6 +93,7 @@ function generateImportsConfig(
   assemblyName: string,
   modules: IRModule[],
   inputFiles: string[],
+  npmAssemblyMap?: Record<string, string>,
 ): Record<string, unknown> {
   const imports: Record<string, string> = {};
   const moduleInfos: Array<{ name: string; class: string; source: string }> = [];
@@ -115,8 +120,11 @@ function generateImportsConfig(
       } else if (specifier.startsWith("node:") || isNodeBuiltin(specifier)) {
         // Node built-in
         imports[specifier] = `native:${specifier}`;
+      } else if (npmAssemblyMap && npmAssemblyMap[specifier]) {
+        // External npm package — compiled to a separate assembly
+        imports[specifier] = `clr:${npmAssemblyMap[specifier]}`;
       } else {
-        // External npm package — would be compiled to a separate assembly
+        // External npm package — not yet compiled
         imports[specifier] = `clr:${specifier}.dll`;
       }
     }

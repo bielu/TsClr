@@ -107,6 +107,14 @@ export class FunctionWriter implements FunctionHandler {
         }
       }
 
+      // Create 'arguments' local from the args array (non-arrow functions only)
+      if (!fn.isArrow) {
+        if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
+        this.s.w.emit(`ldarg.1`); // JSValue[] args
+        this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObject(${JSV}[])`);
+        this.s.storeLocal("arguments");
+      }
+
       // Sync captured parameters to the closure env
       if (this.s.capturedVars.size > 0 && this.s.locals.has("$env")) {
         // Sync 'this' to env if captured by inner arrows

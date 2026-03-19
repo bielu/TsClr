@@ -25,7 +25,8 @@ export class ExpressionWriter implements ExpressionHandler {
   /** Get or create a module-level static string field for a property name constant */
   private emitPropertyNameLoad(name: string): void {
     if (!this.s.propertyNameConstants.has(name)) {
-      const field = `'$pn_${name.replace(/[^a-zA-Z0-9_]/g, '_')}'`;
+      const sanitized = name.replace(/[^a-zA-Z0-9_]/g, '_');
+      const field = `'$pn_${sanitized}_${this.s.propertyNameConstants.size}'`;
       this.s.propertyNameConstants.set(name, field);
     }
     const field = this.s.propertyNameConstants.get(name)!;

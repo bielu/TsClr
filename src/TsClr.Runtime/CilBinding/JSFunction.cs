@@ -1,3 +1,5 @@
+using TsClr.Runtime.Environment;
+
 namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
@@ -28,6 +30,9 @@ public class JSFunction : JSObject
         Length = length;
         Properties["name"] = PropertyDescriptor.Data(JSValue.FromString(name), writable: false, enumerable: false, configurable: true);
         Properties["length"] = PropertyDescriptor.Data(JSValue.FromDouble(length), writable: false, enumerable: false, configurable: true);
+
+        // Set Function.prototype for call/apply/bind support
+        try { Prototype ??= Realm.Current.FunctionPrototype; } catch { /* Realm not yet initialized */ }
     }
 
     public JSFunction(

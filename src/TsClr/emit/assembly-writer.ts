@@ -429,8 +429,15 @@ export class AssemblyWriter {
     this.s.w.emit(`  ${sanitizeName("$GetExport$" + exp.exported)}() cil managed`);
     this.s.w.emit(`{`);
     this.s.w.indent();
-    this.s.w.emit(`.maxstack 1`);
-    this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(exp.local)}`);
+    this.s.w.emit(`.maxstack 2`);
+    if (exp.local === "$cjs_module_exports") {
+      // CommonJS: read module.exports at runtime
+      this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName("module")}`);
+      this.s.w.emit(`ldstr "exports"`);
+      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+    } else {
+      this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(exp.local)}`);
+    }
     this.s.w.emit(`ret`);
     this.s.w.dedent();
     this.s.w.emit(`}`);

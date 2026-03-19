@@ -76,19 +76,36 @@ public static class Functions
     {
         try
         {
-            var resolved = ModuleResolver.Current.Resolve(specifier);
-            if (resolved.IsNullOrUndefined)
-                throw new JSTypeError($"Cannot find module '{specifier}'");
+            var resolver = ModuleResolver.Current;
 
-            // For modules that have a "default" export, return that (CommonJS convention)
-            if (resolved.IsObject)
+            // 1. Try native modules first (built-in Node APIs take precedence)
+            var resolved = resolver.Resolve(specifier);
+            if (!resolved.IsNullOrUndefined)
             {
-                var defaultExport = resolved.AsObject().Get("default");
-                if (!defaultExport.IsNullOrUndefined)
-                    return defaultExport;
+                // For modules that have a "default" export, return that (CommonJS convention)
+                if (resolved.IsObject)
+                {
+                    var defaultExport = resolved.AsObject().Get("default");
+                    if (!defaultExport.IsNullOrUndefined)
+                        return defaultExport;
+                }
+                return resolved;
             }
 
-            return resolved;
+            // 2. Try compiled npm package DLLs (npmref-{name}-*.dll)
+            var npmResult = resolver.ResolveNpmPackage(specifier);
+            if (!npmResult.IsNullOrUndefined)
+            {
+                if (npmResult.IsObject)
+                {
+                    var defaultExport = npmResult.AsObject().Get("default");
+                    if (!defaultExport.IsNullOrUndefined)
+                        return defaultExport;
+                }
+                return npmResult;
+            }
+
+            throw new JSTypeError($"Cannot find module '{specifier}'");
         }
         catch (InvalidOperationException)
         {

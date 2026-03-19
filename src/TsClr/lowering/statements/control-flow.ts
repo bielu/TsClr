@@ -126,7 +126,9 @@ export const switchStatementLowerer: StatementLowerer = {
     const cases: { test: IRExpression | null; body: IRStatement[] }[] = [];
 
     for (const clause of s.caseBlock.clauses) {
-      const body = ctx.lowerStatements(clause.statements).filter((s): s is IRStatement => s !== null);
+      // Filter out break statements — the if-else chain doesn't need them
+      const body = ctx.lowerStatements(clause.statements)
+        .filter((s): s is IRStatement => s !== null && s.kind !== "Break");
       if (ts.isDefaultClause(clause)) {
         defaultBody = body;
       } else {

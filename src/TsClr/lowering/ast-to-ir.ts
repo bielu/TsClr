@@ -168,6 +168,44 @@ export class AstToIR implements LoweringContext {
     const exports: IRExport[] = [];
     const body: IRStatement[] = [];
 
+    // Detect CommonJS patterns
+    const sourceText = sourceFile.text;
+    const isCJS = sourceText.includes("module.exports") ||
+      (sourceText.includes("exports.") && !sourceText.includes("export "));
+
+    if (isCJS) {
+      // Inject: var module = { exports: {} };
+      body.push({
+        kind: "VarDecl",
+        name: "module",
+        declKind: "var",
+        init: {
+          kind: "ObjectLiteral",
+          properties: [{
+            key: "exports",
+            value: { kind: "ObjectLiteral", properties: [], strategy: DYNAMIC },
+            isComputed: false,
+            isSpread: false,
+          }],
+          strategy: DYNAMIC,
+        },
+        strategy: DYNAMIC,
+      });
+      // Inject: var exports = module.exports;
+      body.push({
+        kind: "VarDecl",
+        name: "exports",
+        declKind: "var",
+        init: {
+          kind: "PropertyAccess",
+          object: { kind: "Identifier", name: "module", binding: "local", strategy: DYNAMIC },
+          property: "exports",
+          strategy: DYNAMIC,
+        },
+        strategy: DYNAMIC,
+      });
+    }
+
     for (const stmt of sourceFile.statements) {
       if (ts.isImportDeclaration(stmt)) {
         imports.push(this.lowerImport(stmt));
@@ -176,6 +214,18 @@ export class AstToIR implements LoweringContext {
         if (irStmt) body.push(irStmt);
         this.collectExports(stmt, exports);
       }
+    }
+
+    if (isCJS) {
+      // Mark as CJS module — export module.exports as "default"
+      // The emitter should read module.exports at the end of initialization
+      // and register it as the module's export value.
+      exports.push({
+        kind: "Export",
+        local: "$cjs_module_exports",
+        exported: "default",
+        isDefault: true,
+      });
     }
 
     return { kind: "Module", name: moduleName, fileName: sourceFile.fileName, imports, exports, body };
@@ -207,6 +257,9 @@ export class AstToIR implements LoweringContext {
         return result;
       }
     }
+
+    // Empty statements (bare semicolons) and other no-ops
+    if (ts.isEmptyStatement(node)) return null;
 
     throw new Error(`Unsupported statement: ${ts.SyntaxKind[node.kind]}`);
   }

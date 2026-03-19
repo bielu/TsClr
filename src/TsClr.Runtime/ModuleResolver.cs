@@ -165,10 +165,103 @@ public class ModuleResolver
         return ns;
     }
 
+    /// <summary>
+    /// Try to resolve a require() specifier as a compiled npm package.
+    /// Searches for DLLs named npmref-{specifier}-*.dll in the app directory.
+    /// </summary>
+    public JSValue ResolveNpmPackage(string specifier)
+    {
+        var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        var sanitized = specifier.Replace("/", "_").Replace("@", "").Replace("\\", "_");
+
+        // Search for npmref-{name}-{version}.dll
+        try
+        {
+            var candidates = Directory.GetFiles(baseDir, $"npmref-{sanitized}-*.dll");
+            if (candidates.Length > 0)
+            {
+                var result = ResolveExternalAssembly(Path.GetFileName(candidates[0]));
+                if (!result.IsNullOrUndefined)
+                {
+                    // Cache it as a native module for future lookups
+                    _nativeModules[specifier] = result;
+                    return result;
+                }
+            }
+        }
+        catch { }
+
+        return JSValue.Undefined;
+    }
+
     private JSValue ResolveExternalAssembly(string assemblyRef)
     {
-        // TODO: Load external .NET assembly and resolve its entry module
-        // For now, return undefined — external assemblies need compilation first
-        return JSValue.Undefined;
+        // Load a compiled npm module DLL and resolve its exports
+        try
+        {
+            // assemblyRef is like "npmref-express-5.2.1.dll"
+            var dllName = assemblyRef.EndsWith(".dll") ? assemblyRef : assemblyRef + ".dll";
+
+            // Search in the same directory as the entry assembly
+            var searchDirs = new[]
+            {
+                AppDomain.CurrentDomain.BaseDirectory,
+                Path.GetDirectoryName(System.Reflection.Assembly.GetEntryAssembly()?.Location) ?? "",
+                System.Environment.CurrentDirectory,
+            };
+
+            System.Reflection.Assembly? assembly = null;
+            foreach (var dir in searchDirs)
+            {
+                var dllPath = Path.Combine(dir, dllName);
+                if (File.Exists(dllPath))
+                {
+                    assembly = System.Reflection.Assembly.LoadFrom(dllPath);
+                    break;
+                }
+            }
+
+            if (assembly == null) return JSValue.Undefined;
+
+            // Find module classes in the assembly (TsClr.Modules.*)
+            var ns = new CilBinding.JSObject();
+            foreach (var type in assembly.GetTypes())
+            {
+                if (!type.FullName?.StartsWith("TsClr.Modules.") ?? true) continue;
+
+                // Call $Initialize if it exists (catch errors — npm modules may use unsupported JS features)
+                var initMethod = type.GetMethod("$Initialize",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                try { initMethod?.Invoke(null, null); }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[tsclr] Warning: Module init error in {type.Name}: {ex.InnerException?.Message ?? ex.Message}");
+                }
+
+                // Get all $GetExport$ methods
+                foreach (var method in type.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+                {
+                    if (!method.Name.StartsWith("$GetExport$")) continue;
+                    var exportName = method.Name["$GetExport$".Length..];
+                    var value = (CilBinding.JSValue)method.Invoke(null, null)!;
+                    ns.Set(exportName, value);
+                }
+            }
+
+            // If there's a "default" export, cache and return it
+            var defaultExport = ns.Get("default");
+            if (!defaultExport.IsNullOrUndefined)
+            {
+                // For CJS modules, the "default" is module.exports
+                return CilBinding.JSValue.FromObject(ns);
+            }
+
+            return CilBinding.JSValue.FromObject(ns);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[tsclr] Warning: Failed to load npm module {assemblyRef}: {ex.Message}");
+            return JSValue.Undefined;
+        }
     }
 }

@@ -26,7 +26,7 @@ public class JSRegExp : JSObject
         if (flags.Contains('m')) options |= RegexOptions.Multiline;
         if (flags.Contains('s')) options |= RegexOptions.Singleline;
 
-        DotNetRegex = new Regex(pattern, options);
+        DotNetRegex = new Regex(TranslatePattern(pattern), options);
 
         // lastIndex as getter/setter
         DefineOwnProperty("lastIndex", new PropertyDescriptor
@@ -114,4 +114,85 @@ public class JSRegExp : JSObject
     }
 
     public override string ToStringJS() => $"/{Pattern}/{Flags}";
+
+    /// <summary>
+    /// Translate JavaScript regex patterns to .NET-compatible equivalents.
+    /// Handles Unicode property escapes and other JS-specific syntax.
+    /// </summary>
+    private static string TranslatePattern(string pattern)
+    {
+        // Unicode property escapes: \p{Name} and \P{Name}
+        // JS uses Unicode property names that .NET may not recognize.
+        // Map common ones to .NET equivalents.
+        pattern = Regex.Replace(pattern, @"\\[pP]\{([^}]+)\}", match =>
+        {
+            var isNegated = match.Value[1] == 'P';
+            var propName = match.Groups[1].Value;
+            var replacement = TranslateUnicodeProperty(propName);
+            if (replacement != null)
+            {
+                // If the replacement is a character class, wrap appropriately
+                return isNegated ? $"[^{replacement}]" : $"[{replacement}]";
+            }
+            // Try as-is — .NET may support it (e.g. \p{L}, \p{N}, \p{Lu})
+            return match.Value;
+        });
+
+        return pattern;
+    }
+
+    private static string? TranslateUnicodeProperty(string propName)
+    {
+        return propName switch
+        {
+            // Unicode identifier properties (used by JS parsers, content-type, etc.)
+            "ID_Start" => @"\p{L}\p{Nl}",
+            "ID_Continue" => @"\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}\u200C\u200D",
+
+            // General categories that need mapping
+            "Uppercase_Letter" => @"\p{Lu}",
+            "Lowercase_Letter" => @"\p{Ll}",
+            "Titlecase_Letter" => @"\p{Lt}",
+            "Cased_Letter" => @"\p{Lu}\p{Ll}\p{Lt}",
+            "Modifier_Letter" => @"\p{Lm}",
+            "Other_Letter" => @"\p{Lo}",
+            "Letter" => @"\p{L}",
+            "Nonspacing_Mark" => @"\p{Mn}",
+            "Spacing_Mark" => @"\p{Mc}",
+            "Enclosing_Mark" => @"\p{Me}",
+            "Mark" => @"\p{M}",
+            "Decimal_Number" => @"\p{Nd}",
+            "Letter_Number" => @"\p{Nl}",
+            "Other_Number" => @"\p{No}",
+            "Number" => @"\p{N}",
+            "Connector_Punctuation" => @"\p{Pc}",
+            "Dash_Punctuation" => @"\p{Pd}",
+            "Open_Punctuation" => @"\p{Ps}",
+            "Close_Punctuation" => @"\p{Pe}",
+            "Initial_Punctuation" => @"\p{Pi}",
+            "Final_Punctuation" => @"\p{Pf}",
+            "Other_Punctuation" => @"\p{Po}",
+            "Punctuation" => @"\p{P}",
+            "Math_Symbol" => @"\p{Sm}",
+            "Currency_Symbol" => @"\p{Sc}",
+            "Modifier_Symbol" => @"\p{Sk}",
+            "Other_Symbol" => @"\p{So}",
+            "Symbol" => @"\p{S}",
+            "Space_Separator" => @"\p{Zs}",
+            "Line_Separator" => @"\p{Zl}",
+            "Paragraph_Separator" => @"\p{Zp}",
+            "Separator" => @"\p{Z}",
+            "Control" => @"\p{Cc}",
+            "Format" => @"\p{Cf}",
+            "Surrogate" => @"\p{Cs}",
+            "Private_Use" => @"\p{Co}",
+            "Unassigned" => @"\p{Cn}",
+
+            // Script names — .NET supports these via \p{IsScriptName}
+            "ASCII" => @"\x00-\x7F",
+            "Emoji" => @"\p{So}", // approximation
+
+            _ => null, // Unknown — let .NET try it as-is
+        };
+    }
 }
