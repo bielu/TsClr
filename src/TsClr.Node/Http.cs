@@ -220,6 +220,7 @@ public class HttpServer : EventEmitter
         {
             _listener.Start();
             _listening = true;
+            EventLoop.Current?.Ref();
 
             if (callback.IsCallable)
                 callback.Call(JSValue.Undefined);
@@ -242,6 +243,7 @@ public class HttpServer : EventEmitter
         _cts?.Cancel();
         _listener?.Stop();
         _listening = false;
+        EventLoop.Current?.Unref();
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         if (callback.IsCallable) callback.Call(JSValue.Undefined);
         Emit([JSValue.FromString("close")]);

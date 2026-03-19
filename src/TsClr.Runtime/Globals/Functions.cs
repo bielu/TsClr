@@ -66,4 +66,33 @@ public static class Functions
 
     [JSExport("decodeURI")]
     public static string DecodeURI(string str) => Uri.UnescapeDataString(str);
+
+    /// <summary>
+    /// CommonJS require() — delegates to ModuleResolver for native and compiled modules.
+    /// Supports: require("fs"), require("path"), require("node:http"), etc.
+    /// </summary>
+    [JSExport("require")]
+    public static JSValue Require(string specifier)
+    {
+        try
+        {
+            var resolved = ModuleResolver.Current.Resolve(specifier);
+            if (resolved.IsNullOrUndefined)
+                throw new JSTypeError($"Cannot find module '{specifier}'");
+
+            // For modules that have a "default" export, return that (CommonJS convention)
+            if (resolved.IsObject)
+            {
+                var defaultExport = resolved.AsObject().Get("default");
+                if (!defaultExport.IsNullOrUndefined)
+                    return defaultExport;
+            }
+
+            return resolved;
+        }
+        catch (InvalidOperationException)
+        {
+            throw new JSTypeError($"Cannot find module '{specifier}' (no module resolver available)");
+        }
+    }
 }

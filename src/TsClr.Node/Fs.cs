@@ -196,6 +196,130 @@ public static class Fs
         });
     }
 
+    // === Streaming APIs ===
+
+    public static JSValue CreateReadStream(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var encoding = ResolveEncoding(args, 1);
+        var readable = new NodeReadable();
+        var loop = EventLoop.Current;
+        loop?.Ref(); // keep event loop alive while reading
+
+        Task.Run(async () =>
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read);
+                var buffer = new byte[16384];
+                int read;
+                while ((read = await fs.ReadAsync(buffer)) > 0)
+                {
+                    var chunk = new byte[read];
+                    Array.Copy(buffer, chunk, read);
+                    var jsChunk = encoding != null
+                        ? JSValue.FromString(encoding.GetString(chunk))
+                        : JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(chunk));
+                    loop?.EnqueueMicrotask(() => readable.Push(jsChunk));
+                }
+                loop?.EnqueueMicrotask(() =>
+                {
+                    readable.Push(JSValue.Null); // signal end
+                    loop?.Unref();
+                });
+            }
+            catch (Exception ex)
+            {
+                loop?.EnqueueMicrotask(() =>
+                {
+                    readable.Emit([JSValue.FromString("error"), CreateNodeError(ex)]);
+                    loop?.Unref();
+                });
+            }
+        });
+
+        return JSBindingRegistry.Wrap(Realm.Current, readable);
+    }
+
+    public static JSValue CreateWriteStream(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var writable = new FsWriteStream(path);
+        return JSBindingRegistry.Wrap(Realm.Current, writable);
+    }
+
+    // === Watch API ===
+
+    public static JSValue Watch(JSValue[] args)
+    {
+        var filename = Args.RequireString(args, 0, "filename");
+        var watcher = new FsWatcher(filename);
+        return JSBindingRegistry.Wrap(Realm.Current, watcher);
+    }
+
+    // === Async callback-style methods ===
+
+    [JSExport("stat")]
+    public static void StatCb(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var callback = args.Length > 1 ? args[^1] : JSValue.Undefined;
+        try
+        {
+            var stat = new FsStat(path);
+            if (callback.IsCallable)
+                callback.Call(JSValue.Undefined, [JSValue.Null, JSBindingRegistry.Wrap(Realm.Current, stat)]);
+        }
+        catch (Exception ex)
+        {
+            if (callback.IsCallable) callback.Call(JSValue.Undefined, [CreateNodeError(ex)]);
+        }
+    }
+
+    [JSExport("mkdir")]
+    public static void MkdirCb(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var callback = args.Length > 1 && args[^1].IsCallable ? args[^1] : JSValue.Undefined;
+        try
+        {
+            Directory.CreateDirectory(path);
+            if (callback.IsCallable) callback.Call(JSValue.Undefined, [JSValue.Null]);
+        }
+        catch (Exception ex)
+        {
+            if (callback.IsCallable) callback.Call(JSValue.Undefined, [CreateNodeError(ex)]);
+        }
+    }
+
+    [JSExport("readdir")]
+    public static void ReaddirCb(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var callback = args.Length > 1 && args[^1].IsCallable ? args[^1] : JSValue.Undefined;
+        try
+        {
+            var entries = Directory.GetFileSystemEntries(path);
+            var result = Realm.Current.CreateArray();
+            foreach (var entry in entries)
+                result.Push(JSValue.FromString(System.IO.Path.GetFileName(entry)));
+            if (callback.IsCallable) callback.Call(JSValue.Undefined, [JSValue.Null, JSValue.FromObject(result)]);
+        }
+        catch (Exception ex)
+        {
+            if (callback.IsCallable) callback.Call(JSValue.Undefined, [CreateNodeError(ex)]);
+        }
+    }
+
+    [JSExport("unlink")]
+    public static void UnlinkCb(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var callback = args.Length > 1 && args[^1].IsCallable ? args[^1] : JSValue.Undefined;
+        try { File.Delete(path); if (callback.IsCallable) callback.Call(JSValue.Undefined, [JSValue.Null]); }
+        catch (Exception ex) { if (callback.IsCallable) callback.Call(JSValue.Undefined, [CreateNodeError(ex)]); }
+    }
+
     // === Helpers ===
 
     [JSIgnore]
@@ -258,4 +382,69 @@ public class FsStat
     public bool IsFile() => _isFile;
     public bool IsDirectory() => _isDir;
     public bool IsSymbolicLink() => false;
+}
+
+[JSExport]
+public class FsWriteStream : NodeWritable
+{
+    private readonly FileStream _fs;
+
+    internal FsWriteStream(string path)
+    {
+        _fs = new FileStream(path, FileMode.Create, FileAccess.Write);
+    }
+
+    [JSIgnore]
+    protected override void DoWrite(JSValue chunk)
+    {
+        byte[] bytes;
+        if (chunk.IsString)
+            bytes = System.Text.Encoding.UTF8.GetBytes(chunk.AsString());
+        else if (chunk.IsObject)
+        {
+            var backing = chunk.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
+            if (backing != null)
+            {
+                bytes = new byte[backing.Length];
+                Array.Copy(backing.Data, backing.Offset, bytes, 0, backing.Length);
+            }
+            else bytes = System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS());
+        }
+        else bytes = System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS());
+        _fs.Write(bytes);
+        _fs.Flush();
+    }
+}
+
+[JSExport]
+public class FsWatcher : EventEmitter
+{
+    private readonly FileSystemWatcher _watcher;
+
+    internal FsWatcher(string path)
+    {
+        var dir = System.IO.Path.GetDirectoryName(path) ?? ".";
+        var file = System.IO.Path.GetFileName(path);
+        _watcher = new FileSystemWatcher(dir, file.Length > 0 ? file : "*");
+        _watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName;
+        _watcher.Changed += (_, e) => OnChange("change", e.Name ?? "");
+        _watcher.Created += (_, e) => OnChange("rename", e.Name ?? "");
+        _watcher.Deleted += (_, e) => OnChange("rename", e.Name ?? "");
+        _watcher.Renamed += (_, e) => OnChange("rename", e.Name ?? "");
+        _watcher.EnableRaisingEvents = true;
+    }
+
+    private void OnChange(string eventType, string filename)
+    {
+        var loop = TsClr.Runtime.Async.EventLoop.Current;
+        loop?.EnqueueMicrotask(() =>
+            Emit([JSValue.FromString("change"), JSValue.FromString(eventType), JSValue.FromString(filename)]));
+    }
+
+    public void Close()
+    {
+        _watcher.EnableRaisingEvents = false;
+        _watcher.Dispose();
+        Emit([JSValue.FromString("close")]);
+    }
 }

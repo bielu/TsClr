@@ -149,8 +149,56 @@ public class NodeBuffer
     public double ReadDoubleBE(JSValue[] args) { var off = args.Length > 0 ? (int)args[0].ToNumber() : 0; var b = new byte[8]; Array.Copy(Data, Offset + off, b, 0, 8); if (BitConverter.IsLittleEndian) Array.Reverse(b); return BitConverter.ToDouble(b); }
     public double ReadDoubleLE(JSValue[] args) { var off = args.Length > 0 ? (int)args[0].ToNumber() : 0; return BitConverter.ToDouble(Data, Offset + off); }
 
-    // Typed writes
+    // Typed writes — complete set
     public double WriteUInt8(JSValue[] args) { var val = (byte)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; Data[Offset + off] = val; return off + 1; }
+
+    public double WriteUInt16BE(JSValue[] args) { var val = (ushort)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; Data[Offset + off] = (byte)(val >> 8); Data[Offset + off + 1] = (byte)val; return off + 2; }
+    public double WriteUInt16LE(JSValue[] args) { var val = (ushort)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; Data[Offset + off] = (byte)val; Data[Offset + off + 1] = (byte)(val >> 8); return off + 2; }
+
+    public double WriteUInt32BE(JSValue[] args) { var val = (uint)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; var b = BitConverter.GetBytes(val); if (BitConverter.IsLittleEndian) Array.Reverse(b); Array.Copy(b, 0, Data, Offset + off, 4); return off + 4; }
+    public double WriteUInt32LE(JSValue[] args) { var val = (uint)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; BitConverter.TryWriteBytes(Data.AsSpan(Offset + off), val); return off + 4; }
+
+    public double WriteInt8(JSValue[] args) { var val = (sbyte)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; Data[Offset + off] = (byte)val; return off + 1; }
+    public double WriteInt16BE(JSValue[] args) { var val = (short)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; var b = BitConverter.GetBytes(val); if (BitConverter.IsLittleEndian) Array.Reverse(b); Array.Copy(b, 0, Data, Offset + off, 2); return off + 2; }
+    public double WriteInt16LE(JSValue[] args) { var val = (short)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; BitConverter.TryWriteBytes(Data.AsSpan(Offset + off), val); return off + 2; }
+    public double WriteInt32BE(JSValue[] args) { var val = (int)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; var b = BitConverter.GetBytes(val); if (BitConverter.IsLittleEndian) Array.Reverse(b); Array.Copy(b, 0, Data, Offset + off, 4); return off + 4; }
+    public double WriteInt32LE(JSValue[] args) { var val = (int)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; BitConverter.TryWriteBytes(Data.AsSpan(Offset + off), val); return off + 4; }
+
+    public double WriteFloatBE(JSValue[] args) { var val = (float)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; var b = BitConverter.GetBytes(val); if (BitConverter.IsLittleEndian) Array.Reverse(b); Array.Copy(b, 0, Data, Offset + off, 4); return off + 4; }
+    public double WriteFloatLE(JSValue[] args) { var val = (float)args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; BitConverter.TryWriteBytes(Data.AsSpan(Offset + off), val); return off + 4; }
+    public double WriteDoubleBE(JSValue[] args) { var val = args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; var b = BitConverter.GetBytes(val); if (BitConverter.IsLittleEndian) Array.Reverse(b); Array.Copy(b, 0, Data, Offset + off, 8); return off + 8; }
+    public double WriteDoubleLE(JSValue[] args) { var val = args[0].ToNumber(); var off = args.Length > 1 ? (int)args[1].ToNumber() : 0; BitConverter.TryWriteBytes(Data.AsSpan(Offset + off), val); return off + 8; }
+
+    public double LastIndexOf(JSValue[] args)
+    {
+        if (args.Length == 0) return -1;
+        var search = (byte)args[0].ToNumber();
+        var fromIdx = args.Length > 1 ? (int)args[1].ToNumber() : Length - 1;
+        for (int i = fromIdx; i >= 0; i--)
+            if (Data[Offset + i] == search) return i;
+        return -1;
+    }
+
+    public NodeBuffer Swap16()
+    {
+        for (int i = 0; i < Length; i += 2)
+            (Data[Offset + i], Data[Offset + i + 1]) = (Data[Offset + i + 1], Data[Offset + i]);
+        return this;
+    }
+
+    public NodeBuffer Swap32()
+    {
+        for (int i = 0; i < Length; i += 4)
+            Array.Reverse(Data, Offset + i, 4);
+        return this;
+    }
+
+    public NodeBuffer Swap64()
+    {
+        for (int i = 0; i < Length; i += 8)
+            Array.Reverse(Data, Offset + i, 8);
+        return this;
+    }
 
     // === Static methods ===
 

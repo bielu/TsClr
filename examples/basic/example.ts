@@ -34,4 +34,5 @@ const data = await response.text();
 console.log("Fetched data:", data);
 
 
+
 export {};

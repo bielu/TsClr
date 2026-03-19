@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using TsClr.Runtime.Async;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
+using JSNumber = TsClr.Runtime.CilBinding.JSNumber;
 
 namespace TsClr.Node;
 
@@ -122,4 +123,76 @@ public static class Process
         if (loop != null) loop.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, callArgs));
         else callback.Call(JSValue.Undefined, callArgs);
     }
+
+    private static readonly EventEmitter _events = new();
+
+    [JSExport("on")]
+    public static JSValue On(JSValue[] args)
+    {
+        var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
+        var callback = args.Length > 1 ? args[1] : JSValue.Undefined;
+        _events.On(eventName, callback);
+
+        // Special handling for 'exit' — register with AppDomain
+        if (eventName == "exit")
+        {
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+                callback.Call(JSValue.Undefined, [JSValue.FromDouble(0)]);
+        }
+        else if (eventName == "uncaughtException")
+        {
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            {
+                var err = e.ExceptionObject is Exception ex
+                    ? JSValue.FromString(ex.Message)
+                    : JSValue.FromString("Unknown error");
+                callback.Call(JSValue.Undefined, [err]);
+            };
+        }
+
+        // Return a process-like object for chaining
+        return JSValue.Undefined;
+    }
+
+    [JSExport("once")]
+    public static JSValue Once(JSValue[] args)
+    {
+        var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
+        var callback = args.Length > 1 ? args[1] : JSValue.Undefined;
+        _events.Once(eventName, callback);
+        return JSValue.Undefined;
+    }
+
+    [JSExport("off")]
+    public static JSValue Off(JSValue[] args)
+    {
+        var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
+        var callback = args.Length > 1 ? args[1] : JSValue.Undefined;
+        _events.Off(eventName, callback);
+        return JSValue.Undefined;
+    }
+
+    [JSExport("emit")]
+    public static bool EmitEvent(JSValue[] args)
+    {
+        return _events.Emit(args);
+    }
+
+    [JSExport("emitWarning")]
+    public static void EmitWarning(JSValue[] args)
+    {
+        var msg = args.Length > 0 ? args[0].ToStringJS() : "";
+        Console.Error.WriteLine($"(node:warning) {msg}");
+    }
+
+    [JSExport("kill")]
+    public static void Kill(JSValue[] args)
+    {
+        var pid = args.Length > 0 ? (int)args[0].ToNumber() : 0;
+        try { System.Diagnostics.Process.GetProcessById(pid).Kill(); }
+        catch { }
+    }
+
+    [JSExport("abort")]
+    public static void Abort() => System.Environment.Exit(134);
 }

@@ -1425,3 +1425,235 @@ describe("Node.js module: net", () => {
     expect(o.trim()).toBe("true\nfalse");
   });
 });
+
+// ─── tls module ──────────────────────────────────────────────────────────────
+
+describe("Node.js module: tls", () => {
+  it("tls.createServer returns a server with listen and close", async () => {
+    const o = await compileAndRun(`
+      import tls from "tls";
+      const server = tls.createServer({}, (socket: any) => {});
+      console.log(typeof server.listen);
+      console.log(typeof server.close);
+    `);
+    expect(o.trim()).toBe("function\nfunction");
+  });
+
+  it("tls has DEFAULT_MIN_VERSION and DEFAULT_MAX_VERSION", async () => {
+    const o = await compileAndRun(`
+      import tls from "tls";
+      console.log(tls.DEFAULT_MIN_VERSION);
+      console.log(tls.DEFAULT_MAX_VERSION);
+    `);
+    expect(o.trim()).toBe("TLSv1.2\nTLSv1.3");
+  });
+});
+
+// ─── crypto cipher/decipher ──────────────────────────────────────────────────
+
+describe("Node.js module: crypto (cipher/decipher)", () => {
+  it("createCipheriv and createDecipheriv roundtrip", async () => {
+    const o = await compileAndRun(`
+      import crypto from "crypto";
+      const key = Buffer.alloc(32, 1);
+      const iv = Buffer.alloc(16, 0);
+      const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
+      cipher.update("hello world", "utf-8");
+      const encrypted = cipher.final();
+      const decipher = crypto.createDecipheriv("aes-256-cbc", key, iv);
+      decipher.update(encrypted);
+      const decrypted = decipher.final();
+      console.log(decrypted.toString());
+    `);
+    expect(o.trim()).toBe("hello world");
+  });
+
+  it("pbkdf2Sync derives a key", async () => {
+    const o = await compileAndRun(`
+      import crypto from "crypto";
+      const key = crypto.pbkdf2Sync("password", "salt", 1000, 32, "sha256");
+      console.log(key.length);
+      console.log(Buffer.isBuffer(key));
+    `);
+    expect(o.trim()).toBe("32\ntrue");
+  });
+
+  it("getCiphers returns array", async () => {
+    const o = await compileAndRun(`
+      import crypto from "crypto";
+      const ciphers = crypto.getCiphers();
+      console.log(Array.isArray(ciphers));
+      console.log(ciphers.includes("aes-256-cbc"));
+    `);
+    expect(o.trim()).toBe("true\ntrue");
+  });
+});
+
+// ─── worker_threads module ───────────────────────────────────────────────────
+
+describe("Node.js module: worker_threads", () => {
+  it("isMainThread is true on main thread", async () => {
+    const o = await compileAndRun(`
+      import { isMainThread } from "worker_threads";
+      console.log(isMainThread);
+    `);
+    expect(o.trim()).toBe("true");
+  });
+
+  it("parentPort is null on main thread", async () => {
+    const o = await compileAndRun(`
+      import { parentPort } from "worker_threads";
+      console.log(parentPort === null);
+    `);
+    expect(o.trim()).toBe("true");
+  });
+
+  it("threadId is a number", async () => {
+    const o = await compileAndRun(`
+      import { threadId } from "worker_threads";
+      console.log(typeof threadId);
+    `);
+    expect(o.trim()).toBe("number");
+  });
+
+  it("Worker can be constructed", async () => {
+    const o = await compileAndRun(`
+      import { Worker } from "worker_threads";
+      const w = new Worker("./test.js");
+      console.log(typeof w.postMessage);
+      console.log(typeof w.terminate);
+    `);
+    expect(o.trim()).toBe("function\nfunction");
+  });
+
+  it("MessageChannel creates linked ports", async () => {
+    const o = await compileAndRun(`
+      import { MessageChannel } from "worker_threads";
+      const { port1, port2 } = new MessageChannel();
+      console.log(typeof port1.postMessage);
+      console.log(typeof port2.postMessage);
+    `);
+    expect(o.trim()).toBe("function\nfunction");
+  });
+});
+
+// ─── fs streams ──────────────────────────────────────────────────────────────
+
+describe("Node.js module: fs (streams)", () => {
+  it("createReadStream reads a file", async () => {
+    const o = await compileAndRun(`
+      import fs from "fs";
+      import path from "path";
+      const tmpFile = path.join(require("os").tmpdir(), "tsclr-stream-test.txt");
+      fs.writeFileSync(tmpFile, "stream test data");
+      const stream = fs.createReadStream(tmpFile, "utf-8");
+      stream.on("data", (chunk: string) => console.log(chunk));
+      stream.on("end", () => {
+        fs.unlinkSync(tmpFile);
+        console.log("done");
+      });
+    `);
+    expect(o.trim()).toContain("stream test data");
+    expect(o.trim()).toContain("done");
+  });
+
+  it("createWriteStream writes a file", async () => {
+    const o = await compileAndRun(`
+      import fs from "fs";
+      import path from "path";
+      const tmpFile = path.join(require("os").tmpdir(), "tsclr-wstream-test.txt");
+      const ws = fs.createWriteStream(tmpFile);
+      ws.write("hello ");
+      // Register finish listener before calling end
+      ws.on("finish", () => {
+        console.log(fs.readFileSync(tmpFile, "utf-8"));
+        fs.unlinkSync(tmpFile);
+      });
+      ws.end("world");
+    `);
+    expect(o.trim()).toBe("hello world");
+  });
+});
+
+// ─── buffer module (typed writes) ─────────────────────────────────────────────
+
+describe("Node.js module: buffer (typed writes)", () => {
+  it("writeUInt16BE and readUInt16BE roundtrip", async () => {
+    const o = await compileAndRun(`
+      const buf = Buffer.alloc(4);
+      buf.writeUInt16BE(0x1234, 0);
+      buf.writeUInt16BE(0x5678, 2);
+      console.log(buf.readUInt16BE(0).toString(16));
+      console.log(buf.readUInt16BE(2).toString(16));
+    `);
+    expect(o.trim()).toBe("1234\n5678");
+  });
+
+  it("writeInt32LE and readUInt32LE roundtrip", async () => {
+    const o = await compileAndRun(`
+      const buf = Buffer.alloc(4);
+      buf.writeInt32LE(12345, 0);
+      console.log(buf.readUInt32LE(0));
+    `);
+    expect(o.trim()).toBe("12345");
+  });
+
+  it("writeFloatLE and readFloatLE roundtrip", async () => {
+    const o = await compileAndRun(`
+      const buf = Buffer.alloc(4);
+      buf.writeFloatLE(3.14, 0);
+      const val = buf.readFloatLE(0);
+      console.log(Math.abs(val - 3.14) < 0.001);
+    `);
+    expect(o.trim()).toBe("true");
+  });
+
+  it("lastIndexOf finds last occurrence", async () => {
+    const o = await compileAndRun(`
+      const buf = Buffer.from([1, 2, 3, 2, 1]);
+      console.log(buf.lastIndexOf(2));
+      console.log(buf.lastIndexOf(9));
+    `);
+    expect(o.trim()).toBe("3\n-1");
+  });
+});
+
+// ─── process events ──────────────────────────────────────────────────────────
+
+describe("Node.js: process events", () => {
+  it("process.on is a function", async () => {
+    const o = await compileAndRun(`
+      console.log(typeof process.on);
+    `);
+    expect(o.trim()).toBe("function");
+  });
+
+  it("process.kill is a function", async () => {
+    const o = await compileAndRun(`
+      console.log(typeof process.kill);
+    `);
+    expect(o.trim()).toBe("function");
+  });
+
+  it("process.emitWarning works", async () => {
+    const o = await compileAndRun(`
+      process.emitWarning("test warning");
+      console.log("ok");
+    `);
+    expect(o.trim()).toBe("ok");
+  });
+});
+
+// ─── child_process spawn ─────────────────────────────────────────────────────
+
+describe("Node.js: child_process spawn", () => {
+  it("spawn returns an object with pid", async () => {
+    const o = await compileAndRun(`
+      import { spawn } from "child_process";
+      const child = spawn("echo", ["hello"]);
+      console.log(typeof child.pid);
+      console.log(typeof child.kill);
+    `);
+    expect(o.trim()).toBe("number\nfunction");
+  });
+});

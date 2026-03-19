@@ -1,3 +1,4 @@
+using TsClr.Runtime.Async;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 
@@ -108,6 +109,36 @@ public static class Assert
         var value = args.Length > 0 ? args[0] : JSValue.Undefined;
         if (!value.IsNullOrUndefined)
             throw new JSException(value);
+    }
+
+    public static JSValue Rejects(JSValue[] args)
+    {
+        var asyncFn = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var message = args.Length > 1 && args[1].IsString ? args[1].ToStringJS() : null;
+
+        // Call the async fn and expect it to reject
+        var result = asyncFn.IsCallable ? asyncFn.Call(JSValue.Undefined) : asyncFn;
+
+        if (result.AsPromise() is { } p)
+        {
+            var outerPromise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+            p.Then(
+                new JSNativeFunction((_, _a) =>
+                {
+                    ThrowAssertionError(message ?? "Missing expected rejection", JSValue.Undefined, JSValue.Undefined, "rejects");
+                    return JSValue.Undefined;
+                }),
+                new JSNativeFunction((_, _a) =>
+                {
+                    outerPromise.Resolve(JSValue.Undefined); // rejection was expected
+                    return JSValue.Undefined;
+                })
+            );
+            return outerPromise;
+        }
+
+        ThrowAssertionError(message ?? "Expected promise to be rejected", JSValue.Undefined, JSValue.Undefined, "rejects");
+        return JSValue.Undefined;
     }
 
     // Helpers

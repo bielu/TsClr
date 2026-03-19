@@ -23,6 +23,18 @@ public class EventLoop
     private readonly HashSet<int> _activeIntervals = new();
     private int _nextTimerId;
     private bool _running;
+    private int _activeHandles; // Servers, connections, etc. that keep the loop alive
+
+    /// <summary>
+    /// Increment active handle count — keeps the event loop alive.
+    /// Call when a server starts listening or a long-lived connection opens.
+    /// </summary>
+    public void Ref() => Interlocked.Increment(ref _activeHandles);
+
+    /// <summary>
+    /// Decrement active handle count. When zero and no pending work, the loop exits.
+    /// </summary>
+    public void Unref() => Interlocked.Decrement(ref _activeHandles);
 
     [ThreadStatic]
     private static EventLoop? _current;
@@ -151,9 +163,15 @@ public class EventLoop
                         continue;
                     }
                 }
+                else if (_activeHandles > 0)
+                {
+                    // No pending tasks but active handles (servers, connections) — keep alive
+                    Thread.Sleep(1);
+                    continue;
+                }
                 else
                 {
-                    // No macrotasks and no microtasks — we're done
+                    // No macrotasks, no microtasks, no active handles — we're done
                     break;
                 }
             }

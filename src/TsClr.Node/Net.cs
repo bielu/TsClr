@@ -87,6 +87,7 @@ public class NetServer : EventEmitter
         {
             _listener.Start();
             _listening = true;
+            TsClr.Runtime.Async.EventLoop.Current?.Ref();
             if (callback.IsCallable) callback.Call(JSValue.Undefined);
             Emit([JSValue.FromString("listening")]);
             _ = AcceptConnectionsAsync(_cts.Token);
@@ -103,6 +104,7 @@ public class NetServer : EventEmitter
         _cts?.Cancel();
         _listener?.Stop();
         _listening = false;
+        TsClr.Runtime.Async.EventLoop.Current?.Unref();
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         if (callback.IsCallable) callback.Call(JSValue.Undefined);
         Emit([JSValue.FromString("close")]);

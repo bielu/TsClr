@@ -99,7 +99,7 @@ export class FunctionWriter implements FunctionHandler {
           this.s.w.emit(`call ${JSV} ${JSRT}::CreateRestArray(${JSV}[], int32)`);
           this.s.storeLocal(p.name);
         } else {
-          this.s.emitExtractParam(i, p.defaultValue, this.s.expressions);
+          this.s.emitExtractParam(i, p.defaultValue ?? undefined, this.s.expressions);
           if (this.s.staticNumberLocals.has(p.name)) {
             this.s.emitUnboxDouble();
           }

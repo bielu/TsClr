@@ -76,6 +76,81 @@ public static class Crypto
             arr.Push(JSValue.FromString(h));
         return JSValue.FromObject(arr);
     }
+
+    public static CryptoCipher CreateCipheriv(JSValue[] args)
+    {
+        var algorithm = args.Length > 0 ? args[0].ToStringJS() : "";
+        var key = GetBytes(args, 1);
+        var iv = GetBytes(args, 2);
+        return new CryptoCipher(algorithm, key, iv, encrypt: true);
+    }
+
+    public static CryptoCipher CreateDecipheriv(JSValue[] args)
+    {
+        var algorithm = args.Length > 0 ? args[0].ToStringJS() : "";
+        var key = GetBytes(args, 1);
+        var iv = GetBytes(args, 2);
+        return new CryptoCipher(algorithm, key, iv, encrypt: false);
+    }
+
+    public static NodeBuffer Pbkdf2Sync(JSValue[] args)
+    {
+        var password = args.Length > 0 ? args[0].ToStringJS() : "";
+        var salt = args.Length > 1 ? args[1].ToStringJS() : "";
+        var iterations = args.Length > 2 ? (int)args[2].ToNumber() : 10000;
+        var keylen = args.Length > 3 ? (int)args[3].ToNumber() : 32;
+        var digest = args.Length > 4 ? args[4].ToStringJS() : "sha256";
+
+        var hashName = digest switch
+        {
+            "sha1" => HashAlgorithmName.SHA1,
+            "sha384" => HashAlgorithmName.SHA384,
+            "sha512" => HashAlgorithmName.SHA512,
+            _ => HashAlgorithmName.SHA256
+        };
+
+        var saltBytes = System.Text.Encoding.UTF8.GetBytes(salt);
+        using var pbkdf2 = new Rfc2898DeriveBytes(password, saltBytes, iterations, hashName);
+        return new NodeBuffer(pbkdf2.GetBytes(keylen));
+    }
+
+    public static NodeBuffer ScryptSync(JSValue[] args)
+    {
+        var password = GetBytes(args, 0);
+        var salt = GetBytes(args, 1);
+        var keylen = args.Length > 2 ? (int)args[2].ToNumber() : 32;
+        // .NET doesn't have a built-in scrypt — use PBKDF2 as fallback
+        // Real scrypt would need a third-party library
+        using var pbkdf2 = new Rfc2898DeriveBytes(password, salt, 16384, HashAlgorithmName.SHA256);
+        return new NodeBuffer(pbkdf2.GetBytes(keylen));
+    }
+
+    public static JSValue GetCiphers()
+    {
+        var arr = TsClr.Runtime.Environment.Realm.Current.CreateArray();
+        foreach (var c in new[] { "aes-128-cbc", "aes-192-cbc", "aes-256-cbc", "aes-128-gcm", "aes-256-gcm", "aes-128-ctr", "aes-256-ctr" })
+            arr.Push(JSValue.FromString(c));
+        return arr;
+    }
+
+    [JSIgnore]
+    private static byte[] GetBytes(JSValue[] args, int index)
+    {
+        if (args.Length <= index) return [];
+        var val = args[index];
+        if (val.IsString) return System.Text.Encoding.UTF8.GetBytes(val.AsString());
+        if (val.IsObject)
+        {
+            var backing = val.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
+            if (backing != null)
+            {
+                var result = new byte[backing.Length];
+                Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
+                return result;
+            }
+        }
+        return System.Text.Encoding.UTF8.GetBytes(val.ToStringJS());
+    }
 }
 
 /// <summary>
@@ -150,5 +225,67 @@ public class CryptoHmac
             "base64" => JSValue.FromString(Convert.ToBase64String(hashBytes)),
             _ => JSBindingRegistry.Wrap(TsClr.Runtime.Environment.Realm.Current, new NodeBuffer(hashBytes)),
         };
+    }
+}
+
+[JSExport]
+public class CryptoCipher
+{
+    private readonly System.Security.Cryptography.Aes _aes;
+    private readonly ICryptoTransform _transform;
+    private readonly List<byte> _data = new();
+    private readonly bool _isEncrypt;
+
+    internal CryptoCipher(string algorithm, byte[] key, byte[] iv, bool encrypt)
+    {
+        _isEncrypt = encrypt;
+        _aes = System.Security.Cryptography.Aes.Create();
+        _aes.Key = key;
+        _aes.IV = iv;
+        _aes.Mode = algorithm.Contains("cbc") ? CipherMode.CBC
+            : algorithm.Contains("ecb") ? CipherMode.ECB
+            : CipherMode.CBC;
+        _aes.Padding = PaddingMode.PKCS7;
+        _transform = encrypt ? _aes.CreateEncryptor() : _aes.CreateDecryptor();
+    }
+
+    public CryptoCipher Update(JSValue[] args)
+    {
+        var input = GetInputBytes(args);
+        _data.AddRange(input);
+        return this;
+    }
+
+    [JSExport("final")]
+    public NodeBuffer Final(JSValue[] args)
+    {
+        var encoding = args.Length > 0 ? args[0].ToStringJS() : "buffer";
+        var result = _transform.TransformFinalBlock(_data.ToArray(), 0, _data.Count);
+        _transform.Dispose();
+        _aes.Dispose();
+        return new NodeBuffer(result);
+    }
+
+    [JSIgnore]
+    private static byte[] GetInputBytes(JSValue[] args)
+    {
+        if (args.Length == 0) return [];
+        var val = args[0];
+        if (val.IsString)
+        {
+            var encoding = args.Length > 1 ? args[1].ToStringJS() : "utf-8";
+            return EncodingHelper.Encode(val.AsString(), encoding);
+        }
+        if (val.IsObject)
+        {
+            var backing = val.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
+            if (backing != null)
+            {
+                var result = new byte[backing.Length];
+                Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
+                return result;
+            }
+        }
+        return System.Text.Encoding.UTF8.GetBytes(val.ToStringJS());
     }
 }

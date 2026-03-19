@@ -114,6 +114,34 @@ public static class ChildProcess
         });
     }
 
+    public static JSValue Spawn(JSValue[] args)
+    {
+        var command = Args.RequireString(args, 0, "command");
+        var spawnArgs = args.Length > 1 && args[1].AsArray() is { } argsArr
+            ? Enumerable.Range(0, argsArr.ArrayLength).Select(i => argsArr.GetIndex(i).ToStringJS()).ToArray()
+            : Array.Empty<string>();
+
+        var options = args.Length > 2 && args[2].IsObject ? args[2].AsObject() : null;
+        var cwd = options?.Get("cwd");
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = command,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var arg in spawnArgs) psi.ArgumentList.Add(arg);
+        if (cwd != null && !cwd.Value.IsNullOrUndefined)
+            psi.WorkingDirectory = cwd.Value.ToStringJS();
+
+        var childProc = System.Diagnostics.Process.Start(psi)!;
+        var child = new SpawnedProcess(childProc);
+        return JSBindingRegistry.Wrap(Realm.Current, child);
+    }
+
     public static JSValue SpawnSync(JSValue[] args)
     {
         var command = Args.RequireString(args, 0, "command");
@@ -154,5 +182,62 @@ public static class ChildProcess
             result.Set("stderr", "");
             return result;
         }
+    }
+}
+
+[JSExport]
+public class SpawnedProcess : EventEmitter
+{
+    private readonly System.Diagnostics.Process _process;
+
+    internal SpawnedProcess(System.Diagnostics.Process process)
+    {
+        _process = process;
+        var loop = EventLoop.Current;
+
+        // Read stdout asynchronously
+        Task.Run(async () =>
+        {
+            var buffer = new char[4096];
+            int read;
+            while ((read = await _process.StandardOutput.ReadAsync(buffer)) > 0)
+            {
+                var data = new string(buffer, 0, read);
+                loop?.EnqueueMicrotask(() =>
+                    Emit([JSValue.FromString("stdout"), JSValue.FromString(data)]));
+            }
+        });
+
+        // Read stderr asynchronously
+        Task.Run(async () =>
+        {
+            var buffer = new char[4096];
+            int read;
+            while ((read = await _process.StandardError.ReadAsync(buffer)) > 0)
+            {
+                var data = new string(buffer, 0, read);
+                loop?.EnqueueMicrotask(() =>
+                    Emit([JSValue.FromString("stderr"), JSValue.FromString(data)]));
+            }
+        });
+
+        // Wait for exit
+        Task.Run(async () =>
+        {
+            await _process.WaitForExitAsync();
+            loop?.EnqueueMicrotask(() =>
+            {
+                Emit([JSValue.FromString("close"), JSValue.FromDouble(_process.ExitCode)]);
+                Emit([JSValue.FromString("exit"), JSValue.FromDouble(_process.ExitCode)]);
+            });
+        });
+    }
+
+    public double Pid => _process.Id;
+
+    public void Kill(JSValue[] args)
+    {
+        try { _process.Kill(); }
+        catch { }
     }
 }

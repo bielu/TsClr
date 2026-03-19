@@ -28,6 +28,19 @@ public class NodeReadable : EventEmitter
         return chunk;
     }
 
+    public new NodeReadable On(string eventName, JSValue fn)
+    {
+        base.On(eventName, fn);
+        if (eventName == "data")
+        {
+            _flowing = true;
+            FlushBuffer();
+        }
+        return this;
+    }
+
+    public new NodeReadable AddListener(string eventName, JSValue fn) => On(eventName, fn);
+
     public NodeReadable Pause()
     {
         _flowing = false;

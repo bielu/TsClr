@@ -20,6 +20,7 @@ const NODE_BUILTINS = new Set([
   "fs/promises",
   "timers/promises",
   "string_decoder",
+  "tls",
 ]);
 
 function isNodeBuiltin(specifier: string): boolean {
