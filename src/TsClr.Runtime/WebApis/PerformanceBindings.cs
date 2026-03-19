@@ -1,4 +1,3 @@
-using TsClr.Runtime.Globals;
 using System.Diagnostics;
 using TsClr.Runtime.CilBinding;
 

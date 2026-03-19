@@ -1,4 +1,3 @@
-using TsClr.Runtime.Globals;
 using System.Runtime.InteropServices;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
