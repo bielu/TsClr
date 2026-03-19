@@ -23,7 +23,7 @@ public static class FsPromises
             {
                 JSValue result = encoding != null
                     ? JSValue.FromString(await File.ReadAllTextAsync(path, encoding))
-                    : Buffer.FromBytes(await File.ReadAllBytesAsync(path));
+                    : JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(await File.ReadAllBytesAsync(path)));
                 EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(result));
             }
             catch (Exception ex)
@@ -128,4 +128,100 @@ public static class FsPromises
     }
 
     public static FsStat Stat(string path) => new(path);
+
+    public static JSValue Unlink(string path)
+    {
+        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        Task.Run(() =>
+        {
+            try { File.Delete(path); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
+            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+        });
+        return JSValue.FromObject(promise);
+    }
+
+    public static JSValue Access(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        Task.Run(() =>
+        {
+            try
+            {
+                if (!File.Exists(path) && !Directory.Exists(path))
+                    throw new FileNotFoundException("ENOENT", path);
+                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined));
+            }
+            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+        });
+        return JSValue.FromObject(promise);
+    }
+
+    public static JSValue AppendFile(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var data = args.Length > 1 ? args[1].ToStringJS() : "";
+        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        Task.Run(async () =>
+        {
+            try { await File.AppendAllTextAsync(path, data); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
+            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+        });
+        return JSValue.FromObject(promise);
+    }
+
+    public static JSValue CopyFile(JSValue[] args)
+    {
+        var src = Args.RequireString(args, 0, "src");
+        var dest = Args.RequireString(args, 1, "dest");
+        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        Task.Run(() =>
+        {
+            try { File.Copy(src, dest, overwrite: true); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
+            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+        });
+        return JSValue.FromObject(promise);
+    }
+
+    public static JSValue Rename(string oldPath, string newPath)
+    {
+        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        Task.Run(() =>
+        {
+            try { File.Move(oldPath, newPath, overwrite: true); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
+            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+        });
+        return JSValue.FromObject(promise);
+    }
+
+    public static JSValue Mkdtemp(string prefix)
+    {
+        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        Task.Run(() =>
+        {
+            try
+            {
+                var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), prefix + System.IO.Path.GetRandomFileName().Replace(".", ""));
+                Directory.CreateDirectory(dir);
+                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.FromString(dir)));
+            }
+            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+        });
+        return JSValue.FromObject(promise);
+    }
+
+    public static JSValue Realpath(string path)
+    {
+        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        Task.Run(() =>
+        {
+            try
+            {
+                var full = System.IO.Path.GetFullPath(path);
+                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.FromString(full)));
+            }
+            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+        });
+        return JSValue.FromObject(promise);
+    }
 }

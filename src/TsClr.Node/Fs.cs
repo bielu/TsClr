@@ -23,7 +23,7 @@ public static class Fs
         var encoding = ResolveEncoding(args, 1);
         return encoding != null
             ? JSValue.FromString(File.ReadAllText(path, encoding))
-            : Buffer.FromBytes(File.ReadAllBytes(path));
+            : JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(File.ReadAllBytes(path)));
     }
 
     public static void WriteFileSync(JSValue[] args)
@@ -85,6 +85,68 @@ public static class Fs
     public static void AppendFileSync(string path, string data) =>
         File.AppendAllText(path, data);
 
+    public static void AccessSync(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        if (!File.Exists(path) && !Directory.Exists(path))
+            throw new JSTypeError($"ENOENT: no such file or directory, access '{path}'");
+    }
+
+    public static void ChmodSync(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        // .NET doesn't have full chmod support; this is a no-op on non-Unix
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            var mode = args.Length > 1 ? (int)args[1].ToNumber() : 0;
+            File.SetUnixFileMode(path, (UnixFileMode)mode);
+        }
+    }
+
+    public static string MkdtempSync(string prefix)
+    {
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), prefix + System.IO.Path.GetRandomFileName().Replace(".", ""));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    public static FsStat LstatSync(string path) => new(path); // same as stat for now
+
+    public static string RealpathSync(string path) => System.IO.Path.GetFullPath(path);
+
+    public static string ReadlinkSync(string path)
+    {
+        var target = File.ResolveLinkTarget(path, returnFinalTarget: true);
+        return target?.FullName ?? path;
+    }
+
+    public static void SymlinkSync(JSValue[] args)
+    {
+        var target = Args.RequireString(args, 0, "target");
+        var path = Args.RequireString(args, 1, "path");
+        File.CreateSymbolicLink(path, target);
+    }
+
+    public static void LinkSync(string existingPath, string newPath)
+    {
+        if (OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Hard links not supported on this platform via TsClr");
+        var result = link(existingPath, newPath);
+        if (result != 0)
+            throw new IOException($"Failed to create hard link from '{existingPath}' to '{newPath}'");
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    private static extern int link(string oldpath, string newpath);
+
+    public static void TruncateSync(JSValue[] args)
+    {
+        var path = Args.RequireString(args, 0, "path");
+        var len = args.Length > 1 ? (long)args[1].ToNumber() : 0;
+        using var fs = new FileStream(path, FileMode.Open);
+        fs.SetLength(len);
+    }
+
     // === Async callback-style methods ===
 
     public static void ReadFile(JSValue[] args)
@@ -103,7 +165,7 @@ public static class Fs
             {
                 JSValue result = encoding != null
                     ? JSValue.FromString(await File.ReadAllTextAsync(path))
-                    : Buffer.FromBytes(await File.ReadAllBytesAsync(path));
+                    : JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(await File.ReadAllBytesAsync(path)));
                 loop?.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, [JSValue.Null, result]));
             }
             catch (Exception ex)

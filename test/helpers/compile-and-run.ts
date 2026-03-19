@@ -9,12 +9,14 @@ import { execSync } from "child_process";
 import { compile } from "../../src/TsClr/compiler";
 
 const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
+const NODE_DLL = path.resolve(__dirname, "../../src/TsClr.Node/bin/Debug/net10.0/TsClr.Node.dll");
 
 let runtimeBuilt = false;
 
 function ensureRuntime(): void {
-  if (runtimeBuilt && fs.existsSync(RUNTIME_DLL)) return;
-  const proj = path.resolve(__dirname, "../../src/TsClr.Runtime/TsClr.Runtime.csproj");
+  if (runtimeBuilt && fs.existsSync(RUNTIME_DLL) && fs.existsSync(NODE_DLL)) return;
+  // Build TsClr.Node (which transitively builds TsClr.Runtime)
+  const proj = path.resolve(__dirname, "../../src/TsClr.Node/TsClr.Node.csproj");
   execSync(`dotnet build "${proj}" -c Debug -v q`, {
     encoding: "utf-8",
     stdio: ["pipe", "pipe", "pipe"],
@@ -55,6 +57,9 @@ export async function compileAndRun(tsSource: string, fileName: string = "test.t
     <Reference Include="TsClr.Runtime">
       <HintPath>${RUNTIME_DLL}</HintPath>
     </Reference>
+    <Reference Include="TsClr.Node">
+      <HintPath>${NODE_DLL}</HintPath>
+    </Reference>
   </ItemGroup>
 </Project>
 `, "utf-8");
@@ -90,6 +95,10 @@ export async function compileAndRun(tsSource: string, fileName: string = "test.t
     const rtDest = path.join(binDir, "TsClr.Runtime.dll");
     if (!fs.existsSync(rtDest)) {
       fs.copyFileSync(RUNTIME_DLL, rtDest);
+    }
+    const nodeDest = path.join(binDir, "TsClr.Node.dll");
+    if (!fs.existsSync(nodeDest) && fs.existsSync(NODE_DLL)) {
+      fs.copyFileSync(NODE_DLL, nodeDest);
     }
     // Copy tsclr.imports.json next to the executable
     const importsJsonSrc = path.join(tmpDir, "tsclr.imports.json");

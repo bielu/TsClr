@@ -18,6 +18,8 @@ const NODE_BUILTINS = new Set([
   "util", "assert", "querystring", "zlib", "timers", "tty",
   "readline", "dns", "cluster", "dgram", "v8", "vm", "perf_hooks",
   "fs/promises",
+  "timers/promises",
+  "string_decoder",
 ]);
 
 function isNodeBuiltin(specifier: string): boolean {

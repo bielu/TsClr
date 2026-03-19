@@ -66,4 +66,39 @@ public static class Path
         obj.Set("name", System.IO.Path.GetFileNameWithoutExtension(p));
         return obj;
     }
+
+    [JSExport("relative")]
+    public static string Relative(string from, string to)
+    {
+        var fromFull = System.IO.Path.GetFullPath(from);
+        var toFull = System.IO.Path.GetFullPath(to);
+        return System.IO.Path.GetRelativePath(fromFull, toFull).Replace('\\', '/');
+    }
+
+    [JSExport("format")]
+    public static string Format(JSValue[] args)
+    {
+        if (args.Length == 0 || !args[0].IsObject) return "";
+        var obj = args[0].AsObject();
+        var dir = obj.Get("dir").ToStringJS();
+        var root = obj.Get("root").ToStringJS();
+        var bas = obj.Get("base").ToStringJS();
+        var name = obj.Get("name").ToStringJS();
+        var ext = obj.Get("ext").ToStringJS();
+
+        if (dir == "undefined") dir = "";
+        if (root == "undefined") root = "";
+        if (bas == "undefined") bas = "";
+        if (name == "undefined") name = "";
+        if (ext == "undefined") ext = "";
+
+        if (bas == "" && name != "")
+            bas = name + ext;
+        if (dir != "")
+            return dir + System.IO.Path.DirectorySeparatorChar + bas;
+        return root + bas;
+    }
+
+    [JSExport("toNamespacedPath")]
+    public static string ToNamespacedPath(string p) => p; // POSIX: return as-is
 }

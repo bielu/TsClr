@@ -1,0 +1,149 @@
+using TsClr.Runtime.CilBinding;
+using TsClr.Runtime.Environment;
+
+namespace TsClr.Node;
+
+/// <summary>
+///   import assert from 'assert';
+///   assert.strictEqual(1, 1);
+///   assert.deepStrictEqual({ a: 1 }, { a: 1 });
+///   assert.throws(() => { throw new Error(); });
+/// </summary>
+[JSExport(Module = "assert")]
+public static class Assert
+{
+    [JSExport("ok")]
+    public static void Ok(JSValue[] args)
+    {
+        var value = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var message = args.Length > 1 ? args[1].ToStringJS() : "The expression evaluated to a falsy value";
+        if (!value.ToBoolean())
+            ThrowAssertionError(message, value, JSValue.True, "ok");
+    }
+
+    public static void StrictEqual(JSValue[] args)
+    {
+        var actual = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var expected = args.Length > 1 ? args[1] : JSValue.Undefined;
+        var message = args.Length > 2 ? args[2].ToStringJS() : null;
+        if (!StrictEquals(actual, expected))
+            ThrowAssertionError(message ?? $"Expected values to be strictly equal", actual, expected, "strictEqual");
+    }
+
+    public static void NotStrictEqual(JSValue[] args)
+    {
+        var actual = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var expected = args.Length > 1 ? args[1] : JSValue.Undefined;
+        var message = args.Length > 2 ? args[2].ToStringJS() : null;
+        if (StrictEquals(actual, expected))
+            ThrowAssertionError(message ?? $"Expected values to be strictly unequal", actual, expected, "notStrictEqual");
+    }
+
+    public static void DeepStrictEqual(JSValue[] args)
+    {
+        var actual = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var expected = args.Length > 1 ? args[1] : JSValue.Undefined;
+        var message = args.Length > 2 ? args[2].ToStringJS() : null;
+        if (!DeepEqual(actual, expected))
+            ThrowAssertionError(message ?? "Expected values to be deeply strictly equal", actual, expected, "deepStrictEqual");
+    }
+
+    public static void NotDeepStrictEqual(JSValue[] args)
+    {
+        var actual = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var expected = args.Length > 1 ? args[1] : JSValue.Undefined;
+        var message = args.Length > 2 ? args[2].ToStringJS() : null;
+        if (DeepEqual(actual, expected))
+            ThrowAssertionError(message ?? "Expected values not to be deeply strictly equal", actual, expected, "notDeepStrictEqual");
+    }
+
+    public static void Throws(JSValue[] args)
+    {
+        var fn = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var message = args.Length > 1 && args[1].IsString ? args[1].ToStringJS() : null;
+        try
+        {
+            fn.Call(JSValue.Undefined);
+        }
+        catch
+        {
+            return; // Expected
+        }
+        ThrowAssertionError(message ?? "Missing expected exception", JSValue.Undefined, JSValue.Undefined, "throws");
+    }
+
+    public static void DoesNotThrow(JSValue[] args)
+    {
+        var fn = args.Length > 0 ? args[0] : JSValue.Undefined;
+        try
+        {
+            fn.Call(JSValue.Undefined);
+        }
+        catch (Exception ex)
+        {
+            ThrowAssertionError($"Got unwanted exception: {ex.Message}", JSValue.Undefined, JSValue.Undefined, "doesNotThrow");
+        }
+    }
+
+    public static void Fail(JSValue[] args)
+    {
+        var message = args.Length > 0 ? args[0].ToStringJS() : "Failed";
+        ThrowAssertionError(message, JSValue.Undefined, JSValue.Undefined, "fail");
+    }
+
+    public static void Match(JSValue[] args)
+    {
+        var str = args.Length > 0 ? args[0].ToStringJS() : "";
+        var regexp = args.Length > 1 ? args[1] : JSValue.Undefined;
+        var message = args.Length > 2 ? args[2].ToStringJS() : null;
+        if (regexp.AsRegExp() is { } re)
+        {
+            if (!re.DotNetRegex.IsMatch(str))
+                ThrowAssertionError(message ?? $"The input did not match the regular expression", JSValue.FromString(str), regexp, "match");
+        }
+    }
+
+    public static void IfError(JSValue[] args)
+    {
+        var value = args.Length > 0 ? args[0] : JSValue.Undefined;
+        if (!value.IsNullOrUndefined)
+            throw new JSException(value);
+    }
+
+    // Helpers
+
+    [JSIgnore]
+    private static bool StrictEquals(JSValue a, JSValue b) =>
+        TsClr.Runtime.Operations.JSRuntime.StrictEquals(a, b);
+
+    [JSIgnore]
+    private static bool DeepEqual(JSValue a, JSValue b)
+    {
+        if (a.Type != b.Type) return false;
+        if (a.IsNumber) return a.AsNumber() == b.AsNumber() || (double.IsNaN(a.AsNumber()) && double.IsNaN(b.AsNumber()));
+        if (a.IsString) return a.AsString() == b.AsString();
+        if (a.IsBoolean) return a.ToBoolean() == b.ToBoolean();
+        if (a.IsNullOrUndefined) return true;
+        if (!a.IsObject || !b.IsObject) return false;
+        var objA = a.AsObject();
+        var objB = b.AsObject();
+        var keysA = objA.OwnPropertyKeys();
+        var keysB = objB.OwnPropertyKeys();
+        if (keysA.Length != keysB.Length) return false;
+        foreach (var key in keysA)
+            if (!DeepEqual(objA.Get(key), objB.Get(key))) return false;
+        return true;
+    }
+
+    [JSIgnore]
+    private static void ThrowAssertionError(string message, JSValue actual, JSValue expected, string op)
+    {
+        var err = Realm.Current.CreateObject();
+        err.Set("message", message);
+        err.Set("name", "AssertionError");
+        err.Set("actual", actual);
+        err.Set("expected", expected);
+        err.Set("operator", op);
+        throw new JSException(JSValue.FromObject(err));
+    }
+}

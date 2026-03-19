@@ -12,6 +12,7 @@ namespace TsClr.Node;
 public class EventEmitter
 {
     private readonly Dictionary<string, List<JSValue>> _listeners = new();
+    private int _maxListeners = 10;
 
     public EventEmitter On(string eventName, JSValue fn)
     {
@@ -64,6 +65,43 @@ public class EventEmitter
 
     public double ListenerCount(string eventName) =>
         _listeners.TryGetValue(eventName, out var list) ? list.Count : 0;
+
+    public EventEmitter PrependListener(string eventName, JSValue fn)
+    {
+        if (!_listeners.TryGetValue(eventName, out var list)) { list = []; _listeners[eventName] = list; }
+        list.Insert(0, fn);
+        return this;
+    }
+
+    public EventEmitter PrependOnceListener(string eventName, JSValue fn)
+    {
+        JSValue wrapper = JSValue.Undefined;
+        var self = this;
+        wrapper = JSValue.FromObject(new JSNativeFunction((_, callArgs) =>
+        {
+            self.Off(eventName, wrapper);
+            return fn.Call(JSValue.Undefined, callArgs);
+        }));
+        return PrependListener(eventName, wrapper);
+    }
+
+    public JSValue Listeners(string eventName)
+    {
+        var result = Realm.Current.CreateArray();
+        if (_listeners.TryGetValue(eventName, out var list))
+            foreach (var fn in list) result.Push(fn);
+        return JSValue.FromObject(result);
+    }
+
+    public JSValue RawListeners(string eventName) => Listeners(eventName);
+
+    public EventEmitter SetMaxListeners(double n)
+    {
+        _maxListeners = (int)n;
+        return this;
+    }
+
+    public double GetMaxListeners() => _maxListeners;
 
     public JSValue EventNames()
     {

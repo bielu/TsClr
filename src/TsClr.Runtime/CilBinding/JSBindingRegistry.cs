@@ -24,7 +24,9 @@ public static class JSBindingRegistry
     {
         foreach (var type in assembly.GetTypes())
         {
-            if (type.GetCustomAttribute<JSExportAttribute>() == null) continue;
+            var attr = type.GetCustomAttribute<JSExportAttribute>();
+            if (attr == null) continue;
+            if (attr.Module != null) continue; // Skip module-scoped types — handled by InstallModules
             if (!type.IsAbstract || !type.IsSealed) continue; // static classes only for auto-scan
             InstallClass(realm, type, null);
         }
@@ -145,6 +147,10 @@ public static class JSBindingRegistry
                     module.Set("default", JSValue.FromObject(ctor));
                 }
             }
+
+            // If no default export was set (static-only modules), expose the module itself as default
+            if (module.GetOwnPropertyDescriptor("default") == null)
+                module.Set("default", JSValue.FromObject(module));
 
             resolver.RegisterNativeModule(name, module);
             resolver.RegisterNativeModule($"node:{name}", module);

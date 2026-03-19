@@ -12,6 +12,10 @@ public class NodeInstaller : IModuleProvider
 {
     public static void Install(Realm realm, ModuleResolver resolver)
     {
+        // Install globals (process, Buffer, etc.) — types with [JSExport] but no Module
+        JSBindingRegistry.Install(realm, typeof(NodeInstaller).Assembly);
+        // Install non-static global classes (NodeBuffer → "Buffer")
+        JSBindingRegistry.Install(realm, typeof(NodeBuffer));
         // Auto-discover [JSExport(Module = "...")] classes and register as modules
         JSBindingRegistry.InstallModules(realm, resolver, typeof(NodeInstaller).Assembly);
     }

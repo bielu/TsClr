@@ -81,4 +81,66 @@ public static class Os
 
     [JSExport("uptime")]
     public static double Uptime() => System.Environment.TickCount64 / 1000.0;
+
+    [JSExport("endianness")]
+    public static string Endianness() => BitConverter.IsLittleEndian ? "LE" : "BE";
+
+    [JSExport("availableParallelism")]
+    public static double AvailableParallelism() => System.Environment.ProcessorCount;
+
+    [JSExport("machine")]
+    public static string Machine() => RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
+
+    [JSExport("version")]
+    public static string Version() => System.Environment.OSVersion.Version.ToString();
+
+    [JSExport("devNull")]
+    public static string DevNull => OperatingSystem.IsWindows() ? @"\\.\nul" : "/dev/null";
+
+    [JSExport("networkInterfaces")]
+    public static JSValue NetworkInterfaces()
+    {
+        var obj = Realm.Current.CreateObject();
+        try
+        {
+            foreach (var iface in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                var addrs = iface.GetIPProperties().UnicastAddresses;
+                var arr = Realm.Current.CreateArray();
+                foreach (var addr in addrs)
+                {
+                    var info = Realm.Current.CreateObject();
+                    info.Set("address", addr.Address.ToString());
+                    info.Set("family", addr.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? "IPv4" : "IPv6");
+                    info.Set("internal", System.Net.IPAddress.IsLoopback(addr.Address));
+                    arr.Push(info);
+                }
+                obj.Set(iface.Name, arr);
+            }
+        }
+        catch { }
+        return obj;
+    }
+
+    [JSExport("userInfo")]
+    public static JSValue UserInfo()
+    {
+        var obj = Realm.Current.CreateObject();
+        obj.Set("username", System.Environment.UserName);
+        obj.Set("homedir", System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile));
+        obj.Set("shell", System.Environment.GetEnvironmentVariable("SHELL") ?? "");
+        obj.Set("uid", -1.0);
+        obj.Set("gid", -1.0);
+        return obj;
+    }
+
+    [JSExport("loadavg")]
+    public static JSValue Loadavg()
+    {
+        var arr = Realm.Current.CreateArray();
+        arr.Push(JSValue.FromDouble(0)); // Not available on all platforms
+        arr.Push(JSValue.FromDouble(0));
+        arr.Push(JSValue.FromDouble(0));
+        return arr;
+    }
 }
