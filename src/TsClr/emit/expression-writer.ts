@@ -524,47 +524,37 @@ export class ExpressionWriter implements ExpressionHandler {
   }
 
   private emitCall(call: { callee: IRExpression; thisArg: IRExpression | null; args: IRExpression[] }): void {
-    // Special: runtime helper functions
-    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_keys") {
-      this.emit(call.args[0]);
-      this.s.w.emit(`call ${JSV} ${JSRT}::GetOwnKeys(${JSV})`);
-      return;
-    }
+    // Runtime helper dispatch — map of $runtime_xxx names to emitters
+    const runtimeHelpers: Record<string, () => void> = {
+      "$runtime_keys": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::GetOwnKeys(${JSV})`);
+      },
+      "$runtime_awaitSync": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers::AwaitSync(${JSV})`);
+      },
+      "$runtime_createIterator": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers::CreateIterator(${JSV})`);
+      },
+      "$runtime_createYieldCollector": () => {
+        this.s.emitCreateArray();
+        this.s.emitWrapObject();
+      },
+      "$runtime_getYieldFn": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers::CreateYieldFunction(${JSV})`);
+      },
+      "$runtime_objectRest": () => {
+        this.emit(call.args[0]);
+        this.emit(call.args[1]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::ObjectRest(${JSV}, ${JSV})`);
+      },
+    };
 
-    // Special: $runtime_awaitSync(expr) → synchronous await unwrap
-    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_awaitSync") {
-      this.emit(call.args[0]);
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers::AwaitSync(${JSV})`);
-      return;
-    }
-
-    // Special: $runtime_createIterator(collector) → create iterator from yield collector
-    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_createIterator") {
-      this.emit(call.args[0]);
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers::CreateIterator(${JSV})`);
-      return;
-    }
-
-    // Special: $runtime_createYieldCollector() → create a JSArray to collect yield values
-    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_createYieldCollector") {
-      this.s.emitCreateArray();
-      this.s.emitWrapObject();
-      return;
-    }
-
-    // Special: $runtime_getYieldFn(collector) → create yield callback that pushes to collector
-    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_getYieldFn") {
-      // Create a JSNativeFunction that pushes args[0] to the collector array
-      this.emit(call.args[0]);
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers::CreateYieldFunction(${JSV})`);
-      return;
-    }
-
-    // Special: $runtime_objectRest(source, excludeKeysArray)
-    if (call.callee.kind === "Identifier" && call.callee.name === "$runtime_objectRest") {
-      this.emit(call.args[0]);
-      this.emit(call.args[1]);
-      this.s.w.emit(`call ${JSV} ${JSRT}::ObjectRest(${JSV}, ${JSV})`);
+    if (call.callee.kind === "Identifier" && runtimeHelpers[call.callee.name]) {
+      runtimeHelpers[call.callee.name]();
       return;
     }
 
@@ -572,14 +562,7 @@ export class ExpressionWriter implements ExpressionHandler {
     if (call.callee.kind === "Identifier" && call.callee.name === "super" && this.s.currentSuperClassName) {
       this.s.loadLocal("$obj");
       this.s.emitLoadUndefined();
-      this.s.w.emit(`ldc.i4 ${call.args.length}`);
-      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
-      for (let i = 0; i < call.args.length; i++) {
-        this.s.w.emit(`dup`);
-        this.s.w.emit(`ldc.i4 ${i}`);
-        this.emit(call.args[i]);
-        this.s.w.emit(`stelem ${JSV}`);
-      }
+      this.emitJSValueArray(call.args);
       this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName("$new_" + this.s.currentSuperClassName)}(${JSV}, ${JSV}[])`);
       this.s.w.emit(`call void [TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime::CopyProperties(${JSOBJ}, ${JSV})`);
       this.s.loadLocal("$obj");
@@ -614,21 +597,11 @@ export class ExpressionWriter implements ExpressionHandler {
         for (const arg of call.args) {
           this.emit(arg);
         }
-        const devirtCallNames = ["CallFunc0", "CallFunc1", "CallFunc2", "CallFunc3", "CallFunc4", "CallFunc5", "CallFunc6"];
-        const devirtCallName = devirtCallNames[call.args.length];
-        const devirtParams = [JSV, JSV, ...call.args.map(() => JSV)].join(", ");
-        this.s.w.emit(`call ${JSV} ${JSV}::${devirtCallName}(${devirtParams})`);
+        this.emitCallFuncN(call.args.length);
       } else {
         // Direct static call with array for 7+ args
         this.s.emitLoadUndefined();
-        this.s.w.emit(`ldc.i4 ${call.args.length}`);
-        this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
-        for (let i = 0; i < call.args.length; i++) {
-          this.s.w.emit(`dup`);
-          this.s.w.emit(`ldc.i4 ${i}`);
-          this.emit(call.args[i]);
-          this.s.w.emit(`stelem ${JSV}`);
-        }
+        this.emitJSValueArray(call.args);
         this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName(call.callee.name)}(${JSV}, ${JSV}[])`);
       }
       return;
@@ -671,10 +644,7 @@ export class ExpressionWriter implements ExpressionHandler {
         this.emit(arg);
       }
 
-      const callNames = ["CallFunc0", "CallFunc1", "CallFunc2", "CallFunc3", "CallFunc4", "CallFunc5", "CallFunc6"];
-      const callName = callNames[call.args.length];
-      const allParams = [JSV, JSV, ...call.args.map(() => JSV)].join(", ");
-      this.s.w.emit(`call ${JSV} ${JSV}::${callName}(${allParams})`);
+      this.emitCallFuncN(call.args.length);
       return;
     }
 
@@ -687,19 +657,12 @@ export class ExpressionWriter implements ExpressionHandler {
           this.s.w.emit(`call void ${JSRT}::SpreadIntoArray(${JSARR}, ${JSV})`);
         } else {
           this.emit(arg);
-          this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray::Push(${JSV})`);
+          this.s.emitArrayPush();
         }
       }
       this.s.w.emit(`call ${JSV}[] ${JSRT}::ArrayToArgs(${JSARR})`);
     } else {
-      this.s.w.emit(`ldc.i4 ${call.args.length}`);
-      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
-      for (let i = 0; i < call.args.length; i++) {
-        this.s.w.emit(`dup`);
-        this.s.w.emit(`ldc.i4 ${i}`);
-        this.emit(call.args[i]);
-        this.s.w.emit(`stelem ${JSV}`);
-      }
+      this.emitJSValueArray(call.args);
     }
 
     // Stack: [thisArg, func, argsArray]
@@ -739,14 +702,7 @@ export class ExpressionWriter implements ExpressionHandler {
 
     this.emit(expr.callee);
 
-    this.s.w.emit(`ldc.i4 ${expr.args.length}`);
-    this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
-    for (let i = 0; i < expr.args.length; i++) {
-      this.s.w.emit(`dup`);
-      this.s.w.emit(`ldc.i4 ${i}`);
-      this.emit(expr.args[i]);
-      this.s.w.emit(`stelem ${JSV}`);
-    }
+    this.emitJSValueArray(expr.args);
 
     this.s.emitLoadUndefined();
     this.s.w.emit(`call ${JSV} ${JSV}::ConstructFunc(${JSV}, ${JSV}[], ${JSV})`);
@@ -996,10 +952,10 @@ export class ExpressionWriter implements ExpressionHandler {
         this.s.w.emit(`call void ${JSRT}::SpreadIntoArray(${JSARR}, ${JSV})`);
       } else if (elem) {
         this.emit(elem);
-        this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray::Push(${JSV})`);
+        this.s.emitArrayPush();
       } else {
         this.s.emitLoadUndefined();
-        this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray::Push(${JSV})`);
+        this.s.emitArrayPush();
       }
     }
 
@@ -1069,6 +1025,25 @@ export class ExpressionWriter implements ExpressionHandler {
     if (expr.strategy?.mode !== "static") {
       this.s.emitBoxString();
     }
+  }
+
+  /** Emit a JSValue[] from expressions. Array left on stack. */
+  private emitJSValueArray(exprs: IRExpression[]): void {
+    this.s.w.emit(`ldc.i4 ${exprs.length}`);
+    this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
+    for (let i = 0; i < exprs.length; i++) {
+      this.s.w.emit(`dup`);
+      this.s.w.emit(`ldc.i4 ${i}`);
+      this.emit(exprs[i]);
+      this.s.w.emit(`stelem ${JSV}`);
+    }
+  }
+
+  /** Emit a CallFuncN call. Stack must have [func, thisArg] already. */
+  private emitCallFuncN(argCount: number): void {
+    const callNames = ["CallFunc0", "CallFunc1", "CallFunc2", "CallFunc3", "CallFunc4", "CallFunc5", "CallFunc6"];
+    const params = [JSV, JSV, ...Array(argCount).fill(JSV)].join(", ");
+    this.s.w.emit(`call ${JSV} ${JSV}::${callNames[argCount]}(${params})`);
   }
 
   // === Static/dynamic boundary conversion ===

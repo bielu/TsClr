@@ -194,6 +194,11 @@ export class EmitState {
     this.w.emit(`pop`);
   }
 
+  /** Push a value onto a JSArray on the stack (dup array first) */
+  emitArrayPush(): void {
+    this.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray::Push(${JSV})`);
+  }
+
   syncVarToEnv(name: string): void {
     this.loadLocal("$env");
     this.w.emit(`ldc.i4 ${this.capturedVars.get(name)}`);
