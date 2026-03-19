@@ -5,7 +5,7 @@
 
 import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSSTR, JSRT, CLOSURE_ENV, FUNC3, JSEXCEPTION } from "./constants";
+import { JSV, JSSTR, JSRT, CLOSURE_ENV, FUNC3, JSEXCEPTION, ASYNC_HELPERS } from "./constants";
 import { EmitState, type StatementHandler } from "./emit-state";
 
 export class StatementWriter implements StatementHandler {
@@ -381,7 +381,7 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
     // for-await-of: unwrap the Promise value
     if (stmt.isAwait) {
-      this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers::AwaitSync(${JSV})`);
+      this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::AwaitSync(${JSV})`);
     }
     this.s.storeLocal(stmt.variable);
 
@@ -490,7 +490,7 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
     this.s.w.emit(`ldstr "${escapeILString(fn.name)}"`);
     this.s.w.emit(`ldc.i4 ${fn.params.length}`);
-    this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
+    this.s.emitNewJSFunctionFromStack();
     this.s.emitWrapObject();
     this.s.storeLocal(fn.name);
   }

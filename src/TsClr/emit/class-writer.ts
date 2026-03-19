@@ -36,7 +36,7 @@ export class ClassWriter {
       this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
       this.s.w.emit(`ldstr "prototype"`);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-      this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::SetPrototype(${JSV})`);
+      this.s.emitSetPrototype();
 
       this.s.storeLocal("$obj");
 

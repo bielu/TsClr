@@ -5,7 +5,7 @@
 
 import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
 import { ILWriter, sanitizeName } from "./il-writer";
-import { JSV, CLOSURE_ENV } from "./constants";
+import { JSV, JSRT, CLOSURE_ENV } from "./constants";
 import { EmitState, type FunctionHandler } from "./emit-state";
 import { findCapturedVars, hasNestedFunctions } from "./closure-analysis";
 
@@ -96,7 +96,7 @@ export class FunctionWriter implements FunctionHandler {
         if (p.isRest) {
           this.s.w.emit(`ldarg.1`);
           this.s.w.emit(`ldc.i4 ${i}`);
-          this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime::CreateRestArray(${JSV}[], int32)`);
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateRestArray(${JSV}[], int32)`);
           this.s.storeLocal(p.name);
         } else {
           this.s.emitExtractParam(i, p.defaultValue, this.s.expressions);

@@ -29,3 +29,10 @@ export const JSNATIVE = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSNativeF
 export const PROP_DESC = "class [TsClr.Runtime]TsClr.Runtime.CilBinding.PropertyDescriptor";
 export const SYS_MATH = "[System.Runtime]System.Math";
 export const SYS_STRING = "[System.Runtime]System.String";
+
+// Runtime operation helpers
+export const ASYNC_HELPERS = "[TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers";
+export const GENERATOR_HELPERS = "[TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers";
+export const MODULE_RESOLVER = "[TsClr.Runtime]TsClr.Runtime.ModuleResolver";
+export const BOOTSTRAPPER = "[TsClr.Runtime]TsClr.Runtime.Bootstrapper";
+export const TSCLR_CONFIG = "[TsClr.Runtime]TsClr.Runtime.TsClrConfig";

@@ -6,7 +6,7 @@
 import type { IRExpression, IRParam, IRFunctionDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, SYS_MATH, SYS_STRING } from "./constants";
+import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, GENERATOR_HELPERS, MODULE_RESOLVER } from "./constants";
 import { EmitState, type ExpressionHandler } from "./emit-state";
 
 // Names that are always resolved from the global object (not module fields)
@@ -139,8 +139,8 @@ export class ExpressionWriter implements ExpressionHandler {
     // BigInt literal
     if ((lit as any).__bigint && typeof lit.value === "string") {
       this.s.w.emit(`ldstr "${escapeILString(lit.value)}"`);
-      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSBigInt [TsClr.Runtime]TsClr.Runtime.CilBinding.JSBigInt::From(string)`);
-      this.s.w.emit(`call ${JSV} ${JSV}::FromBigInt(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSBigInt)`);
+      this.s.w.emit(`call ${JSBIGINT} ${JSBIGINT}::From(string)`);
+      this.s.w.emit(`call ${JSV} ${JSV}::FromBigInt(${JSBIGINT})`);
       return;
     }
 
@@ -199,20 +199,19 @@ export class ExpressionWriter implements ExpressionHandler {
       const binding = this.s.importBindings.get(id.name)!;
       if (binding.isNative) {
         // Native module — resolve at runtime via ModuleResolver
-        const MODRESOLVER = "[TsClr.Runtime]TsClr.Runtime.ModuleResolver";
         if (binding.exportName === "*") {
           // import * as fs from 'fs' — resolve entire module namespace
-          this.s.w.emit(`call class ${MODRESOLVER} ${MODRESOLVER}::get_Current()`);
+          this.s.w.emit(`call class ${MODULE_RESOLVER} ${MODULE_RESOLVER}::get_Current()`);
           this.s.w.emit(`ldstr "${escapeILString(binding.source ?? id.name)}"`);
           this.s.w.emit(`ldstr ""`);
-          this.s.w.emit(`callvirt instance ${JSV} ${MODRESOLVER}::Resolve(string, string)`);
+          this.s.w.emit(`callvirt instance ${JSV} ${MODULE_RESOLVER}::Resolve(string, string)`);
         } else {
           // import { readFileSync } from 'fs' — resolve specific export
-          this.s.w.emit(`call class ${MODRESOLVER} ${MODRESOLVER}::get_Current()`);
+          this.s.w.emit(`call class ${MODULE_RESOLVER} ${MODULE_RESOLVER}::get_Current()`);
           this.s.w.emit(`ldstr "${escapeILString(binding.source ?? id.name)}"`);
           this.s.w.emit(`ldstr "${escapeILString(binding.exportName)}"`);
           this.s.w.emit(`ldstr ""`);
-          this.s.w.emit(`callvirt instance ${JSV} ${MODRESOLVER}::ResolveExport(string, string, string)`);
+          this.s.w.emit(`callvirt instance ${JSV} ${MODULE_RESOLVER}::ResolveExport(string, string, string)`);
         }
         return;
       }
@@ -532,11 +531,11 @@ export class ExpressionWriter implements ExpressionHandler {
       },
       "$runtime_awaitSync": () => {
         this.emit(call.args[0]);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers::AwaitSync(${JSV})`);
+        this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::AwaitSync(${JSV})`);
       },
       "$runtime_createIterator": () => {
         this.emit(call.args[0]);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers::CreateIterator(${JSV})`);
+        this.s.w.emit(`call ${JSV} ${GENERATOR_HELPERS}::CreateIterator(${JSV})`);
       },
       "$runtime_createYieldCollector": () => {
         this.s.emitCreateArray();
@@ -544,7 +543,7 @@ export class ExpressionWriter implements ExpressionHandler {
       },
       "$runtime_getYieldFn": () => {
         this.emit(call.args[0]);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers::CreateYieldFunction(${JSV})`);
+        this.s.w.emit(`call ${JSV} ${GENERATOR_HELPERS}::CreateYieldFunction(${JSV})`);
       },
       "$runtime_objectRest": () => {
         this.emit(call.args[0]);
@@ -564,7 +563,7 @@ export class ExpressionWriter implements ExpressionHandler {
       this.s.emitLoadUndefined();
       this.emitJSValueArray(call.args);
       this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName("$new_" + this.s.currentSuperClassName)}(${JSV}, ${JSV}[])`);
-      this.s.w.emit(`call void [TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime::CopyProperties(${JSOBJ}, ${JSV})`);
+      this.s.w.emit(`call void ${JSRT}::CopyProperties(${JSOBJ}, ${JSV})`);
       this.s.loadLocal("$obj");
       this.s.emitWrapObject();
       return;
@@ -921,7 +920,7 @@ export class ExpressionWriter implements ExpressionHandler {
       this.s.addLocal(arrTmp, `${JSV}[]`);
 
       this.s.w.emit(`ldc.i4 ${expr.elements.length}`);
-      this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
+      this.s.emitNewJSValueArray();
       this.s.storeLocal(arrTmp);
 
       for (let i = 0; i < expr.elements.length; i++) {
@@ -999,12 +998,12 @@ export class ExpressionWriter implements ExpressionHandler {
     this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
     this.s.w.emit(`ldstr "${escapeILString(expr.name ?? "")}"`);
     this.s.w.emit(`ldc.i4 ${expr.params.length}`);
-    this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
+    this.s.emitNewJSFunctionFromStack();
 
     if (hasClosure) {
       this.s.w.emit(`dup`);
       this.s.loadLocal("$env");
-      this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::set_ClosureEnv(${CLOSURE_ENV})`);
+      this.s.w.emit(`callvirt instance void ${JSFN}::set_ClosureEnv(${CLOSURE_ENV})`);
     }
 
     // Wrap JSFunction to JSValue
@@ -1030,7 +1029,7 @@ export class ExpressionWriter implements ExpressionHandler {
   /** Emit a JSValue[] from expressions. Array left on stack. */
   private emitJSValueArray(exprs: IRExpression[]): void {
     this.s.w.emit(`ldc.i4 ${exprs.length}`);
-    this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
+    this.s.emitNewJSValueArray();
     for (let i = 0; i < exprs.length; i++) {
       this.s.w.emit(`dup`);
       this.s.w.emit(`ldc.i4 ${i}`);

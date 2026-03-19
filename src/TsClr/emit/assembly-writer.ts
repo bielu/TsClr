@@ -6,7 +6,7 @@
 import type { IRModule, IRStatement, IRExpression, IRExport } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE } from "./constants";
+import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, BOOTSTRAPPER, TSCLR_CONFIG, MODULE_RESOLVER } from "./constants";
 import { EmitState } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
 import { ClassWriter } from "./class-writer";
@@ -243,7 +243,7 @@ export class AssemblyWriter {
         this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
         this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
         this.s.w.emit(`ldc.i4 ${stmt.params.length}`);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.emitNewJSFunctionFromStack();
         this.s.emitWrapObject();
         this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
       }
@@ -257,7 +257,7 @@ export class AssemblyWriter {
         this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
         this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
         this.s.w.emit(`ldc.i4.0`);
-        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
+        this.s.emitNewJSFunctionFromStack();
 
         // Install static methods on the constructor function
         for (const sm of stmt.staticMethods) {
@@ -284,7 +284,7 @@ export class AssemblyWriter {
           this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
           this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
           this.s.w.emit(`ldc.i4 ${sm.params.length}`);
-          this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
+          this.s.emitNewJSFunctionFromStack();
           this.s.emitWrapObject();
           this.s.emitSetPropAndPop();
         }
@@ -300,7 +300,7 @@ export class AssemblyWriter {
           this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
           this.s.w.emit(`ldstr "prototype"`);
           this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-          this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::SetPrototype(${JSV})`);
+          this.s.emitSetPrototype();
         }
 
         this.s.emitWrapObject();
@@ -333,7 +333,7 @@ export class AssemblyWriter {
 
             // Build args: [classValue, context]
             this.s.w.emit(`ldc.i4.2`);
-            this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
+            this.s.emitNewJSValueArray();
             this.s.w.emit(`dup`);
             this.s.w.emit(`ldc.i4.0`);
             this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
@@ -435,8 +435,6 @@ export class AssemblyWriter {
   }
 
   emitEntryPoint(): void {
-    const BOOTSTRAPPER = "[TsClr.Runtime]TsClr.Runtime.Bootstrapper";
-    const CONFIG = "[TsClr.Runtime]TsClr.Runtime.TsClrConfig";
 
     this.s.w.emit(`.class public auto ansi beforefieldinit 'TsClr.EntryPoint'`);
     this.s.w.emit(`  extends [System.Runtime]System.Object`);
@@ -470,7 +468,7 @@ export class AssemblyWriter {
     this.s.w.emit(`callvirt instance void ${BOOTSTRAPPER}::Main(`);
     this.s.w.emit(`  string[],`);
     this.s.w.emit(`  class [System.Runtime]System.Action,`);
-    this.s.w.emit(`  class ${CONFIG}`);
+    this.s.w.emit(`  class ${TSCLR_CONFIG}`);
     this.s.w.emit(`)`);
     this.s.w.emitBlank();
 

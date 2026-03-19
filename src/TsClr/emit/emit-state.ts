@@ -4,7 +4,7 @@
  */
 
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSARR, REALM, CLOSURE_ENV, FUNC3 } from "./constants";
+import { JSV, JSOBJ, JSARR, REALM, CLOSURE_ENV, FUNC3, JSFN } from "./constants";
 import type { IRExpression, IRFunctionDecl, IRStatement } from "../ir/nodes";
 
 export class EmitState {
@@ -102,12 +102,12 @@ export class EmitState {
 
   /** Wrap a JSObject (class) on the stack into a JSValue (valuetype) */
   emitWrapObject(): void {
-    this.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject)`);
+    this.w.emit(`call ${JSV} ${JSV}::FromObject(${JSOBJ})`);
   }
 
   /** Wrap a JSArray (class) on the stack into a JSValue (valuetype) */
   emitWrapArray(): void {
-    this.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject)`);
+    this.w.emit(`call ${JSV} ${JSV}::FromObject(${JSOBJ})`);
   }
 
   /** Load JSValue.Undefined onto the stack */
@@ -169,7 +169,7 @@ export class EmitState {
 
   /** Box a bool (int32) on stack to JSValue via FromBool */
   emitBoxBool(): void {
-    this.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue::FromBool(bool)`);
+    this.w.emit(`call ${JSV} ${JSV}::FromBool(bool)`);
   }
 
   /** Unbox JSValue to float64 via ToNum */
@@ -196,7 +196,22 @@ export class EmitState {
 
   /** Push a value onto a JSArray on the stack (dup array first) */
   emitArrayPush(): void {
-    this.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSArray::Push(${JSV})`);
+    this.w.emit(`callvirt instance void ${JSARR}::Push(${JSV})`);
+  }
+
+  /** Emit SetPrototype on a JSObject. Stack must have [obj, protoValue]. */
+  emitSetPrototype(): void {
+    this.w.emit(`callvirt instance void ${JSOBJ}::SetPrototype(${JSV})`);
+  }
+
+  /** Emit newobj JSFunction(Func3, string, int32). Stack must have [func3, name, length]. */
+  emitNewJSFunctionFromStack(): void {
+    this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
+  }
+
+  /** Emit newarr JSValue. Stack must have count (int32). */
+  emitNewJSValueArray(): void {
+    this.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
   }
 
   syncVarToEnv(name: string): void {
@@ -244,7 +259,7 @@ export class EmitState {
     this.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
     this.w.emit(`ldstr "${escapeILString(jsName)}"`);
     this.w.emit(`ldc.i4 ${paramCount}`);
-    this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
+    this.emitNewJSFunctionFromStack();
   }
 
   /**
