@@ -143,6 +143,8 @@ public static class JSBindingRegistry
                             jsName, 0);
 
                     ctor.Set("prototype", JSValue.FromObject(proto));
+                    // Self-reference: e.g. EventEmitter.EventEmitter = EventEmitter (Node.js convention)
+                    ctor.Set(jsName, JSValue.FromObject(ctor));
                     module.Set(jsName, JSValue.FromObject(ctor));
                     module.Set("default", JSValue.FromObject(ctor));
                 }
@@ -151,6 +153,21 @@ public static class JSBindingRegistry
             // If no default export was set (static-only modules), expose the module itself as default
             if (module.GetOwnPropertyDescriptor("default") == null)
                 module.Set("default", JSValue.FromObject(module));
+
+            // Copy all named exports onto the default export (Node.js convention:
+            // require("stream").Readable, require("events").EventEmitter, etc.)
+            var defaultVal = module.Get("default");
+            if (defaultVal.IsObject)
+            {
+                var defaultObj = defaultVal.AsObject();
+                foreach (var key in module.OwnPropertyKeys())
+                {
+                    if (key == "default") continue;
+                    var existing = defaultObj.Get(key);
+                    if (existing.IsNullOrUndefined)
+                        defaultObj.Set(key, module.Get(key));
+                }
+            }
 
             resolver.RegisterNativeModule(name, module);
             resolver.RegisterNativeModule($"node:{name}", module);
@@ -581,6 +598,12 @@ public static class JSBindingRegistry
         // Fast path: single string param
         if (parameters.Length == 1 && parameters[0].ParameterType == typeof(string))
         {
+            if (returnType == typeof(JSValue))
+            {
+                var fn = (Func<string, JSValue>)Delegate.CreateDelegate(typeof(Func<string, JSValue>), method);
+                return (_, args) => fn(args.Length > 0 ? args[0].ToStringJS() : "undefined");
+            }
+
             if (returnType == typeof(string))
             {
                 var fn = (Func<string, string>)Delegate.CreateDelegate(typeof(Func<string, string>), method);

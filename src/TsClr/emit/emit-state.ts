@@ -54,6 +54,10 @@ export class EmitState {
   // Static path
   staticNumberLocals = new Set<string>();
 
+  // Try/catch return handling — when inside a try block, `return` must use `leave` instead of `ret`
+  tryDepth = 0;
+  returnLabel: string | null = null;
+
   // Loop stacks
   loopBreakStack: string[] = [];
   loopContinueStack: string[] = [];

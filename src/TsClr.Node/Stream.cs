@@ -7,6 +7,13 @@ namespace TsClr.Node;
 /// Node.js stream module — EventEmitter-based streams.
 /// </summary>
 
+/// <summary>
+/// Base Stream class — equivalent to Node's require("stream").
+/// Extends EventEmitter so Stream.call(this) works for inheriting.
+/// </summary>
+[JSExport("Stream", Module = "stream")]
+public class NodeStream : EventEmitter { }
+
 [JSExport("Readable", Module = "stream")]
 public class NodeReadable : EventEmitter
 {

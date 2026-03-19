@@ -185,10 +185,24 @@ export class FunctionWriter implements FunctionHandler {
           this.s.storeLocal("$env_cache");
         }
 
+        // Reset try/return state for this function
+        this.s.tryDepth = 0;
+        this.s.returnLabel = null;
+
+        // Hoist function declarations (JS semantics: function declarations are available at top of scope)
         for (const stmt of fn.body) {
-          this.s.statements.emit(stmt);
+          if (stmt.kind === "FunctionDecl") this.s.statements.emit(stmt);
+        }
+        for (const stmt of fn.body) {
+          if (stmt.kind !== "FunctionDecl") this.s.statements.emit(stmt);
         }
 
+        // If any return inside a try/catch used leave, emit the return label
+        if (this.s.returnLabel) {
+          this.s.w.emit(`${this.s.returnLabel}:`);
+          this.s.loadLocal("$retval");
+          this.s.w.emit(`ret`);
+        }
         this.s.emitLoadUndefined();
         this.s.w.emit(`ret`);
       }

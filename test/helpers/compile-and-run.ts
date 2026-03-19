@@ -10,13 +10,14 @@ import { compile } from "../../src/TsClr/compiler";
 
 const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
 const NODE_DLL = path.resolve(__dirname, "../../src/TsClr.Node/bin/Debug/net10.0/TsClr.Node.dll");
+const PACKAGE_SHIMS_DLL = path.resolve(__dirname, "../../src/TsClr.Extensions.PackageShims/bin/Debug/net10.0/TsClr.Extensions.PackageShims.dll");
 
 let runtimeBuilt = false;
 
 function ensureRuntime(): void {
-  if (runtimeBuilt && fs.existsSync(RUNTIME_DLL) && fs.existsSync(NODE_DLL)) return;
-  // Build TsClr.Node (which transitively builds TsClr.Runtime)
-  const proj = path.resolve(__dirname, "../../src/TsClr.Node/TsClr.Node.csproj");
+  if (runtimeBuilt && fs.existsSync(RUNTIME_DLL) && fs.existsSync(NODE_DLL) && fs.existsSync(PACKAGE_SHIMS_DLL)) return;
+  // Build TsClr.Extensions.PackageShims (which transitively builds TsClr.Node and TsClr.Runtime)
+  const proj = path.resolve(__dirname, "../../src/TsClr.Extensions.PackageShims/TsClr.Extensions.PackageShims.csproj");
   execSync(`dotnet build "${proj}" -c Debug -v q`, {
     encoding: "utf-8",
     stdio: ["pipe", "pipe", "pipe"],
@@ -60,6 +61,9 @@ export async function compileAndRun(tsSource: string, fileName: string = "test.t
     <Reference Include="TsClr.Node">
       <HintPath>${NODE_DLL}</HintPath>
     </Reference>
+    <Reference Include="TsClr.Extensions.PackageShims">
+      <HintPath>${PACKAGE_SHIMS_DLL}</HintPath>
+    </Reference>
   </ItemGroup>
 </Project>
 `, "utf-8");
@@ -99,6 +103,10 @@ export async function compileAndRun(tsSource: string, fileName: string = "test.t
     const nodeDest = path.join(binDir, "TsClr.Node.dll");
     if (!fs.existsSync(nodeDest) && fs.existsSync(NODE_DLL)) {
       fs.copyFileSync(NODE_DLL, nodeDest);
+    }
+    const packageShimsDest = path.join(binDir, "TsClr.Extensions.PackageShims.dll");
+    if (!fs.existsSync(packageShimsDest) && fs.existsSync(PACKAGE_SHIMS_DLL)) {
+      fs.copyFileSync(PACKAGE_SHIMS_DLL, packageShimsDest);
     }
     // Copy tsclr.imports.json next to the executable
     const importsJsonSrc = path.join(tmpDir, "tsclr.imports.json");

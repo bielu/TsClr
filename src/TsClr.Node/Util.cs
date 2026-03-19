@@ -66,6 +66,24 @@ public static class Util
         return args.Length > 0 ? args[0] : JSValue.Undefined;
     }
 
+    public static JSValue Inherits(JSValue[] args)
+    {
+        if (args.Length < 2) return JSValue.Undefined;
+        var ctor = args[0];
+        var superCtor = args[1];
+        if (!ctor.IsCallable || !superCtor.IsCallable) return JSValue.Undefined;
+        var superProto = superCtor.Get("prototype");
+        if (superProto.IsObject)
+        {
+            var newProto = Realm.Current.CreateObject();
+            newProto.Prototype = superProto.AsObject();
+            newProto.Set("constructor", ctor);
+            ctor.AsObject().Set("prototype", newProto);
+        }
+        ctor.AsObject().Set("super_", superCtor);
+        return JSValue.Undefined;
+    }
+
     public static bool IsDeepStrictEqual(JSValue[] args)
     {
         if (args.Length < 2) return false;

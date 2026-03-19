@@ -19,6 +19,7 @@ import { compile } from "./compiler";
 
 const RUNTIME_PROJECT = path.resolve(__dirname, "../TsClr.Runtime/TsClr.Runtime.csproj");
 const NODE_PROJECT = path.resolve(__dirname, "../TsClr.Node/TsClr.Node.csproj");
+const PACKAGE_SHIMS_PROJECT = path.resolve(__dirname, "../TsClr.Extensions.PackageShims/TsClr.Extensions.PackageShims.csproj");
 
 interface NpmDependency {
   name: string;
@@ -158,8 +159,37 @@ const CLI_NODE_BUILTINS = new Set([
   "string_decoder", "tls", "constants", "module", "process",
 ]);
 
+// Packages that have built-in compatible implementations in TsClr.Node.
+// The bundler will skip these and leave them as runtime require() calls.
+const BUILTIN_COMPATIBLE_PACKAGES = new Set([
+  "debug",
+  "get-intrinsic",
+  "call-bind",
+  "call-bind-apply-helpers",
+  "call-bound",
+  "es-errors",
+  "es-errors/type",
+  "es-errors/range",
+  "es-errors/syntax",
+  "es-errors/ref",
+  "es-errors/eval",
+  "es-errors/uri",
+  "mime-types",
+  "mime-db",
+  "depd",
+  "setprototypeof",
+  "statuses",
+  "inherits",
+  "toidentifier",
+  "http-errors",
+]);
+
 function isNodeBuiltin(specifier: string): boolean {
   return CLI_NODE_BUILTINS.has(specifier) || specifier.startsWith("node:");
+}
+
+function hasBuiltinCompat(specifier: string): boolean {
+  return BUILTIN_COMPATIBLE_PACKAGES.has(specifier);
 }
 
 function bundleNpmPackage(entryFile: string, packageDir: string): string {
@@ -180,8 +210,8 @@ function bundleNpmPackage(entryFile: string, packageDir: string): string {
   }
 
   function resolveRequire(from: string, specifier: string): string | null {
-    // Skip Node built-ins — these are resolved at runtime via our require() global
-    if (isNodeBuiltin(specifier) || specifier.startsWith("node:")) return null;
+    // Skip Node built-ins and packages with built-in compatible implementations
+    if (isNodeBuiltin(specifier) || specifier.startsWith("node:") || hasBuiltinCompat(specifier)) return null;
 
     const dir = path.dirname(from);
 
@@ -266,12 +296,15 @@ function bundleNpmPackage(entryFile: string, packageDir: string): string {
   lines.push(`// Bundled npm package: ${path.basename(packageDir)} (${modules.size} modules)`);
   lines.push(`var __modules = {};`);
   lines.push(`var __cache = {};`);
+  // Save global require before closures shadow it
+  // Note: in CJS mode, 'require' at module scope is the global function
+  lines.push(`var __globalRequire = require;`);
   lines.push(`function __require(id) {`);
   lines.push(`  if (__cache[id]) return __cache[id].exports;`);
   lines.push(`  var mod = { exports: {} };`);
   lines.push(`  __cache[id] = mod;`);
   lines.push(`  try { if (__modules[id]) __modules[id](mod, mod.exports, __require); }`);
-  lines.push(`  catch (e) { /* module init error — return partial exports */ }`);
+  lines.push(`  catch (e) { if (typeof console !== 'undefined') console.error('[npm:' + id + '] ' + (e && e.message ? e.message : e)); }`);
   lines.push(`  return mod.exports;`);
   lines.push(`}`);
   lines.push(``);
@@ -287,8 +320,8 @@ function bundleNpmPackage(entryFile: string, packageDir: string): string {
       if (dep && moduleIds.has(dep)) {
         return `__require(${moduleIds.get(dep)})`;
       }
-      // Node built-in or unresolved — delegate to runtime require()
-      return `require("${spec}")`;
+      // Node built-in or unresolved — delegate to the saved global require
+      return `__globalRequire("${spec}")`;
     });
 
     lines.push(`__modules[${id}] = function(module, exports, require) {`);
@@ -351,6 +384,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
   const config = release ? "Release" : "Debug";
   const runtimeDll = path.resolve(__dirname, `../TsClr.Runtime/bin/${config}/net10.0/TsClr.Runtime.dll`);
   const nodeDll = path.resolve(__dirname, `../TsClr.Node/bin/${config}/net10.0/TsClr.Node.dll`);
+  const packageShimsDll = path.resolve(__dirname, `../TsClr.Extensions.PackageShims/bin/${config}/net10.0/TsClr.Extensions.PackageShims.dll`);
 
   // Compile npm dependencies first (so we can map their assembly names for imports)
   const npmDllPaths: string[] = [];
@@ -391,6 +425,9 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     </Reference>
     <Reference Include="TsClr.Node">
       <HintPath>${nodeDll}</HintPath>
+    </Reference>
+    <Reference Include="TsClr.Extensions.PackageShims">
+      <HintPath>${packageShimsDll}</HintPath>
     </Reference>
   </ItemGroup>
 </Project>
@@ -469,6 +506,9 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     <Reference Include="TsClr.Node">
       <HintPath>${nodeDll}</HintPath>
     </Reference>
+    <Reference Include="TsClr.Extensions.PackageShims">
+      <HintPath>${packageShimsDll}</HintPath>
+    </Reference>
 ${npmRefItems}
   </ItemGroup>
 </Project>
@@ -481,11 +521,11 @@ ${npmRefItems}
     }, null, 2), "utf-8");
   }
 
-  // Build runtime and node modules if needed
-  if (!fs.existsSync(runtimeDll) || !fs.existsSync(nodeDll)) {
+  // Build runtime, node modules, and package shims if needed
+  if (!fs.existsSync(runtimeDll) || !fs.existsSync(nodeDll) || !fs.existsSync(packageShimsDll)) {
     console.log(`[tsclr] Building runtime (${config})...`);
     try {
-      execSync(`dotnet build "${NODE_PROJECT}" -c ${config}`, {
+      execSync(`dotnet build "${PACKAGE_SHIMS_PROJECT}" -c ${config}`, {
         encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (err: any) {
@@ -516,6 +556,10 @@ ${npmRefItems}
   const outputNodeDll = path.join(outputBinDir, "TsClr.Node.dll");
   if (!fs.existsSync(outputNodeDll) && fs.existsSync(nodeDll)) {
     fs.copyFileSync(nodeDll, outputNodeDll);
+  }
+  const outputPackageShimsDll = path.join(outputBinDir, "TsClr.Extensions.PackageShims.dll");
+  if (!fs.existsSync(outputPackageShimsDll) && fs.existsSync(packageShimsDll)) {
+    fs.copyFileSync(packageShimsDll, outputPackageShimsDll);
   }
 
   // Copy compiled npm DLLs to the output bin directory

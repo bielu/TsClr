@@ -51,7 +51,13 @@ export class StatementWriter implements StatementHandler {
             this.s.emitLoadUndefined();
           }
         }
-        this.s.w.emit(`ret`);
+        if (!this.s.currentFastVariant && this.s.tryDepth > 0 && this.s.returnLabel) {
+          // Inside try/catch — can't use ret directly, must leave to return label
+          this.s.storeLocal("$retval");
+          this.s.w.emit(`leave ${this.s.returnLabel}`);
+        } else {
+          this.s.w.emit(`ret`);
+        }
         break;
       case "If":
         this.emitIf(stmt);
@@ -400,6 +406,13 @@ export class StatementWriter implements StatementHandler {
   private emitTryCatch(stmt: { tryBlock: IRStatement[]; catchParam: string | null; catchBlock: IRStatement[] | null; finallyBlock: IRStatement[] | null }): void {
     const endTry = this.s.w.newLabel("END_TRY");
 
+    // Track try depth so return statements use leave instead of ret
+    this.s.tryDepth++;
+    if (!this.s.returnLabel) {
+      this.s.returnLabel = this.s.w.newLabel("FUNC_RETURN");
+      if (!this.s.locals.has("$retval")) this.s.addLocal("$retval", JSV);
+    }
+
     if (stmt.catchBlock && stmt.finallyBlock) {
       // CIL requires nested try for try/catch/finally
       this.s.w.emit(`.try`);
@@ -478,6 +491,7 @@ export class StatementWriter implements StatementHandler {
     }
 
     this.s.w.emit(`${endTry}:`);
+    this.s.tryDepth--;
   }
 
   private emitLocalFunctionDecl(fn: IRFunctionDecl): void {

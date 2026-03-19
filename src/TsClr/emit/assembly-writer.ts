@@ -47,6 +47,7 @@ export class AssemblyWriter {
     this.s.w.emitBlank();
     this.s.w.emit(`.assembly extern TsClr.Runtime { }`);
     this.s.w.emit(`.assembly extern TsClr.Node { }`);
+    this.s.w.emit(`.assembly extern TsClr.Extensions.PackageShims { }`);
     this.s.w.emitBlank();
     this.s.w.emit(`.assembly ${sanitizeName(this.s.assemblyName)}`);
     this.s.w.emit(`{`);
