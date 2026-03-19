@@ -1,0 +1,147 @@
+/**
+ * Closure analysis utilities.
+ * Finds variables captured by inner closures and detects nested function expressions.
+ * Extracted from function-writer.ts — pure mechanical refactoring.
+ */
+
+import type { IRExpression, IRStatement } from "../ir/nodes";
+
+/**
+ * Find variables in a function body that are captured by inner closures.
+ * Populates the capturedVars map with name -> slot index.
+ */
+export function findCapturedVars(body: IRStatement[], capturedVars: Map<string, number>): void {
+  let slotIndex = 0;
+  const findInStatements = (stmts: IRStatement[]) => {
+    for (const stmt of stmts) {
+      findCapturesInStatement(stmt, (name) => {
+        if (!capturedVars.has(name)) {
+          capturedVars.set(name, slotIndex++);
+        }
+      });
+    }
+  };
+  findInStatements(body);
+}
+
+function findCapturesInStatement(stmt: IRStatement, addCapture: (name: string) => void): void {
+  switch (stmt.kind) {
+    case "ExpressionStmt":
+      findCapturesInExpression(stmt.expression, addCapture);
+      break;
+    case "VarDecl":
+      if (stmt.init) findCapturesInExpression(stmt.init, addCapture);
+      break;
+    case "Return":
+      if (stmt.value) findCapturesInExpression(stmt.value, addCapture);
+      break;
+    case "Block":
+      for (const s of stmt.body) findCapturesInStatement(s, addCapture);
+      break;
+    case "If":
+      findCapturesInExpression(stmt.condition, addCapture);
+      findCapturesInStatement(stmt.then, addCapture);
+      if (stmt.else_) findCapturesInStatement(stmt.else_, addCapture);
+      break;
+    case "While":
+    case "DoWhile":
+      findCapturesInExpression(stmt.condition, addCapture);
+      findCapturesInStatement(stmt.body, addCapture);
+      break;
+    case "For":
+      if (stmt.init) findCapturesInStatement(stmt.init, addCapture);
+      if (stmt.condition) findCapturesInExpression(stmt.condition, addCapture);
+      if (stmt.update) findCapturesInExpression(stmt.update, addCapture);
+      findCapturesInStatement(stmt.body, addCapture);
+      break;
+    case "ForOf":
+      findCapturesInExpression(stmt.iterable, addCapture);
+      findCapturesInStatement(stmt.body, addCapture);
+      break;
+  }
+}
+
+function findCapturesInExpression(expr: IRExpression, addCapture: (name: string) => void): void {
+  if (expr.kind === "Function") {
+    for (const name of expr.closureCaptures) {
+      addCapture(name);
+    }
+  }
+  switch (expr.kind) {
+    case "Call":
+      findCapturesInExpression(expr.callee, addCapture);
+      if (expr.thisArg) findCapturesInExpression(expr.thisArg, addCapture);
+      for (const a of expr.args) findCapturesInExpression(a, addCapture);
+      break;
+    case "BinaryOp":
+      findCapturesInExpression(expr.left, addCapture);
+      findCapturesInExpression(expr.right, addCapture);
+      break;
+    case "Assignment":
+      findCapturesInExpression(expr.target, addCapture);
+      findCapturesInExpression(expr.value, addCapture);
+      break;
+    case "ObjectLiteral":
+      for (const p of expr.properties) findCapturesInExpression(p.value, addCapture);
+      break;
+    case "ArrayLiteral":
+      for (const e of expr.elements) if (e) findCapturesInExpression(e, addCapture);
+      break;
+    case "Conditional":
+      findCapturesInExpression(expr.condition, addCapture);
+      findCapturesInExpression(expr.consequent, addCapture);
+      findCapturesInExpression(expr.alternate, addCapture);
+      break;
+    case "Logical":
+      findCapturesInExpression(expr.left, addCapture);
+      findCapturesInExpression(expr.right, addCapture);
+      break;
+    case "PropertyAccess":
+      findCapturesInExpression(expr.object, addCapture);
+      break;
+    case "ElementAccess":
+      findCapturesInExpression(expr.object, addCapture);
+      findCapturesInExpression(expr.index, addCapture);
+      break;
+    case "New":
+      findCapturesInExpression(expr.callee, addCapture);
+      for (const a of expr.args) findCapturesInExpression(a, addCapture);
+      break;
+  }
+}
+
+/** Check if an IR statement contains nested function expressions or declarations */
+export function hasNestedFunctions(stmt: any): boolean {
+  if (!stmt) return false;
+  if (stmt.kind === "FunctionDecl") return true;
+  if (stmt.kind === "ExpressionStmt" && hasNestedFunctionsExpr(stmt.expression)) return true;
+  if (stmt.kind === "Return" && stmt.value && hasNestedFunctionsExpr(stmt.value)) return true;
+  if (stmt.kind === "VarDecl" && stmt.init && hasNestedFunctionsExpr(stmt.init)) return true;
+  if (stmt.kind === "Block") return stmt.body?.some((s: any) => hasNestedFunctions(s)) ?? false;
+  if (stmt.kind === "If") return hasNestedFunctions(stmt.then) || hasNestedFunctions(stmt.else_);
+  if (stmt.kind === "For") return hasNestedFunctions(stmt.body) || (stmt.init && hasNestedFunctions(stmt.init));
+  if (stmt.kind === "While" || stmt.kind === "DoWhile") return hasNestedFunctions(stmt.body);
+  if (stmt.kind === "ForOf") return hasNestedFunctions(stmt.body);
+  if (stmt.kind === "TryCatchFinally") {
+    return stmt.tryBlock?.some((s: any) => hasNestedFunctions(s))
+      || stmt.catchBlock?.some((s: any) => hasNestedFunctions(s))
+      || stmt.finallyBlock?.some((s: any) => hasNestedFunctions(s));
+  }
+  return false;
+}
+
+function hasNestedFunctionsExpr(expr: any): boolean {
+  if (!expr) return false;
+  if (expr.kind === "Function") return true;
+  if (expr.kind === "Call") return hasNestedFunctionsExpr(expr.callee) || expr.args?.some((a: any) => hasNestedFunctionsExpr(a));
+  if (expr.kind === "New") return expr.args?.some((a: any) => hasNestedFunctionsExpr(a));
+  if (expr.kind === "BinaryOp") return hasNestedFunctionsExpr(expr.left) || hasNestedFunctionsExpr(expr.right);
+  if (expr.kind === "UnaryOp") return hasNestedFunctionsExpr(expr.operand);
+  if (expr.kind === "Assignment") return hasNestedFunctionsExpr(expr.value);
+  if (expr.kind === "Conditional") return hasNestedFunctionsExpr(expr.condition) || hasNestedFunctionsExpr(expr.consequent) || hasNestedFunctionsExpr(expr.alternate);
+  if (expr.kind === "ArrayLiteral") return expr.elements?.some((e: any) => hasNestedFunctionsExpr(e));
+  if (expr.kind === "ObjectLiteral") return expr.properties?.some((p: any) => hasNestedFunctionsExpr(p.value));
+  if (expr.kind === "PropertyAccess") return hasNestedFunctionsExpr(expr.object);
+  if (expr.kind === "ElementAccess") return hasNestedFunctionsExpr(expr.object) || hasNestedFunctionsExpr(expr.index);
+  return false;
+}

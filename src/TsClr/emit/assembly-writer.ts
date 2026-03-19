@@ -9,6 +9,8 @@ import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE } from "./constants";
 import { EmitState } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
+import { ClassWriter } from "./class-writer";
+import { findCapturedVars } from "./closure-analysis";
 
 const NODE_BUILTINS = new Set([
   "fs", "path", "os", "http", "https", "net", "url", "crypto",
@@ -23,7 +25,11 @@ function isNodeBuiltin(specifier: string): boolean {
 }
 
 export class AssemblyWriter {
-  constructor(private s: EmitState, private functionWriter: FunctionWriter) {}
+  private classWriter: ClassWriter;
+
+  constructor(private s: EmitState, private functionWriter: FunctionWriter) {
+    this.classWriter = new ClassWriter(s);
+  }
 
   emitAssemblyHeader(): void {
     this.s.w.emit(`.assembly extern System.Runtime`);
@@ -110,7 +116,7 @@ export class AssemblyWriter {
       if (stmt.kind === "FunctionDecl") {
         this.s.functions.emitModuleFunction(stmt);
       } else if (stmt.kind === "ClassDecl") {
-        this.functionWriter.emitClassAsFunction(stmt);
+        this.classWriter.emitClassAsFunction(stmt);
       }
     }
 
@@ -210,7 +216,7 @@ export class AssemblyWriter {
     this.s.readsClosure = [];
     this.s.closureSlotMap = new Map();
     const topLevelStmts = mod.body.filter(s => s.kind !== "FunctionDecl" && s.kind !== "ClassDecl");
-    this.functionWriter.findCapturedVarsInBody(topLevelStmts);
+    findCapturedVars(topLevelStmts, this.s.capturedVars);
 
     // If module-level code has captured vars, create a ClosureEnv
     if (this.s.capturedVars.size > 0) {

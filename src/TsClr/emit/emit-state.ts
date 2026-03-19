@@ -3,8 +3,8 @@
  * This is the single source of truth for locals, closures, flags, and the IL writer.
  */
 
-import { ILWriter } from "./il-writer";
-import { JSV, JSOBJ, JSARR, REALM, CLOSURE_ENV } from "./constants";
+import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
+import { JSV, JSOBJ, JSARR, REALM, CLOSURE_ENV, FUNC3 } from "./constants";
 import type { IRExpression, IRFunctionDecl, IRStatement } from "../ir/nodes";
 
 export class EmitState {
@@ -231,6 +231,92 @@ export class EmitState {
     if (this.isEffectivelyFloat64(expr)) return true;
     if (expr.strategy?.mode === "static" && expr.strategy.clrType === "float64") return true;
     return false;
+  }
+
+  /**
+   * Create a JSFunction from a module-level static method.
+   * Emits: ldnull, ldftn, newobj Func3, ldstr name, ldc.i4 length, newobj JSFunction
+   * Leaves JSFunction (as JSObject) on stack.
+   */
+  emitCreateJSFunction(moduleClass: string, methodName: string, jsName: string, paramCount: number): void {
+    this.w.emit(`ldnull`);
+    this.w.emit(`ldftn ${JSV} ${moduleClass}::${sanitizeName(methodName)}(${JSV}, ${JSV}[])`);
+    this.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+    this.w.emit(`ldstr "${escapeILString(jsName)}"`);
+    this.w.emit(`ldc.i4 ${paramCount}`);
+    this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
+  }
+
+  /**
+   * Execute a block of emission with a deferred body writer.
+   * Handles the save-parent-writer / create-body-writer / restore / write-header pattern.
+   */
+  emitWithDeferredBody(emitBody: () => void): { bodyLines: string[] } {
+    const parentWriter = this.w;
+    const bodyWriter = new ILWriter();
+    this.w = bodyWriter;
+    emitBody();
+    this.w = parentWriter;
+    return { bodyLines: bodyWriter.toString().split("\n").filter(l => l.length > 0) };
+  }
+
+  /**
+   * Write a CIL method with header and deferred body lines.
+   */
+  emitMethodWithBody(signature: string, bodyLines: string[]): void {
+    const sigLines = signature.split("\n");
+    for (const line of sigLines) {
+      this.w.emit(line);
+    }
+    this.w.emit(`{`);
+    this.w.indent();
+    this.w.emit(`.maxstack ${this.currentMaxStack}`);
+    if (this.currentLocals.length > 0) {
+      const decls = this.currentLocals.map((t, i) => `${t} V_${i}`).join(", ");
+      this.w.emit(`.locals init (${decls})`);
+    }
+    this.w.emitBlank();
+    for (const line of bodyLines) {
+      this.w.emit(line);
+    }
+    this.w.dedent();
+    this.w.emit(`}`);
+    this.w.emitBlank();
+  }
+
+  /**
+   * Extract a parameter from args array with bounds check and optional default value.
+   * Emits the standard ldarg.1/ldlen/bgt/ldelem pattern.
+   */
+  emitExtractParam(index: number, defaultValue: IRExpression | undefined, expressions: ExpressionHandler): void {
+    this.w.emit(`ldarg.1`);
+    this.w.emit(`ldlen`);
+    this.w.emit(`conv.i4`);
+    this.w.emit(`ldc.i4 ${index}`);
+    const hasArg = this.w.newLabel("HAS_ARG");
+    const endArg = this.w.newLabel("END_ARG");
+    this.w.emit(`bgt ${hasArg}`);
+    this.emitLoadUndefined();
+    if (defaultValue) {
+      this.w.emit(`pop`);
+      expressions.emit(defaultValue);
+    }
+    this.w.emit(`br ${endArg}`);
+    this.w.emit(`${hasArg}:`);
+    this.w.emit(`ldarg.1`);
+    this.w.emit(`ldc.i4 ${index}`);
+    this.w.emit(`ldelem ${JSV}`);
+    if (defaultValue) {
+      this.w.emit(`dup`);
+      this.w.emit(`ldfld valuetype [TsClr.Runtime]TsClr.Runtime.CilBinding.JSType ${JSV}::Type`);
+      this.w.emit(`ldc.i4.0`);
+      const notUndef = this.w.newLabel("NOT_UNDEF");
+      this.w.emit(`bne.un ${notUndef}`);
+      this.w.emit(`pop`);
+      expressions.emit(defaultValue);
+      this.w.emit(`${notUndef}:`);
+    }
+    this.w.emit(`${endArg}:`);
   }
 
   prescanLocals(stmts: IRStatement[]): void {

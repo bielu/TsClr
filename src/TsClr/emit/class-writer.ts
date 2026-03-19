@@ -1,0 +1,173 @@
+/**
+ * Class-as-function emission handler.
+ * Extracted from function-writer.ts — pure mechanical refactoring.
+ */
+
+import type { IRClassDecl } from "../ir/nodes";
+import { DYNAMIC } from "../ir/nodes";
+import { escapeILString, sanitizeName } from "./il-writer";
+import { JSV, JSOBJ, JSRT, FUNC3 } from "./constants";
+import { EmitState } from "./emit-state";
+
+export class ClassWriter {
+  constructor(private s: EmitState) {}
+
+  emitClassAsFunction(cls: IRClassDecl): void {
+    const ctorParams = cls.constructor?.params ?? [];
+
+    const { bodyLines } = this.s.emitWithDeferredBody(() => {
+      this.s.locals = new Map();
+      this.s.localCount = 0;
+      this.s.currentLocals = [];
+      this.s.staticNumberLocals = new Set();
+
+      const objLocal = this.s.addLocal("$obj", JSOBJ);
+      this.s.prescanLocals(cls.constructor?.body ?? []);
+
+      if (cls.superClass && cls.superClass.kind === "Identifier") {
+        this.s.currentSuperClassName = cls.superClass.name;
+      } else {
+        this.s.currentSuperClassName = null;
+      }
+
+      this.s.emitCreateObject();
+
+      this.s.w.emit(`dup`);
+      this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
+      this.s.w.emit(`ldstr "prototype"`);
+      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::SetPrototype(${JSV})`);
+
+      this.s.storeLocal("$obj");
+
+      for (const prop of cls.properties) {
+        this.s.loadLocal("$obj");
+        this.s.emitWrapObject();
+        this.s.w.emit(`ldstr "${escapeILString(prop.name)}"`);
+        if (prop.init) {
+          this.s.expressions.emit(prop.init);
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        this.s.emitSetPropAndPop();
+      }
+
+      for (let i = 0; i < ctorParams.length; i++) {
+        this.s.addLocal(ctorParams[i].name, JSV);
+        this.s.emitExtractParam(i, undefined, this.s.expressions);
+        this.s.storeLocal(ctorParams[i].name);
+      }
+
+      if (cls.constructor) {
+        // Create a JSValue-typed 'this' local from the JSOBJ $obj
+        this.s.addLocal("this", JSV);
+        this.s.loadLocal("$obj");
+        this.s.emitWrapObject();
+        this.s.storeLocal("this");
+        for (const stmt of cls.constructor.body) {
+          this.s.statements.emit(stmt);
+        }
+      }
+
+      // Install methods on the object — collect getter/setter pairs
+      const classAccessors = new Map<string, { getterLambda?: string; setterLambda?: string }>();
+      const normalMethods: typeof cls.methods = [];
+
+      for (const method of cls.methods) {
+        if (method.name.startsWith("$getter$") || method.name.startsWith("$setter$")) {
+          const isGetter = method.name.startsWith("$getter$");
+          const realName = method.name.slice(8);
+          if (!classAccessors.has(realName)) classAccessors.set(realName, {});
+
+          const lambdaName = `$method_${cls.name}_${method.name}_${this.s.functionCounter++}`;
+          this.s.pendingFunctions.push({
+            name: lambdaName,
+            decl: {
+              kind: "FunctionDecl", name: lambdaName,
+              params: method.params,
+              body: method.body,
+              isArrow: false, isGenerator: false, isAsync: false,
+              closureCaptures: [], strategy: DYNAMIC,
+            }
+          });
+
+          if (isGetter) classAccessors.get(realName)!.getterLambda = lambdaName;
+          else classAccessors.get(realName)!.setterLambda = lambdaName;
+        } else {
+          normalMethods.push(method);
+        }
+      }
+
+      for (const method of normalMethods) {
+        const safeName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
+        const lambdaName = `$method_${cls.name}_${safeName}_${this.s.functionCounter++}`;
+        this.s.pendingFunctions.push({
+          name: lambdaName,
+          decl: {
+            kind: "FunctionDecl", name: lambdaName,
+            params: method.params,
+            body: method.body,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: [], strategy: DYNAMIC,
+          }
+        });
+
+        this.s.loadLocal("$obj");
+        this.s.emitWrapObject();
+        if (method.isComputed && method.computedKey) {
+          this.s.expressions.emit(method.computedKey);
+          this.s.emitCreateJSFunction(this.s.currentModuleClass, lambdaName, method.name, method.params.length);
+          this.s.emitWrapObject();
+          this.s.emitSetPropJSVAndPop();
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+          this.s.emitCreateJSFunction(this.s.currentModuleClass, lambdaName, method.name, method.params.length);
+          this.s.emitWrapObject();
+          this.s.emitSetPropAndPop();
+        }
+      }
+
+      // Install accessor properties
+      for (const [name, acc] of classAccessors) {
+        this.s.loadLocal("$obj");
+        this.s.emitWrapObject();
+        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        if (acc.getterLambda) {
+          this.s.emitCreateJSFunction(this.s.currentModuleClass, acc.getterLambda, `get ${name}`, 0);
+          this.s.emitWrapObject();
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        if (acc.setterLambda) {
+          this.s.emitCreateJSFunction(this.s.currentModuleClass, acc.setterLambda, `set ${name}`, 1);
+          this.s.emitWrapObject();
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+      }
+
+      this.s.loadLocal("$obj");
+      this.s.emitWrapObject();
+      this.s.w.emit(`ret`);
+    });
+
+    // Write the method with header (deferred pattern)
+    const sig = `.method public hidebysig static ${JSV}\n  ${sanitizeName("$new_" + cls.name)}(${JSV} 'thisArg', ${JSV}[] 'args') cil managed`;
+    this.s.emitMethodWithBody(sig, bodyLines);
+
+    // Also emit a JSFunction constructor wrapper
+    this.s.w.emit(`.method public hidebysig static ${JSV}`);
+    this.s.w.emit(`  ${sanitizeName("$ctor_" + cls.name)}(${JSV} 'thisArg', ${JSV}[] 'args') cil managed`);
+    this.s.w.emit(`{`);
+    this.s.w.indent();
+    this.s.w.emit(`.maxstack 4`);
+    this.s.w.emit(`ldarg.0`);
+    this.s.w.emit(`ldarg.1`);
+    this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName("$new_" + cls.name)}(${JSV}, ${JSV}[])`);
+    this.s.w.emit(`ret`);
+    this.s.w.dedent();
+    this.s.w.emit(`}`);
+    this.s.w.emitBlank();
+  }
+}
