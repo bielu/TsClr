@@ -16,7 +16,7 @@ public static class Crypto
     public static JSValue RandomBytes(double size)
     {
         var bytes = RandomNumberGenerator.GetBytes((int)size);
-        return JSBindingRegistry.Wrap(TsClr.Runtime.Environment.Realm.Current, new NodeBuffer(bytes));
+        return JSValue.FromObject(new NodeBuffer(bytes));
     }
 
     public static CryptoHash CreateHash(string algorithm = "sha256") => new(algorithm);
@@ -185,7 +185,7 @@ public class CryptoHash : JSObject
         {
             "hex" => JSValue.FromString(Convert.ToHexString(hashBytes).ToLowerInvariant()),
             "base64" => JSValue.FromString(Convert.ToBase64String(hashBytes)),
-            _ => JSBindingRegistry.Wrap(TsClr.Runtime.Environment.Realm.Current, new NodeBuffer(hashBytes)),
+            _ => JSValue.FromObject(new NodeBuffer(hashBytes)),
         };
     }
 }
@@ -220,7 +220,7 @@ public class CryptoHmac : JSObject
         {
             "hex" => JSValue.FromString(Convert.ToHexString(hashBytes).ToLowerInvariant()),
             "base64" => JSValue.FromString(Convert.ToBase64String(hashBytes)),
-            _ => JSBindingRegistry.Wrap(TsClr.Runtime.Environment.Realm.Current, new NodeBuffer(hashBytes)),
+            _ => JSValue.FromObject(new NodeBuffer(hashBytes)),
         };
     }
 }

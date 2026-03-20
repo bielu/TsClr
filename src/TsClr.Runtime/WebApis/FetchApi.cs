@@ -92,7 +92,7 @@ public class FetchApi : JSObject
                     foreach (var h in response.Content.Headers)
                         resp.HeadersMap[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
 
-                    promise.Resolve(JSBindingRegistry.Wrap(realm, resp));
+                    promise.Resolve(JSValue.FromObject(resp));
                 }
 
                 if (callerLoop != null) callerLoop.EnqueueMicrotask(Resolve);
@@ -214,7 +214,7 @@ public class FetchHeaders : JSObject
 
     public void ForEach(JSValue callback)
     {
-        var self = JSBindingRegistry.Wrap(Realm.Current, this);
+        var self = JSValue.FromObject(this);
         foreach (var kvp in _map.OrderBy(k => k.Key))
             callback.Call(self, [JSValue.FromString(string.Join(", ", kvp.Value)), JSValue.FromString(kvp.Key), self]);
     }

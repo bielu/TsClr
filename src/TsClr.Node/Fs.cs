@@ -23,7 +23,7 @@ public static class Fs
         var encoding = ResolveEncoding(args, 1);
         return encoding != null
             ? JSValue.FromString(File.ReadAllText(path, encoding))
-            : JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(File.ReadAllBytes(path)));
+            : JSValue.FromObject(new NodeBuffer(File.ReadAllBytes(path)));
     }
 
     public static void WriteFileSync(JSValue[] args)
@@ -165,7 +165,7 @@ public static class Fs
             {
                 JSValue result = encoding != null
                     ? JSValue.FromString(await File.ReadAllTextAsync(path))
-                    : JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(await File.ReadAllBytesAsync(path)));
+                    : JSValue.FromObject(new NodeBuffer(await File.ReadAllBytesAsync(path)));
                 loop?.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, [JSValue.Null, result]));
             }
             catch (Exception ex)
@@ -219,7 +219,7 @@ public static class Fs
                     Array.Copy(buffer, chunk, read);
                     var jsChunk = encoding != null
                         ? JSValue.FromString(encoding.GetString(chunk))
-                        : JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(chunk));
+                        : JSValue.FromObject(new NodeBuffer(chunk));
                     loop?.EnqueueMicrotask(() => readable.Push(jsChunk));
                 }
                 loop?.EnqueueMicrotask(() =>
@@ -238,14 +238,14 @@ public static class Fs
             }
         });
 
-        return JSBindingRegistry.Wrap(Realm.Current, readable);
+        return JSValue.FromObject(readable);
     }
 
     public static JSValue CreateWriteStream(JSValue[] args)
     {
         var path = Args.RequireString(args, 0, "path");
         var writable = new FsWriteStream(path);
-        return JSBindingRegistry.Wrap(Realm.Current, writable);
+        return JSValue.FromObject(writable);
     }
 
     // === Watch API ===
@@ -254,7 +254,7 @@ public static class Fs
     {
         var filename = Args.RequireString(args, 0, "filename");
         var watcher = new FsWatcher(filename);
-        return JSBindingRegistry.Wrap(Realm.Current, watcher);
+        return JSValue.FromObject(watcher);
     }
 
     // === Async callback-style methods ===
@@ -268,7 +268,7 @@ public static class Fs
         {
             var stat = new FsStat(path);
             if (callback.IsCallable)
-                callback.Call(JSValue.Undefined, [JSValue.Null, JSBindingRegistry.Wrap(Realm.Current, stat)]);
+                callback.Call(JSValue.Undefined, [JSValue.Null, JSValue.FromObject(stat)]);
         }
         catch (Exception ex)
         {

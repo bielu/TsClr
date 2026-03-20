@@ -151,6 +151,14 @@ public static class Http
         return reqObj;
     }
 
+    // Constructor references for Express compatibility
+    // Express does: var res = Object.create(http.ServerResponse.prototype)
+    [JSExport("ServerResponse")]
+    public static JSValue ServerResponseCtor => Realm.Current.GlobalObject.TsClrGet("ServerResponse");
+
+    [JSExport("IncomingMessage")]
+    public static JSValue IncomingMessageCtor => Realm.Current.GlobalObject.TsClrGet("IncomingMessage");
+
     // Status codes
     [JSExport("STATUS_CODES")]
     public static JSValue StatusCodes
@@ -312,7 +320,7 @@ public class HttpServer : EventEmitter
 /// <summary>
 /// Node.js http.IncomingMessage — represents an HTTP request.
 /// </summary>
-[JSExport]
+[JSExport("IncomingMessage")]
 public class IncomingMessage : JSObject
 {
     private readonly string? _body;
@@ -334,8 +342,6 @@ public class IncomingMessage : JSObject
             _body = reader.ReadToEnd();
         }
 
-        // Own property so it survives Object.setPrototypeOf
-        DefineMethod("on", (_, a) => On(a));
     }
 
     public JSValue On(JSValue[] args)
@@ -355,7 +361,7 @@ public class IncomingMessage : JSObject
 /// <summary>
 /// Node.js http.ServerResponse — represents an HTTP response.
 /// </summary>
-[JSExport]
+[JSExport("ServerResponse")]
 public class ServerResponse : JSObject
 {
     private readonly HttpListenerResponse _response;
@@ -368,16 +374,6 @@ public class ServerResponse : JSObject
         _response = response;
         TsClrSet("statusCode", 200.0);
         TsClrSet("headersSent", false);
-
-        // Install methods as own properties so they survive Object.setPrototypeOf
-        // (Express replaces the prototype with its own response prototype)
-        DefineMethod("writeHead", (_, a) => WriteHead(a));
-        DefineMethod("setHeader", (_, a) => SetHeader(a.Length > 0 ? a[0].ToStringJS() : "", a.Length > 1 ? a[1].ToStringJS() : ""));
-        DefineMethod("getHeader", (_, a) => GetHeader(a.Length > 0 ? a[0].ToStringJS() : ""));
-        DefineMethod("removeHeader", (_, a) => RemoveHeader(a.Length > 0 ? a[0].ToStringJS() : ""));
-        DefineMethod("hasHeader", (_, a) => JSValue.FromBool(HasHeader(a.Length > 0 ? a[0].ToStringJS() : "")));
-        DefineMethod("write", (_, a) => Write(a));
-        DefineMethod("end", (_, a) => End(a));
     }
 
     public JSValue WriteHead(JSValue[] args)

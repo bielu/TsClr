@@ -68,7 +68,7 @@ public class FormData : JSObject
 
     public void ForEach(JSValue callback)
     {
-        var self = JSBindingRegistry.Wrap(Realm.Current, this);
+        var self = JSValue.FromObject(this);
         foreach (var e in _entries)
             callback.Call(JSValue.Undefined, [e.value, JSValue.FromString(e.key), self]);
     }

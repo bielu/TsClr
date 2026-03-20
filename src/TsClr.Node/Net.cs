@@ -133,8 +133,8 @@ public class NetServer : EventEmitter
                 {
                     var socket = new NetSocket(client);
                     if (_connectionHandler.IsCallable)
-                        _connectionHandler.Call(JSValue.Undefined, [JSBindingRegistry.Wrap(Realm.Current, socket)]);
-                    Emit([JSValue.FromString("connection"), JSBindingRegistry.Wrap(Realm.Current, socket)]);
+                        _connectionHandler.Call(JSValue.Undefined, [JSValue.FromObject(socket)]);
+                    Emit([JSValue.FromString("connection"), JSValue.FromObject(socket)]);
                     socket.StartReading();
                 });
             }
@@ -198,7 +198,7 @@ public class NetSocket : EventEmitter
                     var data = new byte[read];
                     Array.Copy(buffer, data, read);
                     loop?.EnqueueMicrotask(() =>
-                        Emit([JSValue.FromString("data"), JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(data))]));
+                        Emit([JSValue.FromString("data"), JSValue.FromObject(new NodeBuffer(data))]));
                 }
                 loop?.EnqueueMicrotask(() => Emit([JSValue.FromString("end")]));
             }

@@ -55,7 +55,7 @@ public static class ChildProcess
             throw new JSException(JSValue.FromObject(err));
         }
 
-        return JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(System.Text.Encoding.UTF8.GetBytes(stdout)));
+        return JSValue.FromObject(new NodeBuffer(System.Text.Encoding.UTF8.GetBytes(stdout)));
     }
 
     public static JSValue ExecFileSync(JSValue[] args)
@@ -139,7 +139,7 @@ public static class ChildProcess
 
         var childProc = System.Diagnostics.Process.Start(psi)!;
         var child = new SpawnedProcess(childProc);
-        return JSBindingRegistry.Wrap(Realm.Current, child);
+        return JSValue.FromObject(child);
     }
 
     public static JSValue SpawnSync(JSValue[] args)

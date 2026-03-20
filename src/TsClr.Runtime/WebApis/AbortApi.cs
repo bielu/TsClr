@@ -113,7 +113,7 @@ public class AbortSignal : JSObject
     }
 
     [JSIgnore]
-    public JSValue ToJSValue() => JSBindingRegistry.Wrap(Realm.Current, this);
+    public JSValue ToJSValue() => JSValue.FromObject(this);
 
     [JSIgnore]
     public static CancellationToken GetToken(JSValue signal)

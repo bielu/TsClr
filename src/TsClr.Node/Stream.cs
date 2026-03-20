@@ -82,7 +82,7 @@ public class NodeReadable : EventEmitter
             dest.TsClrGet("end").Call(dest);
             return JSValue.Undefined;
         })));
-        dest.TsClrGet("emit").Call(dest, [JSValue.FromString("pipe"), JSBindingRegistry.Wrap(Realm.Current, this)]);
+        dest.TsClrGet("emit").Call(dest, [JSValue.FromString("pipe"), JSValue.FromObject(this)]);
         return this;
     }
 

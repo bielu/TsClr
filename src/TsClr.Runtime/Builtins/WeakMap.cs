@@ -25,7 +25,7 @@ public class WeakMap : JSObject
             throw new JSTypeError("Invalid value used as weak map key");
         var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(args[0]);
         _store[id] = args.Length > 1 ? args[1] : JSValue.Undefined;
-        return JSBindingRegistry.Wrap(Environment.Realm.Current, this);
+        return JSValue.FromObject(this);
     }
 
     public bool Has(JSValue[] args)

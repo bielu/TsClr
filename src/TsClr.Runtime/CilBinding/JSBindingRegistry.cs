@@ -126,7 +126,16 @@ public static class JSBindingRegistry
                 else if (!string.IsNullOrEmpty(jsName))
                 {
                     // Named class → create constructor and install on module
-                    var proto = BuildPrototype(realm, type);
+                    JSObject proto;
+                    if (typeof(JSObject).IsAssignableFrom(type) && type != typeof(JSObject))
+                    {
+                        proto = BuildPrototypeForJSObjectType(type);
+                        _jsObjectPrototypeCache[type] = proto;
+                    }
+                    else
+                    {
+                        proto = BuildPrototype(realm, type);
+                    }
                     _prototypeCache[type] = proto;
 
                     var ctorInfo = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
@@ -301,8 +310,20 @@ public static class JSBindingRegistry
 
     private static void InstallAsObject(Realm realm, Type type, string jsName)
     {
-        var proto = BuildPrototype(realm, type);
-        _prototypeCache[type] = proto;
+        // For types that extend JSObject, use the direct prototype (no [[Backing]] indirection)
+        JSObject proto;
+        if (typeof(JSObject).IsAssignableFrom(type) && type != typeof(JSObject))
+        {
+            proto = BuildPrototypeForJSObjectType(type);
+            _jsObjectPrototypeCache[type] = proto;
+            // Also store in main cache so constructor.prototype resolves correctly
+            _prototypeCache[type] = proto;
+        }
+        else
+        {
+            proto = BuildPrototype(realm, type);
+            _prototypeCache[type] = proto;
+        }
 
         var constructorInfo = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .OrderByDescending(c => c.GetParameters().Length)
@@ -427,35 +448,50 @@ public static class JSBindingRegistry
     /// <summary>
     /// Build an invoker for a method on a JSObject subclass.
     /// The thisArg IS the instance (no [[Backing]] indirection needed).
+    /// Falls back to [[Backing]] slot if thisArg is not the expected type
+    /// (e.g., when methods are mixed into a different object type via mixin).
     /// </summary>
     private static Func<JSValue, JSValue[], JSValue> BuildInstanceInvokerForJSObject(MethodInfo method)
     {
         var parameters = method.GetParameters();
         var returnType = method.ReturnType;
+        var declaringType = method.DeclaringType!;
+
+        // Resolve the correct target object for method invocation
+        object? ResolveTarget(JSValue thisArg)
+        {
+            if (!thisArg.IsObject) return null;
+            var obj = thisArg.AsObject();
+            // Direct match: the object IS the right type
+            if (declaringType.IsInstanceOfType(obj)) return obj;
+            // Fallback: check [[Backing]] slot (for wrapped objects or mixin scenarios)
+            return obj.GetInternalSlot<object>("[[Backing]]");
+        }
 
         // Fast path: single JSValue[] param
         if (parameters.Length == 1 && parameters[0].ParameterType == typeof(JSValue[]))
         {
             if (returnType == typeof(JSValue))
-                return (thisArg, args) => (JSValue)method.Invoke(thisArg.AsObject(), [args])!;
+                return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? (JSValue)method.Invoke(t, [args])! : JSValue.Undefined; };
             if (returnType == typeof(bool))
-                return (thisArg, args) => JSValue.FromBool((bool)method.Invoke(thisArg.AsObject(), [args])!);
+                return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? JSValue.FromBool((bool)method.Invoke(t, [args])!) : JSValue.False; };
             if (returnType == typeof(void))
-                return (thisArg, args) => { method.Invoke(thisArg.AsObject(), [args]); return JSValue.Undefined; };
-            // Return type is the same class or a JSObject subclass
-            return (thisArg, args) => ConvertToJSValue(method.Invoke(thisArg.AsObject(), [args]));
+                return (thisArg, args) => { var t = ResolveTarget(thisArg); if (t != null) method.Invoke(t, [args]); return JSValue.Undefined; };
+            return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? ConvertToJSValue(method.Invoke(t, [args])) : JSValue.Undefined; };
         }
 
         // General fallback — convert each parameter
         return (thisArg, args) =>
         {
+            var t = ResolveTarget(thisArg);
+            if (t == null) return JSValue.Undefined;
             var nativeArgs = new object?[parameters.Length];
             for (var i = 0; i < parameters.Length; i++)
             {
                 var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
                 nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
             }
-            var result = method.Invoke(thisArg.AsObject(), nativeArgs);
+            var result = method.Invoke(t, nativeArgs);
             return ConvertToJSValue(result);
         };
     }
@@ -525,6 +561,14 @@ public static class JSBindingRegistry
 
         var backing = constructorInfo.Invoke(nativeArgs);
 
+        // JSObject subclasses ARE the JS object — no wrapper needed
+        if (backing is JSObject jsObj)
+        {
+            jsObj.Prototype = proto;
+            return JSValue.FromObject(jsObj);
+        }
+
+        // Non-JSObject types need a wrapper with [[Backing]] slot
         var obj = realm.CreateObject();
         obj.Prototype = proto;
         obj.SetInternalSlot("[[Backing]]", backing);

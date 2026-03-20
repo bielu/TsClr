@@ -23,7 +23,7 @@ public static class FsPromises
             {
                 JSValue result = encoding != null
                     ? JSValue.FromString(await File.ReadAllTextAsync(path, encoding))
-                    : JSBindingRegistry.Wrap(Realm.Current, new NodeBuffer(await File.ReadAllBytesAsync(path)));
+                    : JSValue.FromObject(new NodeBuffer(await File.ReadAllBytesAsync(path)));
                 EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(result));
             }
             catch (Exception ex)

@@ -51,7 +51,7 @@ public class Map : JSObject
     public JSValue ForEach(JSValue[] args)
     {
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var thisWrapped = JSBindingRegistry.Wrap(Realm.Current, this);
+        var thisWrapped = JSValue.FromObject(this);
         foreach (var kv in _store)
             callback.Call(JSValue.Undefined, [kv.Value, kv.Key, thisWrapped]);
         return JSValue.Undefined;
@@ -105,6 +105,6 @@ public class Map : JSObject
             }
         }
 
-        return JSBindingRegistry.Wrap(Realm.Current, mapBinding);
+        return JSValue.FromObject(mapBinding);
     }
 }

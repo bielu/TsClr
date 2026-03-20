@@ -48,7 +48,7 @@ public class ArrayBuffer : JSObject
 
     [JSIgnore]
     public static JSObject WrapBuffer(Realm realm, byte[] buf) =>
-        JSBindingRegistry.Wrap(realm, new ArrayBuffer(buf)).AsObject();
+        JSValue.FromObject(new ArrayBuffer(buf)).AsObject();
 
     [JSIgnore]
     public static bool HasBuffer(JSObject obj)

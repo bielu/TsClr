@@ -39,7 +39,7 @@ public class TextEncoder : JSObject
             Array.Copy(bytes, 0, data.Buffer, data.ByteOffset, written);
         }
         var result = new EncodeIntoResult(str.Length, written);
-        return JSBindingRegistry.Wrap(Realm.Current, result);
+        return JSValue.FromObject(result);
     }
 }
 

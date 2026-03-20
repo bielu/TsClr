@@ -93,7 +93,7 @@ public class EventTargetBinding : JSObject
 
         // Try to get the backing Event instance
         var backing = evtObj.GetInternalSlot<object>("[[Backing]]");
-        var selfValue = JSBindingRegistry.Wrap(Realm.Current, this);
+        var selfValue = JSValue.FromObject(this);
 
         if (backing is Event evt)
         {

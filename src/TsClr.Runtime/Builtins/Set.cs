@@ -44,7 +44,7 @@ public class Set : JSObject
     public JSValue ForEach(JSValue[] args)
     {
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var thisWrapped = JSBindingRegistry.Wrap(Realm.Current, this);
+        var thisWrapped = JSValue.FromObject(this);
         foreach (var val in _store)
             callback.Call(JSValue.Undefined, [val, val, thisWrapped]);
         return JSValue.Undefined;

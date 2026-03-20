@@ -16,7 +16,7 @@ public static class LegacyUrl
     public static JSValue Parse(string urlStr)
     {
         // Use the WebApis UrlBinding constructor
-        return JSBindingRegistry.Wrap(Realm.Current, new UrlBinding([JSValue.FromString(urlStr)]));
+        return JSValue.FromObject(new UrlBinding([JSValue.FromString(urlStr)]));
     }
 
     public static string Format(JSValue[] args)

@@ -26,7 +26,7 @@ public static class WorkerThreads
 
     [JSExport("parentPort")]
     public static JSValue ParentPort => _parentPort != null
-        ? JSBindingRegistry.Wrap(Realm.Current, _parentPort)
+        ? JSValue.FromObject(_parentPort)
         : JSValue.Null;
 
     [JSExport("threadId")]

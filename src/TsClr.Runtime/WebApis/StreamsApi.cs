@@ -187,7 +187,7 @@ public class ReadableStreamBinding : JSObject
 
             var startFn = source.TsClrGet("start");
             if (startFn.IsCallable)
-                startFn.Call(JSValue.Undefined, [JSBindingRegistry.Wrap(Realm.Current, controller)]);
+                startFn.Call(JSValue.Undefined, [JSValue.FromObject(controller)]);
         }
     }
 
@@ -282,7 +282,7 @@ public class TransformStreamBinding : JSObject
                 var transformFn = transformer.TsClrGet("transform");
                 if (transformFn.IsCallable)
                 {
-                    transformFn.Call(JSValue.Undefined, [chunk, JSBindingRegistry.Wrap(Realm.Current, controller)]);
+                    transformFn.Call(JSValue.Undefined, [chunk, JSValue.FromObject(controller)]);
                     return JSValue.Undefined;
                 }
             }
@@ -297,7 +297,7 @@ public class TransformStreamBinding : JSObject
             {
                 var flushFn = transformer.TsClrGet("flush");
                 if (flushFn.IsCallable)
-                    flushFn.Call(JSValue.Undefined, [JSBindingRegistry.Wrap(Realm.Current, controller)]);
+                    flushFn.Call(JSValue.Undefined, [JSValue.FromObject(controller)]);
             }
             controller.Close();
             return JSValue.Undefined;
