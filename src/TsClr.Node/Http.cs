@@ -281,102 +281,13 @@ public class HttpServer : EventEmitter
 
     private void HandleRequest(HttpListenerContext ctx)
     {
-        var realm = Realm.Current;
-
-        // Build IncomingMessage (req)
-        var req = realm.CreateObject();
-        req.TsClrSet("method", ctx.Request.HttpMethod);
-        req.TsClrSet("url", ctx.Request.RawUrl ?? "/");
-        req.TsClrSet("httpVersion", $"{ctx.Request.ProtocolVersion.Major}.{ctx.Request.ProtocolVersion.Minor}");
-        var headers = realm.CreateObject();
-        foreach (string key in ctx.Request.Headers.AllKeys)
-            headers.TsClrSet(key.ToLowerInvariant(), ctx.Request.Headers[key] ?? "");
-        req.TsClrSet("headers", headers);
-
-        // Body reading
-        string? bodyStr = null;
-        if (ctx.Request.HasEntityBody)
-        {
-            using var reader = new StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding);
-            bodyStr = reader.ReadToEnd();
-        }
-        req.DefineMethod("on", (_, a) =>
-        {
-            var evName = a.Length > 0 ? a[0].ToStringJS() : "";
-            var handler = a.Length > 1 ? a[1] : JSValue.Undefined;
-            if (evName == "data" && bodyStr != null && handler.IsCallable)
-                handler.Call(JSValue.Undefined, [JSValue.FromString(bodyStr)]);
-            if (evName == "end" && handler.IsCallable)
-                handler.Call(JSValue.Undefined);
-            return req;
-        });
-
-        // Build ServerResponse (res)
-        var res = realm.CreateObject();
-        var statusCode = 200;
-        var responseHeaders = new Dictionary<string, string>();
-        var responseBody = new List<string>();
-        var headersSent = false;
-
-        res.TsClrSet("statusCode", 200.0);
-        res.TsClrSet("headersSent", false);
-
-        res.DefineMethod("writeHead", (_, a) =>
-        {
-            statusCode = a.Length > 0 ? (int)a[0].ToNumber() : 200;
-            res.TsClrSet("statusCode", (double)statusCode);
-            if (a.Length > 1 && a[1].IsObject)
-            {
-                var h = a[1].AsObject();
-                foreach (var key in h.OwnPropertyKeys())
-                    responseHeaders[key] = h.TsClrGet(key).ToStringJS();
-            }
-            return res;
-        });
-
-        res.DefineMethod("setHeader", (_, a) =>
-        {
-            if (a.Length >= 2) responseHeaders[a[0].ToStringJS()] = a[1].ToStringJS();
-            return JSValue.Undefined;
-        });
-
-        res.DefineMethod("getHeader", (_, a) =>
-        {
-            var name = a.Length > 0 ? a[0].ToStringJS() : "";
-            return responseHeaders.TryGetValue(name, out var val) ? JSValue.FromString(val) : JSValue.Undefined;
-        });
-
-        res.DefineMethod("write", (_, a) =>
-        {
-            if (a.Length > 0) responseBody.Add(a[0].ToStringJS());
-            return JSValue.True;
-        });
-
-        res.DefineMethod("end", (_, a) =>
-        {
-            if (a.Length > 0 && !a[0].IsCallable) responseBody.Add(a[0].ToStringJS());
-            // Send response
-            ctx.Response.StatusCode = statusCode;
-            foreach (var kv in responseHeaders)
-            {
-                if (kv.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase))
-                    ctx.Response.ContentType = kv.Value;
-                else
-                    ctx.Response.AddHeader(kv.Key, kv.Value);
-            }
-            var body = string.Join("", responseBody);
-            var bytes = System.Text.Encoding.UTF8.GetBytes(body);
-            ctx.Response.ContentLength64 = bytes.Length;
-            ctx.Response.OutputStream.Write(bytes);
-            ctx.Response.Close();
-            res.TsClrSet("headersSent", true);
-            return JSValue.Undefined;
-        });
+        var req = new IncomingMessage(ctx.Request);
+        var res = new ServerResponse(ctx.Response);
 
         // Call the request handler
         if (_requestHandler.IsCallable)
         {
-            try { _requestHandler.Call(JSValue.Undefined, [req, res]); }
+            try { _requestHandler.Call(JSValue.Undefined, [JSValue.FromObject(req), JSValue.FromObject(res)]); }
             catch (Exception ex)
             {
                 var msg = ex is System.Reflection.TargetInvocationException tie
@@ -394,6 +305,137 @@ public class HttpServer : EventEmitter
             }
         }
 
-        Emit([JSValue.FromString("request"), req, res]);
+        Emit([JSValue.FromString("request"), JSValue.FromObject(req), JSValue.FromObject(res)]);
+    }
+}
+
+/// <summary>
+/// Node.js http.IncomingMessage — represents an HTTP request.
+/// </summary>
+[JSExport]
+public class IncomingMessage : JSObject
+{
+    private readonly string? _body;
+
+    internal IncomingMessage(HttpListenerRequest request)
+    {
+        TsClrSet("method", request.HttpMethod);
+        TsClrSet("url", request.RawUrl ?? "/");
+        TsClrSet("httpVersion", $"{request.ProtocolVersion.Major}.{request.ProtocolVersion.Minor}");
+
+        var headers = new JSObject();
+        foreach (string key in request.Headers.AllKeys)
+            headers.TsClrSet(key.ToLowerInvariant(), request.Headers[key] ?? "");
+        TsClrSet("headers", JSValue.FromObject(headers));
+
+        if (request.HasEntityBody)
+        {
+            using var reader = new StreamReader(request.InputStream, request.ContentEncoding);
+            _body = reader.ReadToEnd();
+        }
+
+        // Own property so it survives Object.setPrototypeOf
+        DefineMethod("on", (_, a) => On(a));
+    }
+
+    public JSValue On(JSValue[] args)
+    {
+        var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
+        var handler = args.Length > 1 ? args[1] : JSValue.Undefined;
+
+        if (eventName == "data" && _body != null && handler.IsCallable)
+            handler.Call(JSValue.Undefined, [JSValue.FromString(_body)]);
+        else if (eventName == "end" && handler.IsCallable)
+            handler.Call(JSValue.Undefined);
+
+        return JSValue.FromObject(this);
+    }
+}
+
+/// <summary>
+/// Node.js http.ServerResponse — represents an HTTP response.
+/// </summary>
+[JSExport]
+public class ServerResponse : JSObject
+{
+    private readonly HttpListenerResponse _response;
+    private readonly Dictionary<string, string> _headers = new();
+    private readonly List<string> _body = new();
+    private int _statusCode = 200;
+
+    internal ServerResponse(HttpListenerResponse response)
+    {
+        _response = response;
+        TsClrSet("statusCode", 200.0);
+        TsClrSet("headersSent", false);
+
+        // Install methods as own properties so they survive Object.setPrototypeOf
+        // (Express replaces the prototype with its own response prototype)
+        DefineMethod("writeHead", (_, a) => WriteHead(a));
+        DefineMethod("setHeader", (_, a) => SetHeader(a.Length > 0 ? a[0].ToStringJS() : "", a.Length > 1 ? a[1].ToStringJS() : ""));
+        DefineMethod("getHeader", (_, a) => GetHeader(a.Length > 0 ? a[0].ToStringJS() : ""));
+        DefineMethod("removeHeader", (_, a) => RemoveHeader(a.Length > 0 ? a[0].ToStringJS() : ""));
+        DefineMethod("hasHeader", (_, a) => JSValue.FromBool(HasHeader(a.Length > 0 ? a[0].ToStringJS() : "")));
+        DefineMethod("write", (_, a) => Write(a));
+        DefineMethod("end", (_, a) => End(a));
+    }
+
+    public JSValue WriteHead(JSValue[] args)
+    {
+        _statusCode = args.Length > 0 ? (int)args[0].ToNumber() : 200;
+        TsClrSet("statusCode", (double)_statusCode);
+        if (args.Length > 1 && args[1].IsObject)
+        {
+            var h = args[1].AsObject();
+            foreach (var key in h.OwnPropertyKeys())
+                _headers[key] = h.TsClrGet(key).ToStringJS();
+        }
+        return JSValue.FromObject(this);
+    }
+
+    public JSValue SetHeader(string name, string value)
+    {
+        _headers[name] = value;
+        return JSValue.Undefined;
+    }
+
+    public JSValue GetHeader(string name)
+    {
+        return _headers.TryGetValue(name, out var val) ? JSValue.FromString(val) : JSValue.Undefined;
+    }
+
+    public JSValue RemoveHeader(string name)
+    {
+        _headers.Remove(name);
+        return JSValue.Undefined;
+    }
+
+    public bool HasHeader(string name) => _headers.ContainsKey(name);
+
+    public JSValue Write(JSValue[] args)
+    {
+        if (args.Length > 0) _body.Add(args[0].ToStringJS());
+        return JSValue.True;
+    }
+
+    public JSValue End(JSValue[] args)
+    {
+        if (args.Length > 0 && !args[0].IsCallable) _body.Add(args[0].ToStringJS());
+
+        _response.StatusCode = _statusCode;
+        foreach (var kv in _headers)
+        {
+            if (kv.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase))
+                _response.ContentType = kv.Value;
+            else
+                _response.AddHeader(kv.Key, kv.Value);
+        }
+        var body = string.Join("", _body);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(body);
+        _response.ContentLength64 = bytes.Length;
+        _response.OutputStream.Write(bytes);
+        _response.Close();
+        TsClrSet("headersSent", true);
+        return JSValue.Undefined;
     }
 }
