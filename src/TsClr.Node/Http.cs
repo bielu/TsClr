@@ -371,7 +371,6 @@ public class ServerResponse : NodeWritable
 {
     private readonly HttpListenerResponse _response;
     private readonly Dictionary<string, string> _headers = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<byte[]> _bodyChunks = new();
     private int _statusCode = 200;
     private bool _headersSent;
 
@@ -430,23 +429,60 @@ public class ServerResponse : NodeWritable
     /// <summary>hasHeader(name) — case-insensitive</summary>
     public bool HasHeader(string name) => _headers.ContainsKey(name.ToLowerInvariant());
 
-    /// <summary>write(chunk[, encoding][, callback]) — supports string and Buffer</summary>
+    /// <summary>Flush headers to the underlying response if not yet sent.</summary>
+    private void FlushHeaders()
+    {
+        if (_headersSent) return;
+        _headersSent = true;
+
+        // Read statusCode from JS property (Express's status() sets it there)
+        var jsStatus = TsClrGet("statusCode");
+        _response.StatusCode = jsStatus.IsNumber ? (int)jsStatus.ToNumber() : _statusCode;
+
+        foreach (var kv in _headers)
+        {
+            if (kv.Key == "content-type")
+                _response.ContentType = kv.Value;
+            else if (kv.Key != "transfer-encoding")
+                try { _response.AddHeader(kv.Key, kv.Value); } catch { }
+        }
+
+        // If content-length was set, use it; otherwise use chunked
+        if (_headers.TryGetValue("content-length", out var cl) && long.TryParse(cl, out var len))
+            _response.ContentLength64 = len;
+
+        TsClrSet("headersSent", true);
+    }
+
+    /// <summary>Write bytes directly to the output stream.</summary>
+    private void WriteBytes(byte[] data)
+    {
+        FlushHeaders();
+        _response.OutputStream.Write(data, 0, data.Length);
+    }
+
+    /// <summary>Extract bytes from a JS chunk (Buffer or string).</summary>
+    private static byte[]? ExtractBytes(JSValue chunk)
+    {
+        var buf = NodeBuffer.Extract(chunk);
+        if (buf != null)
+        {
+            var bytes = new byte[buf.Length];
+            Array.Copy(buf.Data, buf.Offset, bytes, 0, buf.Length);
+            return bytes;
+        }
+        if (!chunk.IsNullOrUndefined && !chunk.IsCallable)
+            return System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS());
+        return null;
+    }
+
+    /// <summary>write(chunk[, encoding][, callback]) — streams directly to output</summary>
     public JSValue Write(JSValue[] args)
     {
         if (args.Length > 0)
         {
-            var chunk = args[0];
-            var buf = NodeBuffer.Extract(chunk);
-            if (buf != null)
-            {
-                var bytes = new byte[buf.Length];
-                Array.Copy(buf.Data, buf.Offset, bytes, 0, buf.Length);
-                _bodyChunks.Add(bytes);
-            }
-            else if (!chunk.IsNullOrUndefined && !chunk.IsCallable)
-            {
-                _bodyChunks.Add(System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS()));
-            }
+            var bytes = ExtractBytes(args[0]);
+            if (bytes != null) WriteBytes(bytes);
         }
         // Call callback if provided (last arg that's callable)
         if (args.Length > 0 && args[^1].IsCallable)
@@ -454,53 +490,35 @@ public class ServerResponse : NodeWritable
         return JSValue.True;
     }
 
-    /// <summary>end([chunk][, encoding][, callback]) — finalize and send the response</summary>
+    /// <summary>end([chunk][, encoding][, callback]) — write final chunk, close stream</summary>
     public JSValue End(JSValue[] args)
     {
-        // Collect final chunk (first non-callable arg)
+        // Write final chunk if provided
         if (args.Length > 0 && !args[0].IsCallable)
         {
-            var chunk = args[0];
-            var buf = NodeBuffer.Extract(chunk);
-            if (buf != null)
+            var bytes = ExtractBytes(args[0]);
+            if (bytes != null)
             {
-                var bytes = new byte[buf.Length];
-                Array.Copy(buf.Data, buf.Offset, bytes, 0, buf.Length);
-                _bodyChunks.Add(bytes);
+                // If headers not sent yet and no content-length, set it now
+                if (!_headersSent && !_headers.ContainsKey("content-length"))
+                    _headers["content-length"] = bytes.Length.ToString();
+                WriteBytes(bytes);
             }
-            else if (!chunk.IsNullOrUndefined)
+            else
             {
-                _bodyChunks.Add(System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS()));
+                FlushHeaders();
             }
         }
-
-        // Read statusCode from JS property (Express's status() sets it there)
-        var jsStatus = TsClrGet("statusCode");
-        _response.StatusCode = jsStatus.IsNumber ? (int)jsStatus.ToNumber() : _statusCode;
-
-        // Apply headers
-        foreach (var kv in _headers)
+        else
         {
-            if (kv.Key == "content-type")
-                _response.ContentType = kv.Value;
-            else if (kv.Key != "content-length" && kv.Key != "transfer-encoding")
-                _response.AddHeader(kv.Key, kv.Value);
+            // No body — ensure headers are flushed
+            if (!_headersSent && !_headers.ContainsKey("content-length"))
+                _headers["content-length"] = "0";
+            FlushHeaders();
         }
 
-        // Concatenate body chunks
-        var totalLen = 0;
-        foreach (var c in _bodyChunks) totalLen += c.Length;
-        var body = new byte[totalLen];
-        var offset = 0;
-        foreach (var c in _bodyChunks) { Array.Copy(c, 0, body, offset, c.Length); offset += c.Length; }
-
-        _response.ContentLength64 = body.Length;
-        if (body.Length > 0)
-            _response.OutputStream.Write(body);
+        _response.OutputStream.Close();
         _response.Close();
-
-        _headersSent = true;
-        TsClrSet("headersSent", true);
 
         // Call callback if provided
         if (args.Length > 0 && args[^1].IsCallable)
