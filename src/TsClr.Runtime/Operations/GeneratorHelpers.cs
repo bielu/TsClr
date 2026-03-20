@@ -37,10 +37,62 @@ public static class GeneratorHelpers
             return result;
         });
 
-        // Also make it iterable (for for-of support)
-        iterator.DefineMethod("Symbol.iterator", (thisArg, __) => thisArg);
+        // Also make it iterable (for for-of support) via Symbol.iterator
+        var selfFn = new JSNativeFunction((thisArg, __) => thisArg, "[Symbol.iterator]");
+        iterator.Set(JSValue.FromSymbol(JSSymbol.Iterator), JSValue.FromObject(selfFn));
 
         return iterator;
+    }
+
+    /// <summary>
+    /// Delegate yield: iterate over an iterable and yield each value.
+    /// Implements yield* semantics for eager generators.
+    /// </summary>
+    public static JSValue YieldDelegate(JSValue yieldFn, JSValue iterable)
+    {
+        if (yieldFn.AsFunction() is { } fn)
+        {
+            // Try to get Symbol.iterator or use .next() directly
+            var iteratorFn = iterable.Get("Symbol.iterator");
+            JSValue iterator;
+            if (iteratorFn.IsCallable)
+            {
+                iterator = iteratorFn.Call(iterable);
+            }
+            else if (iterable.Get("next").IsCallable)
+            {
+                iterator = iterable;
+            }
+            else
+            {
+                // Try array-like iteration
+                var len = iterable.Get("length");
+                if (len.Type == JSType.Number)
+                {
+                    var length = (int)len.ToNumber();
+                    for (int i = 0; i < length; i++)
+                    {
+                        fn.Call(JSValue.Undefined, iterable.Get(JSValue.FromDouble(i)));
+                    }
+                    return JSValue.Undefined;
+                }
+                return JSValue.Undefined;
+            }
+
+            // Iterate the iterator
+            var nextFn = iterator.Get("next");
+            if (!nextFn.IsCallable) return JSValue.Undefined;
+
+            while (true)
+            {
+                var result = nextFn.Call(iterator);
+                var done = result.Get("done");
+                if (done.ToBoolean()) break;
+                var value = result.Get("value");
+                fn.Call(JSValue.Undefined, value);
+            }
+        }
+        return JSValue.Undefined;
     }
 
     /// <summary>

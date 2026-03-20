@@ -235,7 +235,9 @@ public class ModuleResolver
                 try { initMethod?.Invoke(null, null); }
                 catch (Exception ex)
                 {
-                    Console.Error.WriteLine($"[tsclr] Warning: Module init error in {type.Name}: {ex.InnerException?.Message ?? ex.Message}");
+                    var innerMsg = ex.InnerException?.Message ?? ex.Message;
+                    var innerType = ex.InnerException?.GetType().Name ?? ex.GetType().Name;
+                    Console.Error.WriteLine($"[tsclr] Warning: Module init error in {type.Name}: [{innerType}] {innerMsg}");
                 }
 
                 // Get all $GetExport$ methods
@@ -245,6 +247,15 @@ public class ModuleResolver
                     var exportName = method.Name["$GetExport$".Length..];
                     var value = (CilBinding.JSValue)method.Invoke(null, null)!;
                     ns.Set(exportName, value);
+                }
+
+                // Also check for __bundleExport field (bundled npm modules without CJS)
+                var bundleExportField = type.GetField("__bundleExport",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                if (bundleExportField != null)
+                {
+                    var value = (CilBinding.JSValue)bundleExportField.GetValue(null)!;
+                    ns.Set("default", value);
                 }
             }
 
@@ -260,7 +271,8 @@ public class ModuleResolver
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[tsclr] Warning: Failed to load npm module {assemblyRef}: {ex.Message}");
+            var msg = ex is System.Reflection.TargetInvocationException tie ? tie.InnerException?.Message ?? ex.Message : ex.Message;
+            Console.Error.WriteLine($"[tsclr] Warning: Failed to load npm module {assemblyRef}: {msg}");
             return JSValue.Undefined;
         }
     }

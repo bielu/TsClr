@@ -168,10 +168,11 @@ export class AstToIR implements LoweringContext {
     const exports: IRExport[] = [];
     const body: IRStatement[] = [];
 
-    // Detect CommonJS patterns
+    // Detect CommonJS patterns (skip bundled files which use __modules/__require)
     const sourceText = sourceFile.text;
-    const isCJS = sourceText.includes("module.exports") ||
-      (sourceText.includes("exports.") && !sourceText.includes("export "));
+    const isBundled = sourceText.includes("var __modules") && sourceText.includes("function __require");
+    const isCJS = !isBundled && (sourceText.includes("module.exports") ||
+      (sourceText.includes("exports.") && !sourceText.includes("export ")));
 
     if (isCJS) {
       // Inject: var module = { exports: {} };

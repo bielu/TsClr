@@ -182,6 +182,11 @@ const BUILTIN_COMPATIBLE_PACKAGES = new Set([
   "inherits",
   "toidentifier",
   "http-errors",
+  "proxy-addr",
+  "on-finished",
+  "once",
+  "wrappy",
+  "ee-first",
 ]);
 
 function isNodeBuiltin(specifier: string): boolean {
@@ -330,7 +335,9 @@ function bundleNpmPackage(entryFile: string, packageDir: string): string {
     lines.push(``);
   }
 
-  lines.push(`module.exports = __require(${entryId});`);
+  // Export the entry module result as a variable that will become a static field.
+  // The module resolver reads this via $GetExport$ methods.
+  lines.push(`var __bundleExport = __require(${entryId});`);
 
   return lines.join("\n");
 }

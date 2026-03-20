@@ -58,6 +58,12 @@ function findCapturesInStatement(stmt: IRStatement, addCapture: (name: string) =
       findCapturesInExpression(stmt.iterable, addCapture);
       findCapturesInStatement(stmt.body, addCapture);
       break;
+    case "FunctionDecl":
+      // Function declarations can capture variables from the enclosing scope
+      for (const name of stmt.closureCaptures) {
+        addCapture(name);
+      }
+      break;
   }
 }
 

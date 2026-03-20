@@ -355,6 +355,8 @@ export class EmitState {
         if (!this.locals.has(stmt.catchParam)) this.addLocal(stmt.catchParam, JSV);
       } else if (stmt.kind === "FunctionDecl") {
         if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
+      } else if (stmt.kind === "ClassDecl") {
+        if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
       }
     }
   }

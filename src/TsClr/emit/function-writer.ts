@@ -193,6 +193,14 @@ export class FunctionWriter implements FunctionHandler {
         for (const stmt of fn.body) {
           if (stmt.kind === "FunctionDecl") this.s.statements.emit(stmt);
         }
+        // Sync hoisted functions to ClosureEnv so sibling functions can access them
+        if (this.s.capturedVars.size > 0 && this.s.locals.has("$env")) {
+          for (const stmt of fn.body) {
+            if (stmt.kind === "FunctionDecl" && this.s.capturedVars.has(stmt.name)) {
+              this.s.syncVarToEnv(stmt.name);
+            }
+          }
+        }
         for (const stmt of fn.body) {
           if (stmt.kind !== "FunctionDecl") this.s.statements.emit(stmt);
         }

@@ -58,7 +58,7 @@ export function analyzeClosures(mod: IRModule): void {
   }
 }
 
-function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, moduleLevelDecls: Set<string> = new Set()): void {
+function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, moduleLevelDecls: Set<string> = new Set(), parentParams: Set<string> = new Set()): void {
   const localScope = new Set<string>();
 
   // The function's own name is local to itself (for recursion)
@@ -86,59 +86,80 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
   }
 
   // Captures = referenced AND declared in outer scope AND not locally declared AND not global
-  // AND not a module-level function/class declaration (those are always static fields)
   const captures: string[] = [];
   for (const name of referenced) {
-    if (!localScope.has(name) && !isGlobalName(name) && !moduleLevelDecls.has(name) && outerScope.has(name)) {
-      captures.push(name);
-    }
+    if (localScope.has(name) || isGlobalName(name)) continue;
+    if (!outerScope.has(name)) continue;
+    if (moduleLevelDecls.has(name) && !parentParams.has(name)) continue;
+    captures.push(name);
+  }
+
+  // Collect sibling FunctionDecl names for cross-reference detection below
+  const siblingFuncNames = new Set<string>();
+  for (const stmt of fn.body) {
+    if (stmt.kind === "FunctionDecl") siblingFuncNames.add(stmt.name);
   }
 
   fn.closureCaptures = captures;
 
-  // Recursively analyze nested functions
+  // Recursively analyze nested functions — pass our params as parentParams
   const combinedScope = new Set([...outerScope, ...localScope]);
-  walkStatementsForFunctions(fn.body, combinedScope, moduleLevelDecls);
+  const myParams = new Set(fn.params.map(p => p.name));
+  walkStatementsForFunctions(fn.body, combinedScope, moduleLevelDecls, myParams);
+
+  // Add sibling/self FunctionDecl references to each child FunctionDecl's closureCaptures
+  if (siblingFuncNames.size > 0) {
+    for (const stmt of fn.body) {
+      if (stmt.kind !== "FunctionDecl") continue;
+      const fnRefs = new Set<string>();
+      for (const s of stmt.body) collectReferences(s, fnRefs);
+      for (const name of fnRefs) {
+        if (siblingFuncNames.has(name) && !stmt.closureCaptures.includes(name)) {
+          stmt.closureCaptures.push(name);
+        }
+      }
+    }
+  }
 
   // Propagate: if any nested function captures a variable from an ancestor scope
   // (not our local scope), we must also capture it to relay it
   const nestedCaptures = collectNestedCaptures(fn.body);
   for (const name of nestedCaptures) {
-    if (!localScope.has(name) && !fn.closureCaptures.includes(name) &&
-        !isGlobalName(name) && !moduleLevelDecls.has(name) && outerScope.has(name)) {
-      fn.closureCaptures.push(name);
-    }
+    if (localScope.has(name) || fn.closureCaptures.includes(name) || isGlobalName(name)) continue;
+    if (!outerScope.has(name)) continue;
+    if (moduleLevelDecls.has(name) && !parentParams.has(name)) continue;
+    fn.closureCaptures.push(name);
   }
 }
 
-function walkStatementsForFunctions(stmts: IRStatement[], outerScope: Set<string>, mld: Set<string> = new Set()): void {
-  for (const stmt of stmts) walkStatementForFunctions(stmt, outerScope, mld);
+function walkStatementsForFunctions(stmts: IRStatement[], outerScope: Set<string>, mld: Set<string> = new Set(), pp: Set<string> = new Set()): void {
+  for (const stmt of stmts) walkStatementForFunctions(stmt, outerScope, mld, pp);
 }
 
-function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, mld: Set<string> = new Set()): void {
+function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, mld: Set<string> = new Set(), pp: Set<string> = new Set()): void {
   switch (stmt.kind) {
-    case "Block": walkStatementsForFunctions(stmt.body, outerScope, mld); break;
+    case "Block": walkStatementsForFunctions(stmt.body, outerScope, mld, pp); break;
     case "If":
-      walkStatementForFunctions(stmt.then, outerScope, mld);
-      if (stmt.else_) walkStatementForFunctions(stmt.else_, outerScope, mld); break;
-    case "While": case "DoWhile": walkStatementForFunctions(stmt.body, outerScope, mld); break;
+      walkStatementForFunctions(stmt.then, outerScope, mld, pp);
+      if (stmt.else_) walkStatementForFunctions(stmt.else_, outerScope, mld, pp); break;
+    case "While": case "DoWhile": walkStatementForFunctions(stmt.body, outerScope, mld, pp); break;
     case "For":
-      if (stmt.init) walkStatementForFunctions(stmt.init, outerScope, mld);
-      walkStatementForFunctions(stmt.body, outerScope, mld); break;
-    case "ForOf": walkStatementForFunctions(stmt.body, outerScope, mld); break;
-    case "ExpressionStmt": walkExpressionForFunctions(stmt.expression, outerScope, mld); break;
-    case "VarDecl": if (stmt.init) walkExpressionForFunctions(stmt.init, outerScope, mld); break;
-    case "Return": if (stmt.value) walkExpressionForFunctions(stmt.value, outerScope, mld); break;
-    case "Throw": walkExpressionForFunctions(stmt.value, outerScope, mld); break;
+      if (stmt.init) walkStatementForFunctions(stmt.init, outerScope, mld, pp);
+      walkStatementForFunctions(stmt.body, outerScope, mld, pp); break;
+    case "ForOf": walkStatementForFunctions(stmt.body, outerScope, mld, pp); break;
+    case "ExpressionStmt": walkExpressionForFunctions(stmt.expression, outerScope, mld, pp); break;
+    case "VarDecl": if (stmt.init) walkExpressionForFunctions(stmt.init, outerScope, mld, pp); break;
+    case "Return": if (stmt.value) walkExpressionForFunctions(stmt.value, outerScope, mld, pp); break;
+    case "Throw": walkExpressionForFunctions(stmt.value, outerScope, mld, pp); break;
     case "TryCatchFinally":
-      walkStatementsForFunctions(stmt.tryBlock, outerScope, mld);
-      if (stmt.catchBlock) walkStatementsForFunctions(stmt.catchBlock, outerScope, mld);
-      if (stmt.finallyBlock) walkStatementsForFunctions(stmt.finallyBlock, outerScope, mld); break;
-    case "FunctionDecl": analyzeFunctionClosures(stmt, outerScope, mld); break;
+      walkStatementsForFunctions(stmt.tryBlock, outerScope, mld, pp);
+      if (stmt.catchBlock) walkStatementsForFunctions(stmt.catchBlock, outerScope, mld, pp);
+      if (stmt.finallyBlock) walkStatementsForFunctions(stmt.finallyBlock, outerScope, mld, pp); break;
+    case "FunctionDecl": analyzeFunctionClosures(stmt, outerScope, mld, pp); break;
   }
 }
 
-function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>, mld: Set<string> = new Set()): void {
+function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>, mld: Set<string> = new Set(), pp: Set<string> = new Set()): void {
   switch (expr.kind) {
     case "Function":
       // Treat like a FunctionDecl for analysis
@@ -153,46 +174,46 @@ function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>,
         closureCaptures: [],
         strategy: expr.strategy,
       };
-      analyzeFunctionClosures(fnDecl, outerScope, mld);
+      analyzeFunctionClosures(fnDecl, outerScope, mld, pp);
       expr.closureCaptures = fnDecl.closureCaptures;
       break;
     case "Call":
-      walkExpressionForFunctions(expr.callee, outerScope, mld);
-      if (expr.thisArg) walkExpressionForFunctions(expr.thisArg, outerScope, mld);
-      for (const a of expr.args) walkExpressionForFunctions(a, outerScope, mld);
+      walkExpressionForFunctions(expr.callee, outerScope, mld, pp);
+      if (expr.thisArg) walkExpressionForFunctions(expr.thisArg, outerScope, mld, pp);
+      for (const a of expr.args) walkExpressionForFunctions(a, outerScope, mld, pp);
       break;
     case "BinaryOp":
-      walkExpressionForFunctions(expr.left, outerScope, mld);
-      walkExpressionForFunctions(expr.right, outerScope, mld);
+      walkExpressionForFunctions(expr.left, outerScope, mld, pp);
+      walkExpressionForFunctions(expr.right, outerScope, mld, pp);
       break;
     case "UnaryOp":
-      walkExpressionForFunctions(expr.operand, outerScope, mld);
+      walkExpressionForFunctions(expr.operand, outerScope, mld, pp);
       break;
     case "Assignment":
-      walkExpressionForFunctions(expr.target, outerScope, mld);
-      walkExpressionForFunctions(expr.value, outerScope, mld);
+      walkExpressionForFunctions(expr.target, outerScope, mld, pp);
+      walkExpressionForFunctions(expr.value, outerScope, mld, pp);
       break;
     case "PropertyAccess":
-      walkExpressionForFunctions(expr.object, outerScope, mld);
+      walkExpressionForFunctions(expr.object, outerScope, mld, pp);
       break;
     case "ElementAccess":
-      walkExpressionForFunctions(expr.object, outerScope, mld);
-      walkExpressionForFunctions(expr.index, outerScope, mld);
+      walkExpressionForFunctions(expr.object, outerScope, mld, pp);
+      walkExpressionForFunctions(expr.index, outerScope, mld, pp);
       break;
     case "ObjectLiteral":
-      for (const p of expr.properties) walkExpressionForFunctions(p.value, outerScope, mld);
+      for (const p of expr.properties) walkExpressionForFunctions(p.value, outerScope, mld, pp);
       break;
     case "ArrayLiteral":
-      for (const e of expr.elements) if (e) walkExpressionForFunctions(e, outerScope, mld);
+      for (const e of expr.elements) if (e) walkExpressionForFunctions(e, outerScope, mld, pp);
       break;
     case "Conditional":
-      walkExpressionForFunctions(expr.condition, outerScope, mld);
-      walkExpressionForFunctions(expr.consequent, outerScope, mld);
-      walkExpressionForFunctions(expr.alternate, outerScope, mld);
+      walkExpressionForFunctions(expr.condition, outerScope, mld, pp);
+      walkExpressionForFunctions(expr.consequent, outerScope, mld, pp);
+      walkExpressionForFunctions(expr.alternate, outerScope, mld, pp);
       break;
     case "Logical":
-      walkExpressionForFunctions(expr.left, outerScope, mld);
-      walkExpressionForFunctions(expr.right, outerScope, mld);
+      walkExpressionForFunctions(expr.left, outerScope, mld, pp);
+      walkExpressionForFunctions(expr.right, outerScope, mld, pp);
       break;
     case "TemplateLiteral":
       for (const e of expr.expressions) walkExpressionForFunctions(e, outerScope, mld);

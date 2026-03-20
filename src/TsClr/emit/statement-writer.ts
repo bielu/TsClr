@@ -3,9 +3,10 @@
  * Extracted from emitter.ts — pure mechanical refactoring.
  */
 
-import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
+import type { IRExpression, IRStatement, IRFunctionDecl, IRClassDecl } from "../ir/nodes";
+import { DYNAMIC } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSSTR, JSRT, CLOSURE_ENV, FUNC3, JSEXCEPTION, ASYNC_HELPERS } from "./constants";
+import { JSV, JSSTR, JSRT, JSFN, CLOSURE_ENV, FUNC3, JSEXCEPTION, ASYNC_HELPERS } from "./constants";
 import { EmitState, type StatementHandler } from "./emit-state";
 
 export class StatementWriter implements StatementHandler {
@@ -85,6 +86,10 @@ export class StatementWriter implements StatementHandler {
       case "FunctionDecl":
         // Function declarations at non-module level become local functions
         this.emitLocalFunctionDecl(stmt);
+        break;
+      case "ClassDecl":
+        // Class declarations at non-module level — emit as constructor function
+        this.emitLocalClassDecl(stmt as any);
         break;
       case "Break":
         if (stmt.label && this.s.labeledLoops.has(stmt.label)) {
@@ -497,7 +502,19 @@ export class StatementWriter implements StatementHandler {
   private emitLocalFunctionDecl(fn: IRFunctionDecl): void {
     // Create a JSFunction from the module-level static method
     const lambdaName = `$lambda_${fn.name}_${this.s.functionCounter++}`;
-    this.s.pendingFunctions.push({ name: lambdaName, decl: fn });
+
+    // Build closure slot map for captures
+    let lambdaSlotMap: Map<string, number> | undefined;
+    if (fn.closureCaptures && fn.closureCaptures.length > 0) {
+      lambdaSlotMap = new Map();
+      for (const name of fn.closureCaptures) {
+        if (this.s.capturedVars.has(name)) {
+          lambdaSlotMap.set(name, this.s.capturedVars.get(name)!);
+        }
+      }
+    }
+
+    this.s.pendingFunctions.push({ name: lambdaName, decl: fn, closureSlotMap: lambdaSlotMap });
 
     this.s.w.emit(`ldnull`);
     this.s.w.emit(`ldftn ${JSV} ${this.s.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
@@ -505,7 +522,61 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`ldstr "${escapeILString(fn.name)}"`);
     this.s.w.emit(`ldc.i4 ${fn.params.length}`);
     this.s.emitNewJSFunctionFromStack();
+
+    // If the function captures variables from the enclosing scope, set the ClosureEnv
+    const hasClosure = fn.closureCaptures && fn.closureCaptures.length > 0 && this.s.capturedVars.size > 0;
+    if (hasClosure && this.s.locals.has("$env")) {
+      this.s.w.emit(`dup`);
+      this.s.loadLocal("$env");
+      this.s.w.emit(`callvirt instance void ${JSFN}::set_ClosureEnv(${CLOSURE_ENV})`);
+    }
+
     this.s.emitWrapObject();
     this.s.storeLocal(fn.name);
+  }
+
+  private emitLocalClassDecl(cls: IRClassDecl): void {
+    // Emit a class declaration inside a function body.
+    // Compile the constructor as a regular function.
+    const ctorBody = cls.constructor?.body ?? [];
+    const ctorParams = cls.constructor?.params ?? [];
+
+    // Build property initialization statements
+    const propInits: IRStatement[] = cls.properties.map(p => ({
+      kind: "ExpressionStmt" as const,
+      expression: {
+        kind: "Assignment" as const,
+        op: "=" as const,
+        target: {
+          kind: "PropertyAccess" as const,
+          object: { kind: "Identifier" as const, name: "this", binding: "local", strategy: DYNAMIC },
+          property: p.name,
+          strategy: DYNAMIC,
+        },
+        value: p.init ?? { kind: "Identifier" as const, name: "undefined", binding: "global", strategy: DYNAMIC },
+        strategy: DYNAMIC,
+      },
+    }));
+
+    // Create a FunctionDecl for the constructor
+    const ctorDecl: IRFunctionDecl = {
+      kind: "FunctionDecl",
+      name: cls.name,
+      params: ctorParams,
+      body: [...propInits, ...ctorBody],
+      isArrow: false,
+      isGenerator: false,
+      isAsync: false,
+      closureCaptures: [],
+      strategy: DYNAMIC,
+    };
+
+    // Emit as a local function declaration (this handles closure setup)
+    this.emitLocalFunctionDecl(ctorDecl);
+
+    // Sync to ClosureEnv if captured
+    if (this.s.capturedVars.has(cls.name) && this.s.locals.has("$env")) {
+      this.s.syncVarToEnv(cls.name);
+    }
   }
 }

@@ -83,7 +83,7 @@ export class AssemblyWriter {
       if (stmt.kind === "ClassDecl") funcAndClassNames.add(stmt.name);
     }
     const filteredModuleVars = moduleVars.filter(v =>
-      !capturedByClosures.has(v) || funcAndClassNames.has(v)
+      !capturedByClosures.has(v) || funcAndClassNames.has(v) || v === "module" || v === "exports"
     );
     this.s.moduleVarNames = new Set(filteredModuleVars);
     this.s.functionDeclNames = funcAndClassNames;

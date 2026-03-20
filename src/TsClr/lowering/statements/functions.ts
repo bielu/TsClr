@@ -37,9 +37,12 @@ export const functionDeclarationLowerer: StatementLowerer = {
  *           }
  */
 function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
+  // Convert return statements to just execute the expression (for yield side effects)
+  // without actually returning — let execution fall through to createIterator
+  const rewrittenBody = rewriteGeneratorReturns(body);
+
   return [
     // const $collector = $runtime_createYieldCollector()
-    // The runtime returns [collector, yieldFn] — we destructure via two calls
     {
       kind: "VarDecl", name: "$collector", declKind: "const" as const, strategy: DYNAMIC,
       init: {
@@ -48,7 +51,7 @@ function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
         args: [],
       },
     },
-    // $yield is extracted from the result (it's the second element)
+    // $yield = $runtime_getYieldFn($collector)
     {
       kind: "VarDecl", name: "$yield", declKind: "const" as const, strategy: DYNAMIC,
       init: {
@@ -58,7 +61,7 @@ function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
       },
     },
     // Execute the original body (yield expressions are now $yield() calls)
-    ...body,
+    ...rewrittenBody,
     // Return the iterator created from collected values
     {
       kind: "Return",
@@ -69,5 +72,81 @@ function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
       },
     },
   ];
+}
+
+/** Rewrite return statements in generator bodies to yield the value and then
+ * return the iterator. This preserves early-exit behavior while ensuring the
+ * generator always returns an iterator.
+ *
+ * `return yield X` → `$yield(X); return $runtime_createIterator($collector)`
+ * `return X` → `$yield(X); return $runtime_createIterator($collector)`
+ * `return` → `return $runtime_createIterator($collector)`
+ */
+function rewriteGeneratorReturns(stmts: IRStatement[]): IRStatement[] {
+  const result: IRStatement[] = [];
+  for (const stmt of stmts) {
+    rewriteGeneratorReturn(stmt, result);
+  }
+  return result;
+}
+
+const CREATE_ITERATOR_RETURN: IRStatement = {
+  kind: "Return",
+  value: {
+    kind: "Call", strategy: DYNAMIC, thisArg: null,
+    callee: { kind: "Identifier", name: "$runtime_createIterator", binding: "global", strategy: DYNAMIC },
+    args: [{ kind: "Identifier", name: "$collector", binding: "local", strategy: DYNAMIC }],
+  },
+};
+
+function rewriteGeneratorReturn(stmt: IRStatement, out: IRStatement[]): void {
+  if (stmt.kind === "Return") {
+    if (stmt.value) {
+      // Execute the return expression (which may contain $yield calls) as a side effect
+      out.push({ kind: "ExpressionStmt", expression: stmt.value });
+    }
+    // Return the iterator
+    out.push(CREATE_ITERATOR_RETURN);
+    return;
+  }
+  // Recurse into compound statements
+  if (stmt.kind === "Block") {
+    out.push({ ...stmt, body: rewriteGeneratorReturnBlock(stmt.body) });
+    return;
+  }
+  if (stmt.kind === "If") {
+    out.push({
+      ...stmt,
+      then: rewriteGeneratorReturnSingle(stmt.then),
+      else_: stmt.else_ ? rewriteGeneratorReturnSingle(stmt.else_) : null,
+    });
+    return;
+  }
+  if (stmt.kind === "While" || stmt.kind === "DoWhile") {
+    out.push({ ...stmt, body: rewriteGeneratorReturnSingle(stmt.body) });
+    return;
+  }
+  if (stmt.kind === "For") {
+    out.push({ ...stmt, body: rewriteGeneratorReturnSingle(stmt.body) });
+    return;
+  }
+  if (stmt.kind === "ForOf") {
+    out.push({ ...stmt, body: rewriteGeneratorReturnSingle(stmt.body) });
+    return;
+  }
+  out.push(stmt);
+}
+
+function rewriteGeneratorReturnBlock(stmts: IRStatement[]): IRStatement[] {
+  const result: IRStatement[] = [];
+  for (const s of stmts) rewriteGeneratorReturn(s, result);
+  return result;
+}
+
+function rewriteGeneratorReturnSingle(stmt: IRStatement): IRStatement {
+  const out: IRStatement[] = [];
+  rewriteGeneratorReturn(stmt, out);
+  if (out.length === 1) return out[0];
+  return { kind: "Block", body: out };
 }
 

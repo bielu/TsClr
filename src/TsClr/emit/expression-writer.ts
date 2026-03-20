@@ -546,6 +546,11 @@ export class ExpressionWriter implements ExpressionHandler {
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${GENERATOR_HELPERS}::CreateYieldFunction(${JSV})`);
       },
+      "$runtime_yieldDelegate": () => {
+        this.emit(call.args[0]); // $yield function
+        this.emit(call.args[1]); // iterable
+        this.s.w.emit(`call ${JSV} ${GENERATOR_HELPERS}::YieldDelegate(${JSV}, ${JSV})`);
+      },
       "$runtime_objectRest": () => {
         this.emit(call.args[0]);
         this.emit(call.args[1]);
