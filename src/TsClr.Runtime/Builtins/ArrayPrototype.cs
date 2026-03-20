@@ -140,13 +140,27 @@ public class ArrayPrototype : ICreatePrototype
     [JSExport(ExpectedArgsLength =2)]
     public static JSValue Slice(JSValue thisArg, JSValue[] args)
     {
-        var arr = AsArray(thisArg);
-        var len = arr.ArrayLength;
-        var start = args.Length > 0 ? NormalizeIndex((int)args[0].ToNumber(), len) : 0;
-        var end = args.Length > 1 ? NormalizeIndex((int)args[1].ToNumber(), len) : len;
-        var result = Environment.Realm.Current.CreateArray();
-        for (int i = start; i < end && i < len; i++)
-            result.Push(arr.GetIndex(i));
+        var realm = Environment.Realm.Current;
+        var result = realm.CreateArray();
+
+        // Support array-like objects (arguments, NodeList, etc.)
+        if (thisArg.AsArray() is { } arr)
+        {
+            var len = arr.ArrayLength;
+            var start = args.Length > 0 ? NormalizeIndex((int)args[0].ToNumber(), len) : 0;
+            var end = args.Length > 1 ? NormalizeIndex((int)args[1].ToNumber(), len) : len;
+            for (int i = start; i < end && i < len; i++)
+                result.Push(arr.GetIndex(i));
+        }
+        else if (thisArg.IsObject)
+        {
+            var lengthVal = thisArg.Get("length");
+            var len = lengthVal.IsNumber ? (int)lengthVal.ToNumber() : 0;
+            var start = args.Length > 0 ? NormalizeIndex((int)args[0].ToNumber(), len) : 0;
+            var end = args.Length > 1 ? NormalizeIndex((int)args[1].ToNumber(), len) : len;
+            for (int i = start; i < end && i < len; i++)
+                result.Push(thisArg.Get(JSValue.FromDouble(i)));
+        }
         return result;
     }
 
@@ -509,6 +523,11 @@ public class ArrayPrototype : ICreatePrototype
         arrayCtor.DefineMethod("of", Of, 0);
         arrayCtor.DefineMethod("from", From, 1);
         arrayCtor.DefineMethod("fromAsync", FromAsync, 1);
+
+        // Set Array.prototype to the realm's ArrayPrototype (with slice, map, etc.)
+        var realm = Environment.Realm.Current;
+        arrayCtor.DefineOwnProperty("prototype", PropertyDescriptor.Data(
+            JSValue.FromObject(realm.ArrayPrototype), writable: false, enumerable: false, configurable: false));
 
         return arrayCtor;
     }

@@ -32,7 +32,9 @@ public class JSFunction : JSObject
         Properties["length"] = PropertyDescriptor.Data(JSValue.FromDouble(length), writable: false, enumerable: false, configurable: true);
 
         // Set Function.prototype for call/apply/bind support
-        try { Prototype ??= Realm.Current.FunctionPrototype; } catch { /* Realm not yet initialized */ }
+        try {
+            Prototype ??= Realm.Current.FunctionPrototype;
+        } catch { /* Realm not yet initialized */ }
 
         // Every non-arrow function gets a .prototype property (ES spec §10.2.5)
         // with a .constructor back-reference
