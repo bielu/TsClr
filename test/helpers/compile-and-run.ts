@@ -5,7 +5,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import { execSync } from "child_process";
+import { execSync, execFile } from "child_process";
 import { compile } from "../../src/TsClr/compiler";
 
 const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
@@ -114,21 +114,20 @@ export async function compileAndRun(tsSource: string, fileName: string = "test.t
       fs.copyFileSync(importsJsonSrc, path.join(binDir, "tsclr.imports.json"));
     }
 
-    // Run
+    // Run (async to avoid blocking Node.js event loop — needed for fetch tests
+    // that hit a local HTTP server in the same process)
     const dllPath = path.join(binDir, "TestApp.dll");
-    try {
-      const output = execSync(`dotnet exec "${dllPath}"`, {
+    const output = await new Promise<string>((resolve, reject) => {
+      const proc = execFile("dotnet", ["exec", dllPath], {
         cwd: tmpDir,
         encoding: "utf-8",
-        stdio: ["pipe", "pipe", "pipe"],
-        timeout: 10000,
+        timeout: 30000,
+      }, (err, stdout, stderr) => {
+        if (err) reject(new Error(`Run failed:\n${stderr || stdout || err.message}`));
+        else resolve(stdout);
       });
-      return output;
-    } catch (err: any) {
-      throw new Error(
-        `Run failed:\n${err.stderr || err.stdout || err.message}`
-      );
-    }
+    });
+    return output;
   } finally {
     // Cleanup
     fs.rmSync(tmpDir, { recursive: true, force: true });
