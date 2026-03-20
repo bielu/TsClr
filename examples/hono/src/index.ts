@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 
+console.log('Hono:', typeof Hono)
 const app = new Hono()
 
 app.get('/', (c) => {

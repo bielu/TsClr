@@ -21,11 +21,14 @@ const RUNTIME_PROJECT = path.resolve(__dirname, "../TsClr.Runtime/TsClr.Runtime.
 const NODE_PROJECT = path.resolve(__dirname, "../TsClr.Node/TsClr.Node.csproj");
 const PACKAGE_SHIMS_PROJECT = path.resolve(__dirname, "../TsClr.Extensions.PackageShims/TsClr.Extensions.PackageShims.csproj");
 
+type ModuleType = "esm" | "cjs";
+
 interface NpmDependency {
   name: string;
   version: string;
   entryFile: string;
   packageDir: string;
+  moduleType: ModuleType;
 }
 
 interface ResolvedTarget {
@@ -130,7 +133,23 @@ function detectNpmDependencies(projectDir: string, pkg: any): NpmDependency[] {
     if (!fs.existsSync(pkgJsonPath)) continue;
 
     const depPkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf-8"));
-    const main = depPkg.main || depPkg.module || "index.js";
+
+    // Detect module type: ESM preferred, CJS as fallback
+    let moduleType: ModuleType;
+    let main: string;
+    if (depPkg.module) {
+      // Has ESM entry — prefer it
+      moduleType = "esm";
+      main = depPkg.module;
+    } else if (depPkg.type === "module") {
+      // Package declares itself as ESM
+      moduleType = "esm";
+      main = depPkg.main || "index.js";
+    } else {
+      // CJS fallback
+      moduleType = "cjs";
+      main = depPkg.main || "index.js";
+    }
     const entryFile = path.resolve(pkgDir, main);
 
     if (!fs.existsSync(entryFile)) continue;
@@ -140,6 +159,7 @@ function detectNpmDependencies(projectDir: string, pkg: any): NpmDependency[] {
       version: depPkg.version || String(version),
       entryFile,
       packageDir: pkgDir,
+      moduleType,
     });
   }
 
@@ -197,6 +217,133 @@ function hasBuiltinCompat(specifier: string): boolean {
   return BUILTIN_COMPATIBLE_PACKAGES.has(specifier);
 }
 
+/**
+ * Convert ESM import/export to CJS require/module.exports for bundling.
+ * This is a lightweight transform — not a full ESM-to-CJS transpiler.
+ */
+function convertEsmToCjs(source: string, filePath: string, resolveRequire: (from: string, spec: string) => string | null): string {
+  // Skip if already CJS (has require() or module.exports but no import/export)
+  if (!source.match(/^\s*(import|export)\s/m)) return source;
+
+  let result = source;
+
+  // import { Foo, Bar } from './module'  →  const { Foo, Bar } = require('./module')
+  result = result.replace(/import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"]\s*;?/g,
+    (_, names, spec) => `const {${names}} = require('${spec}');`);
+
+  // import Foo from './module'  →  const Foo = require('./module').default || require('./module')
+  result = result.replace(/import\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?/g,
+    (_, name, spec) => `const ${name} = require('${spec}');`);
+
+  // import * as Foo from './module'  →  const Foo = require('./module')
+  result = result.replace(/import\s+\*\s+as\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?/g,
+    (_, name, spec) => `const ${name} = require('${spec}');`);
+
+  // import './module' (side-effect)  →  require('./module')
+  result = result.replace(/import\s+['"]([^'"]+)['"]\s*;?/g,
+    (_, spec) => `require('${spec}');`);
+
+  // export { Foo, Bar }  →  Object.assign(exports, { Foo, Bar })
+  // But only if it's not 'export { X } from ...'
+  result = result.replace(/export\s+\{([^}]+)\}\s*;/g,
+    (_, names) => {
+      const pairs = names.split(',').map((n: string) => {
+        const parts = n.trim().split(/\s+as\s+/);
+        const local = parts[0].trim();
+        const exported = (parts[1] || parts[0]).trim();
+        return `${exported}: ${local}`;
+      }).join(', ');
+      return `Object.assign(exports, {${pairs}});`;
+    });
+
+  // export { Foo } from './module'  →  const $re = require('./module'); exports.Foo = $re.Foo;
+  result = result.replace(/export\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"]\s*;?/g,
+    (_, names, spec) => {
+      const exports = names.split(',').map((n: string) => {
+        const parts = n.trim().split(/\s+as\s+/);
+        const imported = parts[0].trim();
+        const exported = (parts[1] || parts[0]).trim();
+        return `exports.${exported} = require('${spec}').${imported};`;
+      });
+      return exports.join(' ');
+    });
+
+  // export default Foo  →  exports.default = Foo; module.exports = Foo;
+  result = result.replace(/export\s+default\s+/g, 'module.exports = exports.default = ');
+
+  // export const Foo = ...  →  const Foo = exports.Foo = ...
+  result = result.replace(/export\s+(const|let|var)\s+(\w+)\s*=/g,
+    (_, kind, name) => `${kind} ${name} = exports.${name} =`);
+
+  // export function Foo  →  function Foo ... exports.Foo = Foo
+  result = result.replace(/export\s+function\s+(\w+)/g, 'function $1');
+  // We'll handle function exports via the named export pattern above
+
+  // export class Foo  →  class Foo ... exports.Foo = Foo
+  result = result.replace(/export\s+class\s+(\w+)/g, 'class $1');
+
+  // Transpile private class fields: #field → _$field (not true privacy, but compatible)
+  result = result.replace(/#(\w+)/g, '_$$_$1');
+
+  return result;
+}
+
+/**
+ * Collect all ESM source files by following import statements.
+ * Used for ESM-first packages — avoids the CJS bundler entirely.
+ */
+function collectEsmFiles(entryFile: string, packageDir: string): string[] {
+  const collected = new Set<string>();
+
+  function collect(filePath: string): void {
+    const resolved = path.resolve(filePath);
+    if (collected.has(resolved)) return;
+    collected.add(resolved);
+
+    let source: string;
+    try { source = fs.readFileSync(resolved, "utf-8"); } catch { return; }
+
+    // Follow ESM imports: import ... from '...' and export ... from '...'
+    const importRegex = /(?:import|export)\s+.*?\s+from\s+['"]([^'"]+)['"]/g;
+    const sideEffectImport = /import\s+['"]([^'"]+)['"]/g;
+    let match;
+
+    const processSpecifier = (specifier: string) => {
+      if (isNodeBuiltin(specifier) || specifier.startsWith("node:")) return;
+      if (hasBuiltinCompat(specifier)) return;
+
+      const dir = path.dirname(resolved);
+      if (specifier.startsWith("./") || specifier.startsWith("../")) {
+        // Relative import
+        const candidates = [
+          path.resolve(dir, specifier),
+          path.resolve(dir, specifier + ".js"),
+          path.resolve(dir, specifier + ".ts"),
+          path.resolve(dir, specifier, "index.js"),
+          path.resolve(dir, specifier, "index.ts"),
+        ];
+        for (const c of candidates) {
+          if (fs.existsSync(c) && fs.statSync(c).isFile()) {
+            collect(c);
+            return;
+          }
+        }
+      }
+      // Bare specifier (external package) — skip for now
+    };
+
+    while ((match = importRegex.exec(source)) !== null) processSpecifier(match[1]);
+    while ((match = sideEffectImport.exec(source)) !== null) processSpecifier(match[1]);
+
+    // Also follow CJS require() calls (some ESM packages have CJS interop)
+    const requireRegex = /require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+    while ((match = requireRegex.exec(source)) !== null) processSpecifier(match[1]);
+  }
+
+  collect(entryFile);
+  return Array.from(collected);
+}
+
 function bundleNpmPackage(entryFile: string, packageDir: string): string {
   const modules = new Map<string, string>(); // resolved path → source
   const moduleIds = new Map<string, number>(); // resolved path → numeric id
@@ -242,7 +389,8 @@ function bundleNpmPackage(entryFile: string, packageDir: string): string {
       const pkgJsonPath = path.join(pkgDir, "package.json");
       if (fs.existsSync(pkgJsonPath)) {
         const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf-8"));
-        const main = pkg.main || pkg.module || "index.js";
+        // Prefer ESM over CJS — CJS is a legacy fallback
+        const main = pkg.module || pkg.main || "index.js";
         const candidates = [
           path.resolve(pkgDir, main),
           path.resolve(pkgDir, main + ".js"),
@@ -279,12 +427,27 @@ function bundleNpmPackage(entryFile: string, packageDir: string): string {
       source = `module.exports = ${source};`;
     }
 
+    // Convert ESM to CJS for bundling (our bundler uses CJS module closures)
+    source = convertEsmToCjs(source, resolved, resolveRequire);
+
     modules.set(resolved, source);
 
-    // Find ALL require('...') calls and recursively collect
+    // Find ALL require('...') calls and ESM import/export statements, recursively collect
     const requireRegex = /require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
     let match;
     while ((match = requireRegex.exec(source)) !== null) {
+      const dep = resolveRequire(resolved, match[1]);
+      if (dep) collectModule(dep);
+    }
+    // ESM: import ... from '...' and export ... from '...'
+    const importRegex = /(?:import|export)\s+.*?\s+from\s+['"]([^'"]+)['"]/g;
+    while ((match = importRegex.exec(source)) !== null) {
+      const dep = resolveRequire(resolved, match[1]);
+      if (dep) collectModule(dep);
+    }
+    // ESM: import '...' (side-effect only)
+    const sideEffectImport = /import\s+['"]([^'"]+)['"]/g;
+    while ((match = sideEffectImport.exec(source)) !== null) {
       const dep = resolveRequire(resolved, match[1]);
       if (dep) collectModule(dep);
     }
@@ -398,22 +561,34 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
   const npmAssemblyMap: Record<string, string> = {};
   if (npmDeps && npmDeps.length > 0) {
     for (const dep of npmDeps) {
-      console.log(`[tsclr] Compiling npm dependency: ${dep.name}@${dep.version}`);
+      console.log(`[tsclr] Compiling npm dependency: ${dep.name}@${dep.version} (${dep.moduleType})`);
       try {
         const dllName = `npmref-${dep.name.replace(/[^a-zA-Z0-9._-]/g, "_")}-${dep.version}`;
         const depDir = path.join(outDir, "..", ".npm-build", dllName);
         fs.mkdirSync(depDir, { recursive: true });
 
-        // Bundle the package (resolve internal requires into a single file)
-        const bundledSource = bundleNpmPackage(dep.entryFile, dep.packageDir);
-        const bundledPath = path.join(depDir, `${dllName}.js`);
-        fs.writeFileSync(bundledPath, bundledSource, "utf-8");
-
-        const depResult = compile({
-          inputFiles: [bundledPath],
-          assemblyName: dllName,
-          outputDir: depDir,
-        });
+        let depResult;
+        if (dep.moduleType === "esm") {
+          // ESM strategy: compile source files directly through TypeScript compiler.
+          const esmFiles = collectEsmFiles(dep.entryFile, dep.packageDir);
+          console.log(`[tsclr]   Collected ${esmFiles.length} ESM files`);
+          depResult = compile({
+            inputFiles: esmFiles,
+            assemblyName: dllName,
+            outputDir: depDir,
+          });
+        } else {
+          // CJS strategy (legacy fallback): bundle into single file, then compile.
+          const bundledSource = bundleNpmPackage(dep.entryFile, dep.packageDir);
+          const bundledPath = path.join(depDir, `${dllName}.js`);
+          fs.writeFileSync(bundledPath, bundledSource, "utf-8");
+          console.log(`[tsclr]   Bundled ${bundledSource.split('__modules[').length - 1} modules`);
+          depResult = compile({
+            inputFiles: [bundledPath],
+            assemblyName: dllName,
+            outputDir: depDir,
+          });
+        }
 
         // Write the npm dependency IL in its own directory
         const depIlPath = path.join(depDir, `${dllName}.il`);

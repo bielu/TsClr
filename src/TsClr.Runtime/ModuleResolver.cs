@@ -256,6 +256,16 @@ public class ModuleResolver
                 {
                     var value = (CilBinding.JSValue)bundleExportField.GetValue(null)!;
                     ns.Set("default", value);
+                    // Expose all properties of the bundle export as named exports
+                    // (ESM bundled modules store exports like { Foo, Bar } in module.exports)
+                    if (value.IsObject && value.AsObject() is CilBinding.JSObject exportObj)
+                    {
+                        foreach (var key in exportObj.OwnPropertyKeys())
+                        {
+                            if (key == "default") continue;
+                            ns.Set(key, exportObj.Get(key));
+                        }
+                    }
                 }
             }
 

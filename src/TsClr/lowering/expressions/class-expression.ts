@@ -1,0 +1,139 @@
+/**
+ * Class expression lowering.
+ * `const Foo = class extends Bar { ... }` → Function expression that constructs objects.
+ *
+ * Strategy: Convert to an IIFE that declares the class and returns the constructor.
+ * This reuses the ClassDecl statement handling in the emitter.
+ */
+
+import * as ts from "typescript";
+import type { IRExpression, IRClassMethod, IRClassProperty, IRFunctionDecl, IRStatement } from "../../ir/nodes";
+import type { ExpressionLowerer, LoweringContext } from "../lowerer";
+import { DYNAMIC } from "../lowerer";
+
+export const classExpressionLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isClassExpression(node),
+  lower: (node, ctx) => {
+    const cls = node as ts.ClassExpression;
+    const name = cls.name?.text ?? "$ClassExpr";
+
+    let superClass: IRExpression | null = null;
+    let ctor: IRFunctionDecl | null = null;
+    const methods: IRClassMethod[] = [];
+    const properties: IRClassProperty[] = [];
+    const staticMethods: IRClassMethod[] = [];
+    const staticProperties: IRClassProperty[] = [];
+
+    for (const clause of cls.heritageClauses ?? []) {
+      if (clause.token === ts.SyntaxKind.ExtendsKeyword && clause.types.length > 0) {
+        superClass = ctx.lowerExpression(clause.types[0].expression);
+      }
+    }
+
+    for (const member of cls.members) {
+      const isStatic = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.StaticKeyword));
+
+      if (ts.isConstructorDeclaration(member)) {
+        let body = member.body ? ctx.lowerStatements(member.body.statements) : [];
+        body = ctx.injectParamDestructuring(member.parameters, body);
+        const paramPropAssignments: IRStatement[] = [];
+        for (const param of member.parameters) {
+          const mods = ts.canHaveModifiers(param) ? ts.getModifiers(param) : undefined;
+          const isParamProp = mods?.some((m: ts.Modifier) =>
+            m.kind === ts.SyntaxKind.PublicKeyword || m.kind === ts.SyntaxKind.PrivateKeyword ||
+            m.kind === ts.SyntaxKind.ProtectedKeyword || m.kind === ts.SyntaxKind.ReadonlyKeyword
+          );
+          if (isParamProp && ts.isIdentifier(param.name)) {
+            paramPropAssignments.push({
+              kind: "ExpressionStmt",
+              expression: {
+                kind: "Assignment", op: "=", strategy: DYNAMIC,
+                target: {
+                  kind: "PropertyAccess", property: param.name.text, strategy: DYNAMIC,
+                  object: { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC },
+                },
+                value: { kind: "Identifier", name: param.name.text, binding: "local", strategy: DYNAMIC },
+              },
+            });
+          }
+        }
+        body = [...paramPropAssignments, ...body];
+        ctor = {
+          kind: "FunctionDecl", name: "constructor",
+          params: ctx.lowerParams(member.parameters),
+          body,
+          isArrow: false, isGenerator: false, isAsync: false,
+          closureCaptures: [], strategy: DYNAMIC,
+        };
+      } else if (ts.isMethodDeclaration(member)) {
+        const isComp = ts.isComputedPropertyName(member.name);
+        const method: IRClassMethod = {
+          name: member.name.getText(),
+          params: ctx.lowerParams(member.parameters),
+          body: member.body ? ctx.lowerStatements(member.body.statements) : [],
+          isComputed: isComp,
+          computedKey: isComp ? ctx.lowerExpression((member.name as ts.ComputedPropertyName).expression) : null,
+        };
+        if (isStatic) staticMethods.push(method); else methods.push(method);
+      } else if (ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)) {
+        const isGetter = ts.isGetAccessorDeclaration(member);
+        const method: IRClassMethod = {
+          name: (isGetter ? "$getter$" : "$setter$") + member.name.getText(),
+          params: isGetter ? [] : ctx.lowerParams(member.parameters),
+          body: member.body ? ctx.lowerStatements(member.body.statements) : [],
+          isComputed: false,
+        };
+        if (isStatic) staticMethods.push(method); else methods.push(method);
+      } else if (ts.isPropertyDeclaration(member)) {
+        const prop: IRClassProperty = {
+          name: member.name.getText(),
+          init: member.initializer ? ctx.lowerExpression(member.initializer) : null,
+          isComputed: ts.isComputedPropertyName(member.name),
+        };
+        if (isStatic) staticProperties.push(prop); else properties.push(prop);
+      }
+    }
+
+    // If there's a superclass, pass it as a parameter to an IIFE to ensure it's accessible.
+    // Otherwise, emit as a simple IIFE.
+    const superParamName = superClass ? "$super" : null;
+    const classDecl: IRStatement = {
+      kind: "ClassDecl", name,
+      superClass: superParamName
+        ? { kind: "Identifier", name: superParamName, binding: "local", strategy: DYNAMIC }
+        : superClass,
+      constructor: ctor,
+      methods, properties, staticMethods, staticProperties,
+    };
+
+    const iifeBody: IRStatement[] = [
+      classDecl,
+      {
+        kind: "Return",
+        value: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
+      },
+    ];
+
+    const params: { name: string; defaultValue: null; isRest: false; strategy: typeof DYNAMIC }[] =
+      superParamName ? [{ name: superParamName, defaultValue: null, isRest: false, strategy: DYNAMIC }] : [];
+    const args: IRExpression[] = superClass && superParamName ? [superClass] : [];
+
+    // Return as a call to a self-executing function
+    return {
+      kind: "Call", strategy: DYNAMIC,
+      callee: {
+        kind: "Function",
+        name: null,
+        params,
+        body: iifeBody,
+        isArrow: false,
+        isGenerator: false,
+        isAsync: false,
+        closureCaptures: [],
+        strategy: DYNAMIC,
+      },
+      thisArg: null,
+      args,
+    };
+  },
+};

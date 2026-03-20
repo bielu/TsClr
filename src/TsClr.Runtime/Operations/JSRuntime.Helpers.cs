@@ -163,6 +163,15 @@ public static partial class JSRuntime
         }
     }
 
+    // === Object.setPrototypeOf (static helper for emitter) ===
+    public static void SetPrototypeOf(JSValue target, JSValue proto)
+    {
+        if (target.IsObject && target.AsObject() is { } obj)
+        {
+            obj.SetPrototype(proto);
+        }
+    }
+
     // === instanceof (ES §7.3.22) ===
     public static bool InstanceOf(JSValue obj, JSValue constructor)
     {

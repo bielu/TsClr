@@ -53,6 +53,7 @@ import { regexLiteralLowerer } from "./expressions/regex";
 import { awaitExpressionLowerer } from "./expressions/async";
 import { bigintLiteralLowerer } from "./expressions/bigint";
 import { yieldExpressionLowerer } from "./expressions/yield";
+import { classExpressionLowerer } from "./expressions/class-expression";
 
 // === Statement lowerers registry (order matters — first match wins) ===
 const STATEMENT_LOWERERS: StatementLowerer[] = [
@@ -109,10 +110,11 @@ const EXPRESSION_LOWERERS: ExpressionLowerer[] = [
   callExpressionLowerer,
   newExpressionLowerer,
 
-  // Collections & functions
+  // Collections, functions & classes
   objectLiteralLowerer,
   arrayLiteralLowerer,
   functionExpressionLowerer,
+  classExpressionLowerer,
   taggedTemplateExpressionLowerer,
   templateExpressionLowerer,
 

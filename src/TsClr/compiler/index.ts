@@ -11,6 +11,19 @@ import { analyzeClosures } from "../lowering/closure-analyzer";
 import { CILEmitter, type EmitResult } from "../emit/emitter";
 import type { IRModule } from "../ir/nodes";
 
+function findCommonRoot(files: string[]): string {
+  if (files.length === 0) return "";
+  const parts = files.map(f => path.resolve(f).split(path.sep));
+  const common: string[] = [];
+  for (let i = 0; i < parts[0].length; i++) {
+    const segment = parts[0][i];
+    if (parts.every(p => p[i] === segment)) {
+      common.push(segment);
+    } else break;
+  }
+  return common.join(path.sep) || path.sep;
+}
+
 export interface CompileOptions {
   inputFiles: string[];
   assemblyName: string;
@@ -59,6 +72,11 @@ export function compile(options: CompileOptions): CompileResult {
   const lowerer = new AstToIR(checker);
   const modules: IRModule[] = [];
 
+  // Compute common root for unique module names (avoids collisions in multi-file packages)
+  const commonRoot = options.inputFiles.length > 1
+    ? findCommonRoot(options.inputFiles)
+    : path.dirname(options.inputFiles[0]);
+
   for (const inputFile of options.inputFiles) {
     const sourceFile = program.getSourceFile(inputFile);
     if (!sourceFile) {
@@ -66,7 +84,9 @@ export function compile(options: CompileOptions): CompileResult {
       continue;
     }
 
-    const moduleName = path.basename(inputFile, path.extname(inputFile));
+    // Use relative path from common root for unique module names
+    const relPath = path.relative(commonRoot, inputFile);
+    const moduleName = relPath.replace(/\.(ts|js|tsx|jsx)$/, "").replace(/[\/\\]/g, "_");
     const irModule = lowerer.lowerSourceFile(sourceFile, moduleName);
     analyzeClosures(irModule);
     modules.push(irModule);

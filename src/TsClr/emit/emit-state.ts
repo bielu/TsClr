@@ -47,6 +47,7 @@ export class EmitState {
   // Inline cache for property access
   inlineCacheCounter = 0;
   inlineCacheFields: string[] = [];
+  deferredStaticFields: string[] = [];
 
   // Property name string constants (propName → fieldName)
   propertyNameConstants = new Map<string, string>();

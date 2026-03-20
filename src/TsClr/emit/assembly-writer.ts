@@ -27,6 +27,14 @@ function isNodeBuiltin(specifier: string): boolean {
   return NODE_BUILTINS.has(specifier);
 }
 
+/** Check if a specifier is an external npm package (not a relative path, not a node built-in) */
+function isExternalNpmPackage(specifier: string): boolean {
+  if (specifier.startsWith("./") || specifier.startsWith("../") || specifier.startsWith("/")) return false;
+  if (isNodeBuiltin(specifier) || specifier.startsWith("node:")) return false;
+  // Bare specifiers that aren't Node built-ins are npm packages
+  return true;
+}
+
 export class AssemblyWriter {
   private classWriter: ClassWriter;
 
@@ -101,7 +109,9 @@ export class AssemblyWriter {
     // Build import bindings for this module
     this.s.importBindings = new Map();
     for (const imp of mod.imports) {
-      const isNative = imp.source.startsWith("node:") || isNodeBuiltin(imp.source);
+      // Native modules and external npm packages resolve at runtime via ModuleResolver
+      const isNative = imp.source.startsWith("node:") || isNodeBuiltin(imp.source)
+        || isExternalNpmPackage(imp.source);
       const sourceModName = imp.source.replace(/^\.\//, "").replace(/\.(ts|js|tsx|jsx)$/, "");
       const sourceModClass = sanitizeName(this.moduleClassName(sourceModName));
 
@@ -136,6 +146,12 @@ export class AssemblyWriter {
       this.s.functions.emitModuleFunction({ ...decl, name });
       this.s.pendingClosureSlotMap = undefined;
     }
+
+    // Emit deferred static fields (e.g., super class references for class expressions)
+    for (const field of this.s.deferredStaticFields) {
+      this.s.w.emit(field);
+    }
+    if (this.s.deferredStaticFields.length > 0) this.s.w.emitBlank();
 
     // Emit inline cache fields (one per property access site)
     for (const cacheField of this.s.inlineCacheFields) {
@@ -190,6 +206,7 @@ export class AssemblyWriter {
     this.s.inlineCacheCounter = 0;
     this.s.inlineCacheFields = [];
     this.s.propertyNameConstants = new Map();
+    this.s.deferredStaticFields = [];
 
     this.s.w.dedent();
     this.s.w.emit(`}`);
