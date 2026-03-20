@@ -73,6 +73,8 @@ export class AssemblyWriter {
     this.s.w.emit(`  extends [System.Runtime]System.Object`);
     this.s.w.emit(`{`);
     this.s.w.indent();
+    // Mark as compiled module for runtime discovery
+    this.s.w.emit(`.custom instance void [TsClr.Runtime]TsClr.Runtime.CompiledModuleAttribute::.ctor() = (01 00 00 00)`);
 
     // Static fields for module-level variables
     const moduleVars = this.collectModuleVars(mod.body);
@@ -112,8 +114,13 @@ export class AssemblyWriter {
       // Native modules and external npm packages resolve at runtime via ModuleResolver
       const isNative = imp.source.startsWith("node:") || isNodeBuiltin(imp.source)
         || isExternalNpmPackage(imp.source);
-      const sourceModName = imp.source.replace(/^\.\//, "").replace(/\.(ts|js|tsx|jsx)$/, "");
-      const sourceModClass = sanitizeName(this.moduleClassName(sourceModName));
+      const sourceModName = imp.source.replace(/^\.\//, "").replace(/\.\.\//g, "").replace(/\.(ts|js|tsx|jsx)$/, "");
+      // Resolve to actual class name via lookup (handles new namespace-based naming)
+      const sourceModClass = sanitizeName(
+        this.s.moduleNameLookup.get(sourceModName)
+        ?? this.s.moduleNameLookup.get(sourceModName.split("/").pop()!)
+        ?? this.moduleClassName(sourceModName)
+      );
 
       for (const binding of imp.bindings) {
         this.s.importBindings.set(binding.local, {
@@ -509,6 +516,7 @@ export class AssemblyWriter {
     this.s.w.emit(`{`);
     this.s.w.indent();
     this.s.w.emit(`.maxstack 1`);
+    // Initialize in order: dependencies first, entry module last
     for (const mod of this.s.modules) {
       const className = this.moduleClassName(mod.name);
       this.s.w.emit(`call void ${sanitizeName(className)}::'$Initialize'()`);
@@ -523,7 +531,11 @@ export class AssemblyWriter {
   }
 
   moduleClassName(moduleName: string): string {
-    return `TsClr.Modules.${moduleName.replace(/[\/\\\.]/g, "_")}`;
+    // Module names are now fully qualified (e.g., "Hono.Router.RegExpRouter.Node")
+    // Legacy names starting with "TsClr.Modules." pass through unchanged
+    if (moduleName.includes(".")) return moduleName;
+    // Fallback for bare names (backward compat)
+    return `TsClr.Modules.${moduleName.replace(/[\/\\]/g, "_")}`;
   }
 
   collectModuleVars(body: IRStatement[]): string[] {

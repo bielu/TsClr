@@ -1,3 +1,4 @@
+using System.Reflection;
 using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Builtins;
@@ -74,7 +75,9 @@ public class Error
             var method = frame.GetMethod();
             if (method == null) continue;
             var declaringType = method.DeclaringType?.FullName ?? "";
-            if (!declaringType.StartsWith("TsClr.Modules.")) continue;
+            // Filter to compiled module frames — identified by [CompiledModule] or legacy prefix
+            var hasAttr = method.DeclaringType?.GetCustomAttribute<CompiledModuleAttribute>() != null;
+            if (!hasAttr && !declaringType.StartsWith("TsClr.Modules.")) continue;
 
             var funcName = method.Name;
             var displayName = funcName == "$Initialize" ? "<module>" : funcName;
@@ -84,7 +87,7 @@ public class Error
             if (sourceLoc != null)
                 sb.AppendLine($"    at {displayName} ({sourceLoc})");
             else
-                sb.AppendLine($"    at {displayName} ({declaringType.Replace("TsClr.Modules.", "")})");
+                sb.AppendLine($"    at {displayName} ({declaringType})");
         }
 
         return sb.ToString().TrimEnd();

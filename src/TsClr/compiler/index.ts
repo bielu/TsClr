@@ -30,6 +30,15 @@ export interface CompileOptions {
   outputDir: string;
   /** Map of npm package name → compiled assembly DLL name (e.g. "express" → "npmref-express-4.18.2.dll") */
   npmAssemblyMap?: Record<string, string>;
+  /** Package name for namespace generation (from package.json "name" field) */
+  packageName?: string;
+}
+
+/** Sanitize a name for use as a .NET identifier — preserve original casing */
+function sanitizeModuleName(name: string): string {
+  return name
+    .replace(/^@/, "")         // strip npm scope @
+    .replace(/[^a-zA-Z0-9_.-]/g, "_"); // replace invalid chars
 }
 
 export interface CompileResult {
@@ -77,6 +86,9 @@ export function compile(options: CompileOptions): CompileResult {
     ? findCommonRoot(options.inputFiles)
     : path.dirname(options.inputFiles[0]);
 
+  // Package prefix for namespace — preserves original naming
+  const packagePrefix = sanitizeModuleName(options.packageName || options.assemblyName);
+
   for (const inputFile of options.inputFiles) {
     const sourceFile = program.getSourceFile(inputFile);
     if (!sourceFile) {
@@ -84,9 +96,14 @@ export function compile(options: CompileOptions): CompileResult {
       continue;
     }
 
-    // Use relative path from common root for unique module names
+    // Compute namespace-based module name: package.path.filename
+    // Preserves original TypeScript naming — no case conversion
     const relPath = path.relative(commonRoot, inputFile);
-    const moduleName = relPath.replace(/\.(ts|js|tsx|jsx)$/, "").replace(/[\/\\]/g, "_");
+    const baseName = relPath.replace(/\.(ts|js|tsx|jsx)$/, "");
+    const segments = baseName.split(/[\/\\]/)
+      .filter(s => s !== "dist" && s !== "src" && s !== "cjs" && s !== "esm" && s !== "lib") // strip common build dirs
+      .map(seg => sanitizeModuleName(seg));
+    const moduleName = packagePrefix + "." + segments.join(".");
     const irModule = lowerer.lowerSourceFile(sourceFile, moduleName);
     analyzeClosures(irModule);
     modules.push(irModule);
@@ -120,7 +137,8 @@ function generateImportsConfig(
 
   // Map module names to internal class references
   for (const mod of modules) {
-    const className = `TsClr.Modules.${mod.name.replace(/[\/\\\.]/g, "_")}`;
+    // Module names are now fully qualified (e.g., "MyApp.Index")
+    const className = mod.name;
     moduleInfos.push({ name: mod.name, class: className, source: mod.fileName });
 
     // Add internal import mappings (relative imports resolve to internal modules)
@@ -133,9 +151,12 @@ function generateImportsConfig(
     for (const imp of mod.imports) {
       const specifier = imp.source;
       if (specifier.startsWith("./") || specifier.startsWith("../")) {
-        // Relative import — map to internal module
-        const targetName = specifier.replace(/^\.\//, "").replace(/\.(ts|js|tsx|jsx)$/, "");
-        const targetClass = `TsClr.Modules.${targetName.replace(/[\/\\\.]/g, "_")}`;
+        // Relative import — find the matching module by filename
+        const targetBase = specifier.replace(/^\.\//, "").replace(/\.\.\//g, "").replace(/\.(ts|js|tsx|jsx)$/, "");
+        const matchMod = modules.find(m =>
+          m.name.endsWith(sanitizeModuleName(targetBase)) || m.name.endsWith(sanitizeModuleName(targetBase.split("/").pop()!))
+        );
+        const targetClass = matchMod ? matchMod.name : mod.name; // fallback to self
         imports[specifier] = `internal:${targetClass}`;
       } else if (specifier.startsWith("node:") || isNodeBuiltin(specifier)) {
         // Node built-in
@@ -150,9 +171,7 @@ function generateImportsConfig(
     }
   }
 
-  const entryModule = modules.length > 0
-    ? `TsClr.Modules.${modules[modules.length - 1].name.replace(/[\/\\\.]/g, "_")}`
-    : "";
+  const entryModule = modules.length > 0 ? modules[modules.length - 1].name : "";
 
   return {
     imports,

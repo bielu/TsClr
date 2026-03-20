@@ -114,8 +114,9 @@ public class Bootstrapper
         foreach (var frame in frames)
         {
             var trimmed = frame.Trim();
-            // Only include compiled TypeScript module frames
-            if (!trimmed.Contains("TsClr.Modules.")) continue;
+            // Only include compiled TypeScript module frames — skip runtime internals
+            if (trimmed.Contains("TsClr.Runtime.") || trimmed.Contains("TsClr.EntryPoint")
+                || trimmed.Contains("System.") || !trimmed.Contains("$")) continue;
 
             var methodPart = trimmed;
             var atIdx = methodPart.IndexOf("at ");

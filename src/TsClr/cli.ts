@@ -576,6 +576,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
             inputFiles: esmFiles,
             assemblyName: dllName,
             outputDir: depDir,
+            packageName: dep.name,
           });
         } else {
           // CJS strategy (legacy fallback): bundle into single file, then compile.
@@ -587,6 +588,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
             inputFiles: [bundledPath],
             assemblyName: dllName,
             outputDir: depDir,
+            packageName: dep.name,
           });
         }
 

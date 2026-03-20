@@ -48,6 +48,8 @@ export class EmitState {
   inlineCacheCounter = 0;
   inlineCacheFields: string[] = [];
   deferredStaticFields: string[] = [];
+  /** Maps raw module file names/paths to fully qualified class names */
+  moduleNameLookup = new Map<string, string>();
 
   // Property name string constants (propName → fieldName)
   propertyNameConstants = new Map<string, string>();

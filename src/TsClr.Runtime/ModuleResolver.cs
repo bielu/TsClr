@@ -1,3 +1,4 @@
+using System.Reflection;
 using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime;
@@ -134,12 +135,13 @@ public class ModuleResolver
             return CreateModuleNamespace(mod);
         }
 
-        // Try with various name normalizations
+        // Try with various name normalizations (including legacy TsClr.Modules. prefix)
         var normalizedNames = new[]
         {
             moduleName,
             moduleName.Replace("TsClr.Modules.", ""),
             moduleName.Replace(".", "_"),
+            "TsClr.Modules." + moduleName,
         };
 
         foreach (var name in normalizedNames)
@@ -223,11 +225,14 @@ public class ModuleResolver
 
             if (assembly == null) return JSValue.Undefined;
 
-            // Find module classes in the assembly (TsClr.Modules.*)
+            // Find module classes in the assembly — identified by [CompiledModule] attribute
+            // or legacy TsClr.Modules.* prefix
             var ns = new CilBinding.JSObject();
             foreach (var type in assembly.GetTypes())
             {
-                if (!type.FullName?.StartsWith("TsClr.Modules.") ?? true) continue;
+                var isModule = type.GetCustomAttribute<CompiledModuleAttribute>() != null
+                    || (type.FullName?.StartsWith("TsClr.Modules.") ?? false);
+                if (!isModule) continue;
 
                 // Call $Initialize if it exists (catch errors — npm modules may use unsupported JS features)
                 var initMethod = type.GetMethod("$Initialize",

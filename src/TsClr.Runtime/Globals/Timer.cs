@@ -39,6 +39,21 @@ public class Timer(EventLoop loop)
     [JSExport("clearInterval")]
     public void ClearInterval(double id) => loop.ClearInterval((int)id);
 
+    [JSExport("setImmediate")]
+    public double SetImmediate(JSValue[] args)
+    {
+        var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+        if (!callback.IsCallable)
+            throw new JSTypeError("setImmediate callback is not a function");
+        var callArgs = args.Length > 1 ? args[1..] : Array.Empty<JSValue>();
+        // setImmediate runs on the next event loop iteration — use microtask for immediate dispatch
+        loop.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, callArgs));
+        return 0; // no cancel ID needed for microtask-based immediate
+    }
+
+    [JSExport("clearImmediate")]
+    public void ClearImmediate(double id) => loop.ClearTimeout((int)id);
+
     [JSExport("queueMicrotask")]
     public void QueueMicrotask(JSValue callback)
     {

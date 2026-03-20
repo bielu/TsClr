@@ -13,10 +13,31 @@ namespace TsClr.Node;
 [JSExport(Module = "http")]
 public static class Http
 {
-    public static HttpServer CreateServer(JSValue[] args)
+    public static JSValue CreateServer(JSValue[] args)
     {
         var handler = args.Length > 0 ? args[0] : JSValue.Undefined;
-        return new HttpServer(handler);
+        var server = new HttpServer(handler);
+
+        // Create a JSObject wrapper with methods exposed directly
+        var realm = TsClr.Runtime.Environment.Realm.Current;
+        var obj = realm.CreateObject();
+        obj.DefineMethod("listen", (_, a) => server.Listen(a));
+        obj.DefineMethod("close", (_, a) => { server.Close(a); return JSValue.Undefined; });
+        obj.DefineMethod("on", (_, a) => {
+            if (a.Length >= 2) server.On(a[0].ToStringJS(), a[1]);
+            return JSValue.FromObject(obj);
+        });
+        obj.DefineMethod("once", (_, a) => {
+            if (a.Length >= 2) server.Once(a[0].ToStringJS(), a[1]);
+            return JSValue.FromObject(obj);
+        });
+        obj.DefineMethod("emit", (_, a) => {
+            server.Emit(a);
+            return JSValue.FromObject(obj);
+        });
+        obj.Set("listening", false);
+
+        return JSValue.FromObject(obj);
     }
 
     public static JSValue Get(JSValue[] args)
@@ -206,19 +227,29 @@ public class HttpServer : EventEmitter
 
     public bool Listening => _listening;
 
-    public HttpServer Listen(JSValue[] args)
+    public JSValue Listen(JSValue[] args)
     {
         var port = args.Length > 0 ? (int)args[0].ToNumber() : 3000;
         var hostname = args.Length > 1 && args[1].IsString ? args[1].ToStringJS() : "0.0.0.0";
         var callback = args.Length > 0 && args[^1].IsCallable ? args[^1] : JSValue.Undefined;
 
         _listener = new HttpListener();
-        _listener.Prefixes.Add($"http://{(hostname == "0.0.0.0" ? "+" : hostname)}:{port}/");
+        // HttpListener uses "+" for all-interfaces, "localhost" for loopback.
+        // Map Node.js conventions: 0.0.0.0 → try "+", fallback to "localhost"
+        var listenHost = hostname == "0.0.0.0" ? "+" : hostname;
+        _listener.Prefixes.Add($"http://{listenHost}:{port}/");
         _cts = new CancellationTokenSource();
 
         try
         {
-            _listener.Start();
+            try { _listener.Start(); }
+            catch (HttpListenerException) when (listenHost == "+")
+            {
+                // "+" requires admin on macOS — fall back to localhost
+                _listener.Prefixes.Clear();
+                _listener.Prefixes.Add($"http://localhost:{port}/");
+                _listener.Start();
+            }
             _listening = true;
             EventLoop.Current?.Ref();
 
@@ -235,7 +266,7 @@ public class HttpServer : EventEmitter
             Emit([JSValue.FromString("error"), Fs.CreateNodeError(ex)]);
         }
 
-        return this;
+        return JSValue.Undefined; // return self — the Wrap mechanism handles this
     }
 
     public void Close(JSValue[] args)
@@ -257,7 +288,10 @@ public class HttpServer : EventEmitter
             try
             {
                 var ctx = await _listener.GetContextAsync();
-                loop?.EnqueueMicrotask(() => HandleRequest(ctx));
+                if (loop != null)
+                    loop.EnqueueMicrotask(() => HandleRequest(ctx));
+                else
+                    HandleRequest(ctx);
             }
             catch (HttpListenerException) { break; }
             catch (ObjectDisposedException) { break; }
@@ -360,7 +394,24 @@ public class HttpServer : EventEmitter
 
         // Call the request handler
         if (_requestHandler.IsCallable)
-            _requestHandler.Call(JSValue.Undefined, [req, res]);
+        {
+            try { _requestHandler.Call(JSValue.Undefined, [req, res]); }
+            catch (Exception ex)
+            {
+                var msg = ex is System.Reflection.TargetInvocationException tie
+                    ? tie.InnerException?.Message ?? ex.Message : ex.Message;
+                Console.Error.WriteLine($"[tsclr] Request handler error: {msg}");
+                Console.Error.WriteLine(ex.InnerException?.StackTrace ?? ex.StackTrace);
+                try
+                {
+                    ctx.Response.StatusCode = 500;
+                    var errorBytes = System.Text.Encoding.UTF8.GetBytes($"Internal Server Error: {msg}");
+                    ctx.Response.OutputStream.Write(errorBytes);
+                    ctx.Response.Close();
+                }
+                catch { }
+            }
+        }
 
         Emit([JSValue.FromString("request"), req, res]);
     }
