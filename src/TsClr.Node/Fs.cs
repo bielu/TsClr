@@ -65,8 +65,8 @@ public static class Fs
         var force = false;
         if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            recursive = args[1].AsObject().Get("recursive").ToBoolean();
-            force = args[1].AsObject().Get("force").ToBoolean();
+            recursive = args[1].AsObject().TsClrGet("recursive").ToBoolean();
+            force = args[1].AsObject().TsClrGet("force").ToBoolean();
         }
         try
         {
@@ -331,7 +331,7 @@ public static class Fs
         if (opt.Type == JSType.String) enc = opt.ToStringJS();
         else if (opt.Type == JSType.Object)
         {
-            var encProp = opt.Get("encoding");
+            var encProp = opt.TsClrGet("encoding");
             if (!encProp.IsNullOrUndefined) enc = encProp.ToStringJS();
         }
         return enc != null ? EncodingHelper.ResolveEncoding(enc) : null;
@@ -341,8 +341,8 @@ public static class Fs
     internal static JSValue CreateNodeError(Exception ex)
     {
         var err = Realm.Current.CreateObject();
-        err.Set("message", ex.Message);
-        err.Set("code", ex switch
+        err.TsClrSet("message", ex.Message);
+        err.TsClrSet("code", ex switch
         {
             FileNotFoundException => "ENOENT",
             DirectoryNotFoundException => "ENOENT",
@@ -358,7 +358,7 @@ public static class Fs
 /// fs.statSync() result.
 /// </summary>
 [JSExport]
-public class FsStat
+public class FsStat : JSObject
 {
     private readonly bool _isFile;
     private readonly bool _isDir;
@@ -400,9 +400,9 @@ public class FsWriteStream : NodeWritable
         byte[] bytes;
         if (chunk.IsString)
             bytes = System.Text.Encoding.UTF8.GetBytes(chunk.AsString());
-        else if (chunk.IsObject)
+        else
         {
-            var backing = chunk.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
+            var backing = NodeBuffer.Extract(chunk);
             if (backing != null)
             {
                 bytes = new byte[backing.Length];
@@ -410,7 +410,6 @@ public class FsWriteStream : NodeWritable
             }
             else bytes = System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS());
         }
-        else bytes = System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS());
         _fs.Write(bytes);
         _fs.Flush();
     }

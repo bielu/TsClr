@@ -64,18 +64,18 @@ public class SymbolConstructor : ICreatePrototype
         var ctor = new JSFunction(Call, "Symbol", 0);
 
         // Install well-known symbols as static properties
-        ctor.Set("iterator", Iterator);
-        ctor.Set("asyncIterator", AsyncIterator);
-        ctor.Set("hasInstance", HasInstance);
-        ctor.Set("toPrimitive", ToPrimitive);
-        ctor.Set("toStringTag", ToStringTag);
-        ctor.Set("dispose", Dispose);
+        ctor.TsClrSet("iterator", Iterator);
+        ctor.TsClrSet("asyncIterator", AsyncIterator);
+        ctor.TsClrSet("hasInstance", HasInstance);
+        ctor.TsClrSet("toPrimitive", ToPrimitive);
+        ctor.TsClrSet("toStringTag", ToStringTag);
+        ctor.TsClrSet("dispose", Dispose);
 
         // Install static methods
         ctor.DefineMethod("for", ForMethod, 1);
         ctor.DefineMethod("keyFor", KeyForMethod, 1);
 
-        realm.GlobalObject.Set("Symbol", ctor);
+        realm.GlobalObject.TsClrSet("Symbol", ctor);
     }
 
     private static JSValue Call(JSValue thisArg, JSValue[] args)

@@ -10,7 +10,7 @@ public class ObjectStatics : ICreatePrototype
 {
     public static void Register(Environment.Realm realm)
     {
-        realm.GlobalObject.Set("Object", Create());
+        realm.GlobalObject.TsClrSet("Object", Create());
     }
 
     private static JSFunction Create()
@@ -46,7 +46,7 @@ public class ObjectStatics : ICreatePrototype
         objectCtor.DefineMethod("groupBy", GroupBy, 2);
 
         // Object.prototype — set it on the constructor
-        objectCtor.Set("prototype", Environment.Realm.Current.ObjectPrototype);
+        objectCtor.TsClrSet("prototype", Environment.Realm.Current.ObjectPrototype);
 
         return objectCtor;
     }
@@ -152,7 +152,7 @@ public class ObjectStatics : ICreatePrototype
                 {
                     if (entry.Value.Enumerable)
                     {
-                        targetObj.Set(entry.Key,
+                        targetObj.TsClrSet(entry.Key,
                             entry.Value.Value ?? JSValue.Undefined);
                     }
                 }
@@ -201,7 +201,7 @@ public class ObjectStatics : ICreatePrototype
         {
             foreach (var key in propsObj.OwnPropertyKeys())
             {
-                var descObj = propsObj.Get(key);
+                var descObj = propsObj.TsClrGet(key);
                 if (descObj.Type == JSType.Object && descObj.AsObject() is JSObject descJsObj)
                 {
                     var desc = ToPropertyDescriptor(descJsObj);
@@ -300,7 +300,7 @@ public class ObjectStatics : ICreatePrototype
         var propsObj = args[1].AsObject();
         foreach (var key in propsObj.OwnPropertyKeys())
         {
-            var descVal = propsObj.Get(key);
+            var descVal = propsObj.TsClrGet(key);
             if (descVal.Type == JSType.Object && descVal.AsObject() is JSObject descObj)
             {
                 var desc = ToPropertyDescriptor(descObj);
@@ -375,7 +375,7 @@ public class ObjectStatics : ICreatePrototype
                 if (entry.AsArray() is { } pair && pair.ArrayLength >= 2)
                 {
                     var key = pair.GetIndex(0).ToStringJS();
-                    obj.Set(key, pair.GetIndex(1));
+                    obj.TsClrSet(key, pair.GetIndex(1));
                 }
             }
         }
@@ -404,11 +404,11 @@ public class ObjectStatics : ICreatePrototype
             {
                 var elem = arr.GetIndex(i);
                 var key = keyFn.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]).ToStringJS();
-                var group = result.Get(key);
+                var group = result.TsClrGet(key);
                 if (group.IsNullOrUndefined)
                 {
                     group = JSValue.FromObject(realm.CreateArray());
-                    result.Set(key, group);
+                    result.TsClrSet(key, group);
                 }
                 ((JSArray)group.AsObject()).Push(elem);
             }
@@ -425,33 +425,33 @@ public class ObjectStatics : ICreatePrototype
     {
         var desc = new PropertyDescriptor();
 
-        var valueVal = obj.Get("value");
-        if (valueVal.Type != JSType.Undefined || obj.Has("value"))
+        var valueVal = obj.TsClrGet("value");
+        if (valueVal.Type != JSType.Undefined || obj.TsClrHas("value"))
             desc.Value = valueVal;
 
-        var writableVal = obj.Get("writable");
-        if (writableVal.Type != JSType.Undefined || obj.Has("writable"))
+        var writableVal = obj.TsClrGet("writable");
+        if (writableVal.Type != JSType.Undefined || obj.TsClrHas("writable"))
             desc.Writable = writableVal.ToBoolean();
         else
             desc.Writable = false;
 
-        var enumerableVal = obj.Get("enumerable");
-        if (enumerableVal.Type != JSType.Undefined || obj.Has("enumerable"))
+        var enumerableVal = obj.TsClrGet("enumerable");
+        if (enumerableVal.Type != JSType.Undefined || obj.TsClrHas("enumerable"))
             desc.Enumerable = enumerableVal.ToBoolean();
         else
             desc.Enumerable = false;
 
-        var configurableVal = obj.Get("configurable");
-        if (configurableVal.Type != JSType.Undefined || obj.Has("configurable"))
+        var configurableVal = obj.TsClrGet("configurable");
+        if (configurableVal.Type != JSType.Undefined || obj.TsClrHas("configurable"))
             desc.Configurable = configurableVal.ToBoolean();
         else
             desc.Configurable = false;
 
-        var getVal = obj.Get("get");
+        var getVal = obj.TsClrGet("get");
         if (getVal.AsFunction() is { } getter)
             desc.Getter = getter;
 
-        var setVal = obj.Get("set");
+        var setVal = obj.TsClrGet("set");
         if (setVal.AsFunction() is { } setter)
             desc.Setter = setter;
 
@@ -467,16 +467,16 @@ public class ObjectStatics : ICreatePrototype
         var obj = realm.CreateObject();
         if (desc.IsAccessorDescriptor)
         {
-            obj.Set("get", desc.Getter ?? (JSValue)JSValue.Undefined);
-            obj.Set("set", desc.Setter ?? (JSValue)JSValue.Undefined);
+            obj.TsClrSet("get", desc.Getter ?? (JSValue)JSValue.Undefined);
+            obj.TsClrSet("set", desc.Setter ?? (JSValue)JSValue.Undefined);
         }
         else
         {
-            obj.Set("value", desc.Value ?? JSValue.Undefined);
-            obj.Set("writable", JSValue.FromBool(desc.Writable));
+            obj.TsClrSet("value", desc.Value ?? JSValue.Undefined);
+            obj.TsClrSet("writable", JSValue.FromBool(desc.Writable));
         }
-        obj.Set("enumerable", JSValue.FromBool(desc.Enumerable));
-        obj.Set("configurable", JSValue.FromBool(desc.Configurable));
+        obj.TsClrSet("enumerable", JSValue.FromBool(desc.Enumerable));
+        obj.TsClrSet("configurable", JSValue.FromBool(desc.Configurable));
         return obj;
     }
 

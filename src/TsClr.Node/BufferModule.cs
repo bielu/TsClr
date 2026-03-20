@@ -14,8 +14,5 @@ public static class BufferModule
     // The Buffer constructor is already available as a global.
     // This module just provides it as a named export for require('buffer').
     [JSExport("Buffer")]
-    public static JSValue GetBuffer()
-    {
-        return Realm.Current.GlobalObject.Get("Buffer");
-    }
+    public static JSValue Buffer => Realm.Current.GlobalObject.TsClrGet("Buffer");
 }

@@ -8,7 +8,7 @@ namespace TsClr.Runtime.WebApis;
 ///   const cs = new CompressionStream("gzip");
 /// </summary>
 [JSExport("CompressionStream")]
-public class CompressionStream
+public class CompressionStream : JSObject
 {
     private readonly string _format;
     private readonly List<byte> _inputChunks = new();
@@ -39,7 +39,7 @@ public class CompressionStream
 ///   const ds = new DecompressionStream("gzip");
 /// </summary>
 [JSExport("DecompressionStream")]
-public class DecompressionStream
+public class DecompressionStream : JSObject
 {
     private readonly string _format;
     private readonly List<byte> _inputChunks = new();
@@ -68,14 +68,14 @@ public class DecompressionStream
     }
 }
 
-[JSExport] public class StreamWritable
+[JSExport] public class StreamWritable : JSObject
 {
     private readonly List<byte> _chunks;
     internal StreamWritable(List<byte> chunks) => _chunks = chunks;
     public StreamWriter GetWriter() => new(_chunks);
 }
 
-[JSExport] public class StreamWriter
+[JSExport] public class StreamWriter : JSObject
 {
     private readonly List<byte> _chunks;
     internal StreamWriter(List<byte> chunks) => _chunks = chunks;
@@ -88,14 +88,14 @@ public class DecompressionStream
     public void Close() { }
 }
 
-[JSExport] public class StreamReadable
+[JSExport] public class StreamReadable : JSObject
 {
     private readonly Func<byte[]?> _produce;
     internal StreamReadable(Func<byte[]?> produce) => _produce = produce;
     public StreamReader GetReader() => new(_produce);
 }
 
-[JSExport] public class StreamReader
+[JSExport] public class StreamReader : JSObject
 {
     private readonly Func<byte[]?> _produce;
     internal StreamReader(Func<byte[]?> produce) => _produce = produce;
@@ -106,9 +106,9 @@ public class DecompressionStream
         {
             var arr = r.CreateArray();
             foreach (var b in chunk) arr.Push(JSValue.FromDouble(b));
-            result.Set("value", JSValue.FromObject(arr)); result.Set("done", JSValue.False);
+            result.TsClrSet("value", JSValue.FromObject(arr)); result.TsClrSet("done", JSValue.False);
         }
-        else { result.Set("value", JSValue.Undefined); result.Set("done", JSValue.True); }
+        else { result.TsClrSet("value", JSValue.Undefined); result.TsClrSet("done", JSValue.True); }
         return JSValue.FromObject(result);
     }
 }

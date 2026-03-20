@@ -82,12 +82,28 @@ public static class Functions
             var resolved = resolver.Resolve(specifier);
             if (!resolved.IsNullOrUndefined)
             {
-                // For modules that have a "default" export, return that (CommonJS convention)
-                if (resolved.IsObject)
+                // CJS convention: if module has a "default" export, return it as the
+                // module value. But also copy named exports onto it so callers can
+                // do require('pkg').namedExport — matching Node.js CJS behavior.
+                if (resolved.IsObject && resolved.AsObject() is { } ns)
                 {
-                    var defaultExport = resolved.AsObject().Get("default");
-                    if (!defaultExport.IsNullOrUndefined)
+                    var defaultExport = ns.TsClrGet("default");
+                    if (!defaultExport.IsNullOrUndefined && defaultExport.IsObject)
+                    {
+                        // Copy named exports onto the default export object
+                        foreach (var key in ns.OwnPropertyKeys())
+                        {
+                            if (key == "default") continue;
+                            var val = ns.TsClrGet(key);
+                            if (!val.IsNullOrUndefined)
+                                defaultExport.AsObject()?.TsClrSet(key, val);
+                        }
                         return defaultExport;
+                    }
+                    else if (!defaultExport.IsNullOrUndefined)
+                    {
+                        return defaultExport;
+                    }
                 }
                 return resolved;
             }
@@ -98,7 +114,7 @@ public static class Functions
             {
                 if (npmResult.IsObject)
                 {
-                    var defaultExport = npmResult.AsObject().Get("default");
+                    var defaultExport = npmResult.AsObject().TsClrGet("default");
                     if (!defaultExport.IsNullOrUndefined)
                         return defaultExport;
                 }

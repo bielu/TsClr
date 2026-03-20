@@ -125,7 +125,7 @@ public class WorkerPort : EventEmitter
 /// MessageChannel — creates a pair of linked MessagePorts.
 /// </summary>
 [JSExport("MessageChannel", Module = "worker_threads")]
-public class MessageChannel
+public class MessageChannel : JSObject
 {
     public WorkerPort Port1 { get; }
     public WorkerPort Port2 { get; }

@@ -9,7 +9,7 @@ namespace TsClr.Runtime.WebApis;
 ///   evt.preventDefault()
 /// </summary>
 [JSExport("Event")]
-public class Event
+public class Event : JSObject
 {
     public string Type { get; }
     public bool Bubbles { get; }
@@ -26,8 +26,8 @@ public class Event
     {
         Type = args.Length > 0 ? args[0].ToStringJS() : "";
         var options = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
-        Bubbles = options?.Get("bubbles").ToBoolean() ?? false;
-        Cancelable = options?.Get("cancelable").ToBoolean() ?? false;
+        Bubbles = options?.TsClrGet("bubbles").ToBoolean() ?? false;
+        Cancelable = options?.TsClrGet("cancelable").ToBoolean() ?? false;
     }
 
     internal Event(string type, bool bubbles = false, bool cancelable = false)
@@ -58,7 +58,7 @@ public class CustomEvent : Event
     public CustomEvent(JSValue[] args) : base(args)
     {
         var options = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
-        Detail = options?.Get("detail") ?? JSValue.Null;
+        Detail = options?.TsClrGet("detail") ?? JSValue.Null;
     }
 }
 
@@ -68,7 +68,7 @@ public class CustomEvent : Event
 ///   target.dispatchEvent(new Event("click"));
 /// </summary>
 [JSExport("EventTarget")]
-public class EventTargetBinding
+public class EventTargetBinding : JSObject
 {
     private readonly Dictionary<string, List<JSValue>> _listeners = new();
 
@@ -112,15 +112,15 @@ public class EventTargetBinding
         }
 
         // Fallback: plain JSObject event
-        evtObj.Set("target", selfValue);
-        evtObj.Set("currentTarget", selfValue);
+        evtObj.TsClrSet("target", selfValue);
+        evtObj.TsClrSet("currentTarget", selfValue);
 
-        var type = evtObj.Get("type").ToStringJS();
+        var type = evtObj.TsClrGet("type").ToStringJS();
         if (_listeners.TryGetValue(type, out var listeners))
         {
             foreach (var listener in listeners.ToArray())
                 listener.Call(selfValue, [evtValue]);
         }
-        return !evtObj.Get("defaultPrevented").ToBoolean();
+        return !evtObj.TsClrGet("defaultPrevented").ToBoolean();
     }
 }

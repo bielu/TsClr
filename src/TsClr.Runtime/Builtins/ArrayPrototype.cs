@@ -10,7 +10,7 @@ public class ArrayPrototype : ICreatePrototype
 {
     public static void Register(Environment.Realm realm)
     {
-        realm.GlobalObject.Set("Array", CreateConstructor());
+        realm.GlobalObject.TsClrSet("Array", CreateConstructor());
     }
 
     public static JSObject Create()
@@ -154,12 +154,12 @@ public class ArrayPrototype : ICreatePrototype
         }
         else if (thisArg.IsObject)
         {
-            var lengthVal = thisArg.Get("length");
+            var lengthVal = thisArg.TsClrGet("length");
             var len = lengthVal.IsNumber ? (int)lengthVal.ToNumber() : 0;
             var start = args.Length > 0 ? NormalizeIndex((int)args[0].ToNumber(), len) : 0;
             var end = args.Length > 1 ? NormalizeIndex((int)args[1].ToNumber(), len) : len;
             for (int i = start; i < end && i < len; i++)
-                result.Push(thisArg.Get(JSValue.FromDouble(i)));
+                result.Push(thisArg.TsClrGet(JSValue.FromDouble(i)));
         }
         return result;
     }
@@ -395,7 +395,7 @@ public class ArrayPrototype : ICreatePrototype
             newElements.Add(arr.GetIndex(i));
 
         // Replace all elements in-place
-        arr.Set("length", 0);
+        arr.TsClrSet("length", 0);
         for (int i = 0; i < newElements.Count; i++)
             arr.SetIndex(i, newElements[i]);
 

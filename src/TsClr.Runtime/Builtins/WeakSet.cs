@@ -8,7 +8,7 @@ namespace TsClr.Runtime.Builtins;
 ///   ws.has(obj)  // true
 /// </summary>
 [JSExport("WeakSet")]
-public class WeakSet
+public class WeakSet : JSObject
 {
     private readonly HashSet<int> _store = new();
 

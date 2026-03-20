@@ -11,7 +11,7 @@ public class ProxyConstructor : ICreatePrototype
     {
         var ctor = new JSFunction(Call, Construct, "Proxy", 2);
         ctor.DefineMethod("revocable", (_, args) => Revocable(Environment.Realm.Current, args), 2);
-        realm.GlobalObject.Set("Proxy", ctor);
+        realm.GlobalObject.TsClrSet("Proxy", ctor);
     }
 
     private static JSValue Call(JSValue thisArg, JSValue[] args)
@@ -35,8 +35,8 @@ public class ProxyConstructor : ICreatePrototype
 
         var proxy = new JSProxy(target, handler);
         var result = realm.CreateObject();
-        result.Set("proxy", proxy);
-        result.Set("revoke", new JSNativeFunction(Revoke));
+        result.TsClrSet("proxy", proxy);
+        result.TsClrSet("revoke", new JSNativeFunction(Revoke));
         return result;
     }
 

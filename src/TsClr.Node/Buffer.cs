@@ -10,9 +10,20 @@ namespace TsClr.Node;
 /// Instance methods go on the prototype via ICreatePrototype.
 /// </summary>
 [JSExport("Buffer")]
-public class NodeBuffer
+public class NodeBuffer : JSObject
 {
     internal readonly byte[] Data;
+
+    /// <summary>
+    /// Extract a NodeBuffer from a JSValue — handles both JSObject subclass (new) and [[Backing]] (legacy) patterns.
+    /// </summary>
+    internal static NodeBuffer? Extract(JSValue val)
+    {
+        if (!val.IsObject) return null;
+        var obj = val.AsObject();
+        if (obj is NodeBuffer nb) return nb;
+        return obj.GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
+    }
     internal readonly int Offset;
     internal readonly int Length;
 
@@ -56,7 +67,7 @@ public class NodeBuffer
     {
         // copy(target[, targetStart[, sourceStart[, sourceEnd]]])
         if (args.Length == 0) return 0;
-        var targetBacking = args[0].IsObject ? args[0].AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer : null;
+        var targetBacking = Extract(args[0]);
         if (targetBacking == null) return 0;
         var targetStart = args.Length > 1 ? (int)args[1].ToNumber() : 0;
         var sourceStart = args.Length > 2 ? (int)args[2].ToNumber() : 0;
@@ -94,7 +105,7 @@ public class NodeBuffer
     public bool Equals(JSValue[] args)
     {
         if (args.Length == 0) return false;
-        var other = args[0].IsObject ? args[0].AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer : null;
+        var other = Extract(args[0]);
         if (other == null || other.Length != Length) return false;
         for (int i = 0; i < Length; i++)
             if (Data[Offset + i] != other.Data[other.Offset + i]) return false;
@@ -104,7 +115,7 @@ public class NodeBuffer
     public double Compare(JSValue[] args)
     {
         if (args.Length == 0) return 0;
-        var other = args[0].IsObject ? args[0].AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer : null;
+        var other = Extract(args[0]);
         if (other == null) return 0;
         var minLen = Math.Min(Length, other.Length);
         for (int i = 0; i < minLen; i++)
@@ -118,11 +129,11 @@ public class NodeBuffer
     public JSValue ToJSON()
     {
         var obj = Realm.Current.CreateObject();
-        obj.Set("type", "Buffer");
+        obj.TsClrSet("type", "Buffer");
         var arr = Realm.Current.CreateArray();
         for (int i = 0; i < Length; i++)
             arr.Push(JSValue.FromDouble(Data[Offset + i]));
-        obj.Set("data", arr);
+        obj.TsClrSet("data", arr);
         return obj;
     }
 
@@ -221,7 +232,7 @@ public class NodeBuffer
         // Buffer.from(buffer) — copy
         if (first.IsObject)
         {
-            var backing = first.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
+            var backing = Extract(first);
             if (backing != null)
             {
                 var copy = new byte[backing.Length];
@@ -254,7 +265,7 @@ public class NodeBuffer
                 var item = buffers.GetIndex(i);
                 if (item.IsObject)
                 {
-                    var backing = item.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
+                    var backing = Extract(item);
                     if (backing != null)
                     {
                         for (int j = 0; j < backing.Length; j++)
@@ -275,7 +286,8 @@ public class NodeBuffer
     {
         if (args.Length == 0) return false;
         if (args[0].IsObject)
-            return args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is NodeBuffer;
+            return args[0].AsObject() is NodeBuffer
+                || args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is NodeBuffer;
         return false;
     }
 
@@ -293,8 +305,8 @@ public class NodeBuffer
     public static double CompareStatic(JSValue[] args)
     {
         if (args.Length < 2) return 0;
-        var a = args[0].IsObject ? args[0].AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer : null;
-        var b = args[1].IsObject ? args[1].AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer : null;
+        var a = Extract(args[0]);
+        var b = Extract(args[1]);
         if (a == null || b == null) return 0;
         return a.Compare([args[1]]);
     }

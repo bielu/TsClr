@@ -31,7 +31,7 @@ public class WritableStreamData
 /// Controller passed to ReadableStream's underlyingSource.start(controller).
 /// </summary>
 [JSExport]
-public class ReadableStreamController
+public class ReadableStreamController : JSObject
 {
     private readonly ReadableStreamData _data;
 
@@ -71,7 +71,7 @@ public class ReadableStreamController
 /// Reader returned by ReadableStream.getReader().
 /// </summary>
 [JSExport]
-public class ReadableStreamReader
+public class ReadableStreamReader : JSObject
 {
     private readonly ReadableStreamData _data;
 
@@ -86,15 +86,15 @@ public class ReadableStreamReader
         {
             var chunk = _data.Queue.Dequeue();
             var result = realm.CreateObject();
-            result.Set("done", JSValue.False);
-            result.Set("value", chunk);
+            result.TsClrSet("done", JSValue.False);
+            result.TsClrSet("value", chunk);
             promise.Resolve(result);
         }
         else if (_data.Closed)
         {
             var result = realm.CreateObject();
-            result.Set("done", JSValue.True);
-            result.Set("value", JSValue.Undefined);
+            result.TsClrSet("done", JSValue.True);
+            result.TsClrSet("value", JSValue.Undefined);
             promise.Resolve(result);
         }
         else
@@ -104,13 +104,13 @@ public class ReadableStreamReader
                 var result = realm.CreateObject();
                 if (_data.Closed && chunk.Equals(JSValue.Undefined))
                 {
-                    result.Set("done", JSValue.True);
-                    result.Set("value", JSValue.Undefined);
+                    result.TsClrSet("done", JSValue.True);
+                    result.TsClrSet("value", JSValue.Undefined);
                 }
                 else
                 {
-                    result.Set("done", JSValue.False);
-                    result.Set("value", chunk);
+                    result.TsClrSet("done", JSValue.False);
+                    result.TsClrSet("value", chunk);
                 }
                 promise.Resolve(result);
             });
@@ -133,7 +133,7 @@ public class ReadableStreamReader
 /// Writer returned by WritableStream.getWriter().
 /// </summary>
 [JSExport]
-public class WritableStreamWriter
+public class WritableStreamWriter : JSObject
 {
     private readonly WritableStreamData _data;
 
@@ -146,7 +146,7 @@ public class WritableStreamWriter
             && _data.UnderlyingSink.Value.Type == JSType.Object
             && _data.UnderlyingSink.Value.AsObject() is JSObject sink)
         {
-            var writeFn = sink.Get("write");
+            var writeFn = sink.TsClrGet("write");
             if (writeFn.IsCallable)
                 writeFn.Call(JSValue.Undefined, [chunk]);
         }
@@ -160,7 +160,7 @@ public class WritableStreamWriter
             && _data.UnderlyingSink.Value.Type == JSType.Object
             && _data.UnderlyingSink.Value.AsObject() is JSObject sink)
         {
-            var closeFn = sink.Get("close");
+            var closeFn = sink.TsClrGet("close");
             if (closeFn.IsCallable)
                 closeFn.Call(JSValue.Undefined, []);
         }
@@ -174,7 +174,7 @@ public class WritableStreamWriter
 /// WHATWG ReadableStream.
 /// </summary>
 [JSExport("ReadableStream")]
-public class ReadableStreamBinding
+public class ReadableStreamBinding : JSObject
 {
     private readonly ReadableStreamData _data = new();
 
@@ -185,7 +185,7 @@ public class ReadableStreamBinding
             var controller = new ReadableStreamController(_data);
             _data.Controller = controller;
 
-            var startFn = source.Get("start");
+            var startFn = source.TsClrGet("start");
             if (startFn.IsCallable)
                 startFn.Call(JSValue.Undefined, [JSBindingRegistry.Wrap(Realm.Current, controller)]);
         }
@@ -217,7 +217,7 @@ public class ReadableStreamBinding
 /// WHATWG WritableStream.
 /// </summary>
 [JSExport("WritableStream")]
-public class WritableStreamBinding
+public class WritableStreamBinding : JSObject
 {
     private readonly WritableStreamData _data = new();
 
@@ -255,7 +255,7 @@ public class WritableStreamBinding
 /// WHATWG TransformStream.
 /// </summary>
 [JSExport("TransformStream")]
-public class TransformStreamBinding
+public class TransformStreamBinding : JSObject
 {
     public ReadableStreamBinding Readable { get; }
     public WritableStreamBinding Writable { get; }
@@ -279,7 +279,7 @@ public class TransformStreamBinding
             var chunk = writeArgs.Length > 0 ? writeArgs[0] : JSValue.Undefined;
             if (transformer != null)
             {
-                var transformFn = transformer.Get("transform");
+                var transformFn = transformer.TsClrGet("transform");
                 if (transformFn.IsCallable)
                 {
                     transformFn.Call(JSValue.Undefined, [chunk, JSBindingRegistry.Wrap(Realm.Current, controller)]);
@@ -295,7 +295,7 @@ public class TransformStreamBinding
         {
             if (transformer != null)
             {
-                var flushFn = transformer.Get("flush");
+                var flushFn = transformer.TsClrGet("flush");
                 if (flushFn.IsCallable)
                     flushFn.Call(JSValue.Undefined, [JSBindingRegistry.Wrap(Realm.Current, controller)]);
             }

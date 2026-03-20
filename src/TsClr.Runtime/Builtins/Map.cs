@@ -9,7 +9,7 @@ namespace TsClr.Runtime.Builtins;
 ///   m.get("key")  // "value"
 /// </summary>
 [JSExport("Map")]
-public class Map
+public class Map : JSObject
 {
     private readonly Dictionary<JSValue, JSValue> _store = new(JSValueEqualityComparer.Instance);
 

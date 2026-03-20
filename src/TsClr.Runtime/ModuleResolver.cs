@@ -108,7 +108,7 @@ public class ModuleResolver
     {
         var moduleNs = Resolve(specifier, fromModule);
         if (moduleNs.Type == JSType.Object && moduleNs.AsObject() is JSObject obj)
-            return obj.Get(new JSString(exportName));
+            return obj.TsClrGet(new JSString(exportName));
         return JSValue.Undefined;
     }
 
@@ -162,7 +162,7 @@ public class ModuleResolver
         foreach (var name in module.GetExportNames())
         {
             var exportValue = module.GetExport(name);
-            ns.Set(new JSString(name), exportValue);
+            ns.TsClrSet(new JSString(name), exportValue);
         }
         return ns;
     }
@@ -251,7 +251,7 @@ public class ModuleResolver
                     if (!method.Name.StartsWith("$GetExport$")) continue;
                     var exportName = method.Name["$GetExport$".Length..];
                     var value = (CilBinding.JSValue)method.Invoke(null, null)!;
-                    ns.Set(exportName, value);
+                    ns.TsClrSet(exportName, value);
                 }
 
                 // Also check for __bundleExport field (bundled npm modules without CJS)
@@ -260,7 +260,7 @@ public class ModuleResolver
                 if (bundleExportField != null)
                 {
                     var value = (CilBinding.JSValue)bundleExportField.GetValue(null)!;
-                    ns.Set("default", value);
+                    ns.TsClrSet("default", value);
                     // Expose all properties of the bundle export as named exports
                     // (ESM bundled modules store exports like { Foo, Bar } in module.exports)
                     if (value.IsObject && value.AsObject() is CilBinding.JSObject exportObj)
@@ -268,14 +268,14 @@ public class ModuleResolver
                         foreach (var key in exportObj.OwnPropertyKeys())
                         {
                             if (key == "default") continue;
-                            ns.Set(key, exportObj.Get(key));
+                            ns.TsClrSet(key, exportObj.TsClrGet(key));
                         }
                     }
                 }
             }
 
             // If there's a "default" export, cache and return it
-            var defaultExport = ns.Get("default");
+            var defaultExport = ns.TsClrGet("default");
             if (!defaultExport.IsNullOrUndefined)
             {
                 // For CJS modules, the "default" is module.exports

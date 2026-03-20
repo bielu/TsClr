@@ -77,15 +77,12 @@ public static class Zlib
         if (args.Length == 0) return [];
         var val = args[0];
         // NodeBuffer backing
-        if (val.IsObject)
+        var backing = NodeBuffer.Extract(val);
+        if (backing != null)
         {
-            var backing = val.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
-            if (backing != null)
-            {
-                var result = new byte[backing.Length];
-                Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
-                return result;
-            }
+            var result = new byte[backing.Length];
+            Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
+            return result;
         }
         // String input
         if (val.IsString)

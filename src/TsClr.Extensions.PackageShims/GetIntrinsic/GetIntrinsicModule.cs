@@ -36,14 +36,14 @@ public static class GetIntrinsicModule
         JSValue current = JSValue.Undefined;
 
         // First part is a global constructor
-        current = global.Get(parts[0]);
+        current = global.TsClrGet(parts[0]);
         if (current.IsNullOrUndefined) return JSValue.Undefined;
 
         // Walk the rest of the path
         for (int i = 1; i < parts.Length; i++)
         {
             if (current.IsNullOrUndefined) return JSValue.Undefined;
-            current = current.Get(parts[i]);
+            current = current.TsClrGet(parts[i]);
         }
 
         return current;

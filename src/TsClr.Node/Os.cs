@@ -59,15 +59,15 @@ public static class Os
         for (int i = 0; i < count; i++)
         {
             var cpu = realm.CreateObject();
-            cpu.Set("model", "CPU " + i);
-            cpu.Set("speed", 0.0);
+            cpu.TsClrSet("model", "CPU " + i);
+            cpu.TsClrSet("speed", 0.0);
             var times = realm.CreateObject();
-            times.Set("user", 0.0);
-            times.Set("nice", 0.0);
-            times.Set("sys", 0.0);
-            times.Set("idle", 0.0);
-            times.Set("irq", 0.0);
-            cpu.Set("times", times);
+            times.TsClrSet("user", 0.0);
+            times.TsClrSet("nice", 0.0);
+            times.TsClrSet("sys", 0.0);
+            times.TsClrSet("idle", 0.0);
+            times.TsClrSet("irq", 0.0);
+            cpu.TsClrSet("times", times);
             arr.Push(cpu);
         }
         return arr;
@@ -110,12 +110,12 @@ public static class Os
                 foreach (var addr in addrs)
                 {
                     var info = Realm.Current.CreateObject();
-                    info.Set("address", addr.Address.ToString());
-                    info.Set("family", addr.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? "IPv4" : "IPv6");
-                    info.Set("internal", System.Net.IPAddress.IsLoopback(addr.Address));
+                    info.TsClrSet("address", addr.Address.ToString());
+                    info.TsClrSet("family", addr.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? "IPv4" : "IPv6");
+                    info.TsClrSet("internal", System.Net.IPAddress.IsLoopback(addr.Address));
                     arr.Push(info);
                 }
-                obj.Set(iface.Name, arr);
+                obj.TsClrSet(iface.Name, arr);
             }
         }
         catch { }
@@ -126,11 +126,11 @@ public static class Os
     public static JSValue UserInfo()
     {
         var obj = Realm.Current.CreateObject();
-        obj.Set("username", System.Environment.UserName);
-        obj.Set("homedir", System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile));
-        obj.Set("shell", System.Environment.GetEnvironmentVariable("SHELL") ?? "");
-        obj.Set("uid", -1.0);
-        obj.Set("gid", -1.0);
+        obj.TsClrSet("username", System.Environment.UserName);
+        obj.TsClrSet("homedir", System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile));
+        obj.TsClrSet("shell", System.Environment.GetEnvironmentVariable("SHELL") ?? "");
+        obj.TsClrSet("uid", -1.0);
+        obj.TsClrSet("gid", -1.0);
         return obj;
     }
 

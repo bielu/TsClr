@@ -7,7 +7,7 @@ namespace TsClr.Runtime.Builtins;
 ///   ref.deref()  // obj or undefined
 /// </summary>
 [JSExport("WeakRef")]
-public class WeakRef
+public class WeakRef : JSObject
 {
     private readonly WeakReference<JSObject>? _ref;
 

@@ -12,7 +12,7 @@ namespace TsClr.Runtime.Builtins;
 /// a Date object. This is an accepted limitation.
 /// </summary>
 [JSExport("Date")]
-public class Date
+public class Date : JSObject
 {
     private DateTimeOffset _dto;
 

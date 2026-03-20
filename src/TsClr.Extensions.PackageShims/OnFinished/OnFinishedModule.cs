@@ -17,7 +17,7 @@ public static class OnFinishedModule
         // For now, just register the listener on the 'finish' event
         if (msg.IsObject && listener.IsCallable)
         {
-            var onFn = msg.Get("on");
+            var onFn = msg.TsClrGet("on");
             if (onFn.IsCallable)
                 onFn.Call(msg, [JSValue.FromString("finish"), listener]);
         }
@@ -28,7 +28,7 @@ public static class OnFinishedModule
     public static bool IsFinished(JSValue[] args)
     {
         if (args.Length == 0 || !args[0].IsObject) return true;
-        var finished = args[0].AsObject().Get("finished");
+        var finished = args[0].AsObject().TsClrGet("finished");
         return !finished.IsNullOrUndefined && finished.ToBoolean();
     }
 }

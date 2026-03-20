@@ -72,15 +72,15 @@ public static class Util
         var ctor = args[0];
         var superCtor = args[1];
         if (!ctor.IsCallable || !superCtor.IsCallable) return JSValue.Undefined;
-        var superProto = superCtor.Get("prototype");
+        var superProto = superCtor.TsClrGet("prototype");
         if (superProto.IsObject)
         {
             var newProto = Realm.Current.CreateObject();
             newProto.Prototype = superProto.AsObject();
-            newProto.Set("constructor", ctor);
-            ctor.AsObject().Set("prototype", newProto);
+            newProto.TsClrSet("constructor", ctor);
+            ctor.AsObject().TsClrSet("prototype", newProto);
         }
-        ctor.AsObject().Set("super_", superCtor);
+        ctor.AsObject().TsClrSet("super_", superCtor);
         return JSValue.Undefined;
     }
 
@@ -130,7 +130,7 @@ public static class Util
         if (keysA.Length != keysB.Length) return false;
         foreach (var key in keysA)
         {
-            if (!DeepEqual(objA.Get(key), objB.Get(key))) return false;
+            if (!DeepEqual(objA.TsClrGet(key), objB.TsClrGet(key))) return false;
         }
         return true;
     }
@@ -138,7 +138,7 @@ public static class Util
     public static UtilTypes Types => new();
 
     [JSExport]
-    public class UtilTypes
+    public class UtilTypes : JSObject
     {
         public bool IsDate(JSValue[] args) => false;
 

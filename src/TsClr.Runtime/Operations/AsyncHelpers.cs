@@ -70,7 +70,7 @@ public static class AsyncHelpers
         }
 
         // Generic thenable check
-        var thenProp = value.Get(new JSString("then"));
+        var thenProp = value.TsClrGet(new JSString("then"));
         if (thenProp.IsCallable)
         {
             JSValue? extractedResult = null;

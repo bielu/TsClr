@@ -139,15 +139,12 @@ public static class Crypto
         if (args.Length <= index) return [];
         var val = args[index];
         if (val.IsString) return System.Text.Encoding.UTF8.GetBytes(val.AsString());
-        if (val.IsObject)
+        var backing = NodeBuffer.Extract(val);
+        if (backing != null)
         {
-            var backing = val.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
-            if (backing != null)
-            {
-                var result = new byte[backing.Length];
-                Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
-                return result;
-            }
+            var result = new byte[backing.Length];
+            Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
+            return result;
         }
         return System.Text.Encoding.UTF8.GetBytes(val.ToStringJS());
     }
@@ -159,7 +156,7 @@ public static class Crypto
 ///   hash.digest("hex")  // "2cf24d..."
 /// </summary>
 [JSExport]
-public class CryptoHash
+public class CryptoHash : JSObject
 {
     private readonly string _algorithm;
     private readonly List<byte> _data = new();
@@ -194,7 +191,7 @@ public class CryptoHash
 }
 
 [JSExport]
-public class CryptoHmac
+public class CryptoHmac : JSObject
 {
     private readonly string _algorithm;
     private readonly byte[] _key;
@@ -229,7 +226,7 @@ public class CryptoHmac
 }
 
 [JSExport]
-public class CryptoCipher
+public class CryptoCipher : JSObject
 {
     private readonly System.Security.Cryptography.Aes _aes;
     private readonly ICryptoTransform _transform;
@@ -276,15 +273,12 @@ public class CryptoCipher
             var encoding = args.Length > 1 ? args[1].ToStringJS() : "utf-8";
             return EncodingHelper.Encode(val.AsString(), encoding);
         }
-        if (val.IsObject)
+        var backing = NodeBuffer.Extract(val);
+        if (backing != null)
         {
-            var backing = val.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
-            if (backing != null)
-            {
-                var result = new byte[backing.Length];
-                Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
-                return result;
-            }
+            var result = new byte[backing.Length];
+            Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
+            return result;
         }
         return System.Text.Encoding.UTF8.GetBytes(val.ToStringJS());
     }

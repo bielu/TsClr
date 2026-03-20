@@ -7,7 +7,7 @@ namespace TsClr.Runtime.Builtins;
 ///   dv.getInt32(0, true)
 /// </summary>
 [JSExport("DataView")]
-public class DataView
+public class DataView : JSObject
 {
     [JSIgnore] internal readonly byte[] Buffer;
     [JSIgnore] internal readonly int Offset;

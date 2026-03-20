@@ -17,16 +17,16 @@ public static class ProxyAddrModule
         if (args.Length > 0 && args[0].IsObject)
         {
             var req = args[0].AsObject();
-            var conn = req.Get("connection");
+            var conn = req.TsClrGet("connection");
             if (!conn.IsNullOrUndefined)
             {
-                var remoteAddr = conn.Get("remoteAddress");
+                var remoteAddr = conn.TsClrGet("remoteAddress");
                 if (!remoteAddr.IsNullOrUndefined) return remoteAddr;
             }
-            var socket = req.Get("socket");
+            var socket = req.TsClrGet("socket");
             if (!socket.IsNullOrUndefined)
             {
-                var remoteAddr = socket.Get("remoteAddress");
+                var remoteAddr = socket.TsClrGet("remoteAddress");
                 if (!remoteAddr.IsNullOrUndefined) return remoteAddr;
             }
         }

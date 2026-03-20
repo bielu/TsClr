@@ -59,11 +59,11 @@ public static class Path
     public static JSValue Parse(string p)
     {
         var obj = Realm.Current.CreateObject();
-        obj.Set("root", System.IO.Path.GetPathRoot(p) ?? "");
-        obj.Set("dir", System.IO.Path.GetDirectoryName(p) ?? "");
-        obj.Set("base", System.IO.Path.GetFileName(p));
-        obj.Set("ext", System.IO.Path.GetExtension(p));
-        obj.Set("name", System.IO.Path.GetFileNameWithoutExtension(p));
+        obj.TsClrSet("root", System.IO.Path.GetPathRoot(p) ?? "");
+        obj.TsClrSet("dir", System.IO.Path.GetDirectoryName(p) ?? "");
+        obj.TsClrSet("base", System.IO.Path.GetFileName(p));
+        obj.TsClrSet("ext", System.IO.Path.GetExtension(p));
+        obj.TsClrSet("name", System.IO.Path.GetFileNameWithoutExtension(p));
         return obj;
     }
 
@@ -80,11 +80,11 @@ public static class Path
     {
         if (args.Length == 0 || !args[0].IsObject) return "";
         var obj = args[0].AsObject();
-        var dir = obj.Get("dir").ToStringJS();
-        var root = obj.Get("root").ToStringJS();
-        var bas = obj.Get("base").ToStringJS();
-        var name = obj.Get("name").ToStringJS();
-        var ext = obj.Get("ext").ToStringJS();
+        var dir = obj.TsClrGet("dir").ToStringJS();
+        var root = obj.TsClrGet("root").ToStringJS();
+        var bas = obj.TsClrGet("base").ToStringJS();
+        var name = obj.TsClrGet("name").ToStringJS();
+        var ext = obj.TsClrGet("ext").ToStringJS();
 
         if (dir == "undefined") dir = "";
         if (root == "undefined") root = "";

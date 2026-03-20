@@ -28,8 +28,8 @@ public class PromiseConstructor : ICreatePrototype
         ctor.DefineMethod("any", (_, args) => Any(args, proto, realm), 1);
         ctor.DefineMethod("withResolvers", (_, __) => WithResolvers(proto, realm), 0);
 
-        ctor.Set("prototype", proto);
-        realm.GlobalObject.Set("Promise", ctor);
+        ctor.TsClrSet("prototype", proto);
+        realm.GlobalObject.TsClrSet("Promise", ctor);
     }
 
     // === Helpers ===
@@ -67,9 +67,9 @@ public class PromiseConstructor : ICreatePrototype
     {
         var p = MakePromise(proto);
         var result = realm.CreateObject();
-        result.Set("promise", p);
-        result.Set("resolve", new JSNativeFunction((_, a) => { p.Resolve(Arg0(a)); return JSValue.Undefined; }));
-        result.Set("reject", new JSNativeFunction((_, a) => { p.Reject(Arg0(a)); return JSValue.Undefined; }));
+        result.TsClrSet("promise", p);
+        result.TsClrSet("resolve", new JSNativeFunction((_, a) => { p.Resolve(Arg0(a)); return JSValue.Undefined; }));
+        result.TsClrSet("reject", new JSNativeFunction((_, a) => { p.Reject(Arg0(a)); return JSValue.Undefined; }));
         return result;
     }
 
@@ -166,8 +166,8 @@ public class PromiseConstructor : ICreatePrototype
         JSObject MakeSettled(string status, string valueKey, JSValue val)
         {
             var obj = realm.CreateObject();
-            obj.Set("status", status);
-            obj.Set(valueKey, val);
+            obj.TsClrSet("status", status);
+            obj.TsClrSet(valueKey, val);
             return obj;
         }
 
@@ -237,8 +237,8 @@ public class PromiseConstructor : ICreatePrototype
     private static void RejectWithAggregateError(JSPromise p, Environment.Realm realm, JSValue[] errors)
     {
         var errObj = realm.CreateObject();
-        errObj.Set("message", "All promises were rejected");
-        errObj.Set("errors", realm.CreateArray(errors));
+        errObj.TsClrSet("message", "All promises were rejected");
+        errObj.TsClrSet("errors", realm.CreateArray(errors));
         p.Reject(errObj);
     }
 

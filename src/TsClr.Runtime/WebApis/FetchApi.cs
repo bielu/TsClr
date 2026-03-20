@@ -11,7 +11,7 @@ namespace TsClr.Runtime.WebApis;
 ///   const text = await res.text();
 /// </summary>
 [JSExport]
-public class FetchApi
+public class FetchApi : JSObject
 {
     private readonly HttpClient _httpClient;
 
@@ -35,14 +35,14 @@ public class FetchApi
         if (urlArg.Type == JSType.Object)
         {
             var reqObj = urlArg.AsObject();
-            if (reqObj.Get("url").Type == JSType.String && reqObj.Get("method").Type == JSType.String)
+            if (reqObj.TsClrGet("url").Type == JSType.String && reqObj.TsClrGet("method").Type == JSType.String)
             {
-                url = reqObj.Get("url").ToStringJS();
-                method = reqObj.Get("method").ToStringJS();
-                headersArg = reqObj.Get("headers");
-                var reqBody = reqObj.Get("body");
+                url = reqObj.TsClrGet("url").ToStringJS();
+                method = reqObj.TsClrGet("method").ToStringJS();
+                headersArg = reqObj.TsClrGet("headers");
+                var reqBody = reqObj.TsClrGet("body");
                 if (!reqBody.IsNullOrUndefined) bodyArg = reqBody;
-                var sig = reqObj.Get("signal");
+                var sig = reqObj.TsClrGet("signal");
                 if (!sig.IsNullOrUndefined) ct = AbortSignal.GetToken(sig);
             }
             else url = urlArg.ToStringJS();
@@ -51,10 +51,10 @@ public class FetchApi
 
         if (options != null)
         {
-            var m = options.Get("method"); if (!m.IsNullOrUndefined) method = m.ToStringJS();
-            var h = options.Get("headers"); if (!h.IsNullOrUndefined) headersArg = h;
-            var b = options.Get("body"); if (!b.IsNullOrUndefined) bodyArg = b;
-            var sig = options.Get("signal"); if (!sig.IsNullOrUndefined) ct = AbortSignal.GetToken(sig);
+            var m = options.TsClrGet("method"); if (!m.IsNullOrUndefined) method = m.ToStringJS();
+            var h = options.TsClrGet("headers"); if (!h.IsNullOrUndefined) headersArg = h;
+            var b = options.TsClrGet("body"); if (!b.IsNullOrUndefined) bodyArg = b;
+            var sig = options.TsClrGet("signal"); if (!sig.IsNullOrUndefined) ct = AbortSignal.GetToken(sig);
         }
 
         var requestMessage = new HttpRequestMessage(new HttpMethod(method.ToUpperInvariant()), url);
@@ -63,7 +63,7 @@ public class FetchApi
         {
             var hObj = headersArg.AsObject();
             foreach (var key in hObj.OwnPropertyKeys())
-                requestMessage.Headers.TryAddWithoutValidation(key, hObj.Get(key).ToStringJS());
+                requestMessage.Headers.TryAddWithoutValidation(key, hObj.TsClrGet(key).ToStringJS());
         }
 
         if (!bodyArg.IsNullOrUndefined)
@@ -138,7 +138,7 @@ public class FetchApi
     private static JSValue ConvertObject(JsonElement e)
     {
         var obj = Realm.Current.CreateObject();
-        foreach (var prop in e.EnumerateObject()) obj.Set(prop.Name, ConvertElement(prop.Value));
+        foreach (var prop in e.EnumerateObject()) obj.TsClrSet(prop.Name, ConvertElement(prop.Value));
         return JSValue.FromObject(obj);
     }
 }
@@ -148,7 +148,7 @@ public class FetchApi
 ///   headers.get("content-type")  // "application/json"
 /// </summary>
 [JSExport("Headers")]
-public class FetchHeaders
+public class FetchHeaders : JSObject
 {
     private readonly Dictionary<string, List<string>> _map = new(StringComparer.OrdinalIgnoreCase);
 
@@ -160,7 +160,7 @@ public class FetchHeaders
         {
             var init = args[0].AsObject();
             foreach (var key in init.OwnPropertyKeys())
-                _map[key.ToLowerInvariant()] = [init.Get(key).ToStringJS()];
+                _map[key.ToLowerInvariant()] = [init.TsClrGet(key).ToStringJS()];
         }
     }
 
@@ -224,7 +224,7 @@ public class FetchHeaders
 ///   const req = new Request("https://example.com", { method: "POST", body: "data" });
 /// </summary>
 [JSExport("Request")]
-public class FetchRequest
+public class FetchRequest : JSObject
 {
     private readonly byte[] _body;
 
@@ -239,18 +239,18 @@ public class FetchRequest
         Url = args.Length > 0 ? args[0].ToStringJS() : "";
         var options = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
 
-        Method = options?.Get("method").ToStringJS().ToUpperInvariant() ?? "GET";
-        Redirect = options?.Get("redirect").ToStringJS() ?? "follow";
+        Method = options?.TsClrGet("method").ToStringJS().ToUpperInvariant() ?? "GET";
+        Redirect = options?.TsClrGet("redirect").ToStringJS() ?? "follow";
         Headers = new FetchHeaders();
 
-        var headersInit = options != null ? options.Get("headers") : JSValue.Undefined;
+        var headersInit = options != null ? options.TsClrGet("headers") : JSValue.Undefined;
         if (!headersInit.IsNullOrUndefined && headersInit.Type == JSType.Object)
         {
             foreach (var key in headersInit.AsObject().OwnPropertyKeys())
-                Headers.Set(key, headersInit.AsObject().Get(key).ToStringJS());
+                Headers.Set(key, headersInit.AsObject().TsClrGet(key).ToStringJS());
         }
 
-        var bodyInit = options != null ? options.Get("body") : JSValue.Undefined;
+        var bodyInit = options != null ? options.TsClrGet("body") : JSValue.Undefined;
         _body = !bodyInit.IsNullOrUndefined ? Encoding.UTF8.GetBytes(bodyInit.ToStringJS()) : [];
     }
 
@@ -275,7 +275,7 @@ public class FetchRequest
 ///   await res.text()  // "body"
 /// </summary>
 [JSExport("Response")]
-public class FetchResponse
+public class FetchResponse : JSObject
 {
     private readonly byte[] _body;
     [JSIgnore] internal readonly Dictionary<string, string> HeadersMap = new();
@@ -295,11 +295,11 @@ public class FetchResponse
         var init = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
 
         _body = Encoding.UTF8.GetBytes(body);
-        var status = init != null ? (int)init.Get("status").ToNumber() : 200;
+        var status = init != null ? (int)init.TsClrGet("status").ToNumber() : 200;
         if (status == 0) status = 200;
 
         Status = status;
-        StatusText = init != null && !init.Get("statusText").IsNullOrUndefined ? init.Get("statusText").ToStringJS() : "";
+        StatusText = init != null && !init.TsClrGet("statusText").IsNullOrUndefined ? init.TsClrGet("statusText").ToStringJS() : "";
         Ok = status >= 200 && status < 300;
         Url = "";
         Redirected = false;
@@ -349,7 +349,7 @@ public class FetchResponse
         var init = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
         var jsonStr = Stringify(data);
         var bodyBytes = Encoding.UTF8.GetBytes(jsonStr);
-        var status = init != null ? (int)init.Get("status").ToNumber() : 200;
+        var status = init != null ? (int)init.TsClrGet("status").ToNumber() : 200;
         if (status == 0) status = 200;
         var resp = new FetchResponse(bodyBytes, status, "", status >= 200 && status < 300, "");
         resp.Headers.Set("content-type", "application/json");

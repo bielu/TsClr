@@ -15,7 +15,7 @@ public static class Readline
 }
 
 [JSExport]
-public class ReadlineInterface
+public class ReadlineInterface : JSObject
 {
     private bool _closed;
 

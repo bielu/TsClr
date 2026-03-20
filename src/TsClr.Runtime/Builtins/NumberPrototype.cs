@@ -22,12 +22,12 @@ public class NumberPrototype : ICreatePrototype
         var numberCtor = new JSFunction(
             (_, args) => args.Length > 0 ? JSValue.FromDouble(args[0].ToNumber()) : JSValue.FromDouble(0),
             "Number", 1);
-        numberCtor.Set("prototype", JSValue.FromObject(proto));
+        numberCtor.TsClrSet("prototype", JSValue.FromObject(proto));
 
         // Install statics (isInteger, isNaN, MAX_SAFE_INTEGER, etc.)
         JSBindingRegistry.InstallMembersOnTarget(numberCtor, typeof(NumberStatics));
 
-        realm.GlobalObject.Set("Number", JSValue.FromObject(numberCtor));
+        realm.GlobalObject.TsClrSet("Number", JSValue.FromObject(numberCtor));
     }
 
     [JSExport(ExpectedArgsLength =1)]

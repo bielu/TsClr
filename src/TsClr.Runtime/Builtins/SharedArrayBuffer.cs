@@ -8,7 +8,7 @@ namespace TsClr.Runtime.Builtins;
 ///   sab.slice(0, 8)
 /// </summary>
 [JSExport("SharedArrayBuffer")]
-public class SharedArrayBuffer
+public class SharedArrayBuffer : JSObject
 {
     [JSIgnore] internal readonly byte[] Buffer;
 

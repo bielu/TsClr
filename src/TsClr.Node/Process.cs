@@ -37,9 +37,9 @@ public static class Process
     public static JSValue MemoryUsage()
     {
         var mem = Realm.Current.CreateObject();
-        mem.Set("heapUsed", (double)GC.GetTotalMemory(false));
-        mem.Set("heapTotal", (double)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
-        mem.Set("rss", (double)System.Environment.WorkingSet);
+        mem.TsClrSet("heapUsed", (double)GC.GetTotalMemory(false));
+        mem.TsClrSet("heapTotal", (double)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+        mem.TsClrSet("rss", (double)System.Environment.WorkingSet);
         return mem;
     }
 
@@ -62,8 +62,8 @@ public static class Process
     {
         var obj = Realm.Current.CreateObject();
         var proc = System.Diagnostics.Process.GetCurrentProcess();
-        obj.Set("user", proc.UserProcessorTime.TotalMicroseconds);
-        obj.Set("system", proc.PrivilegedProcessorTime.TotalMicroseconds);
+        obj.TsClrSet("user", proc.UserProcessorTime.TotalMicroseconds);
+        obj.TsClrSet("system", proc.PrivilegedProcessorTime.TotalMicroseconds);
         return obj;
     }
 
@@ -83,7 +83,7 @@ public static class Process
         {
             var obj = Realm.Current.CreateObject();
             foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
-                obj.Set(entry.Key.ToString()!, entry.Value?.ToString() ?? "");
+                obj.TsClrSet(entry.Key.ToString()!, entry.Value?.ToString() ?? "");
             return obj;
         }
     }
@@ -107,9 +107,9 @@ public static class Process
         get
         {
             var obj = Realm.Current.CreateObject();
-            obj.Set("node", "20.0.0");
-            obj.Set("tsclr", "1.0.0");
-            obj.Set("dotnet", System.Environment.Version.ToString());
+            obj.TsClrSet("node", "20.0.0");
+            obj.TsClrSet("tsclr", "1.0.0");
+            obj.TsClrSet("dotnet", System.Environment.Version.ToString());
             return obj;
         }
     }

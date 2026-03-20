@@ -29,11 +29,11 @@ public static class HttpErrorsModule
         }
 
         var err = Realm.Current.CreateObject();
-        err.Set("message", message);
-        err.Set("status", (double)status);
-        err.Set("statusCode", (double)status);
-        err.Set("name", status >= 500 ? "ServerError" : "ClientError");
-        err.Set("expose", status < 500);
+        err.TsClrSet("message", message);
+        err.TsClrSet("status", (double)status);
+        err.TsClrSet("statusCode", (double)status);
+        err.TsClrSet("name", status >= 500 ? "ServerError" : "ClientError");
+        err.TsClrSet("expose", status < 500);
         return err;
     }
 
@@ -43,6 +43,6 @@ public static class HttpErrorsModule
     {
         if (args.Length == 0 || !args[0].IsObject) return false;
         var obj = args[0].AsObject();
-        return !obj.Get("status").IsNullOrUndefined || !obj.Get("statusCode").IsNullOrUndefined;
+        return !obj.TsClrGet("status").IsNullOrUndefined || !obj.TsClrGet("statusCode").IsNullOrUndefined;
     }
 }

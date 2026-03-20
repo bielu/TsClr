@@ -9,7 +9,7 @@ namespace TsClr.Runtime.WebApis;
 ///   performance.measure("test", "start", "end")
 /// </summary>
 [JSExport("performance", AsScope = true)]
-public class PerformanceBindings
+public class PerformanceBindings : JSObject
 {
     private readonly long _startTimestamp = Stopwatch.GetTimestamp();
     private readonly double _startEpochMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

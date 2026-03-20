@@ -10,7 +10,7 @@ public class BooleanConstructor : ICreatePrototype
     public static void Register(Environment.Realm realm)
     {
         var booleanCtor = new JSFunction(Call, "Boolean", 1);
-        realm.GlobalObject.Set("Boolean", booleanCtor);
+        realm.GlobalObject.TsClrSet("Boolean", booleanCtor);
     }
 
     private static JSValue Call(JSValue thisArg, JSValue[] args)

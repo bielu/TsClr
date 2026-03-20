@@ -128,7 +128,7 @@ public class JSFunction : JSObject
             return _constructTarget(args, newTarget ?? JSValue.FromObject(this));
 
         var obj = new JSObject();
-        var proto = Get("prototype");
+        var proto = TsClrGet("prototype");
         if (proto.Type == JSType.Object)
             obj.Prototype = proto.AsObject();
 

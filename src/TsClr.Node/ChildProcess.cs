@@ -17,9 +17,9 @@ public static class ChildProcess
     {
         var command = Args.RequireString(args, 0, "command");
         var options = args.Length > 1 && args[1].IsObject ? args[1].AsObject() : null;
-        var encoding = options?.Get("encoding");
-        var cwd = options?.Get("cwd");
-        var timeout = options?.Get("timeout");
+        var encoding = options?.TsClrGet("encoding");
+        var cwd = options?.TsClrGet("cwd");
+        var timeout = options?.TsClrGet("timeout");
 
         var isWindows = OperatingSystem.IsWindows();
         var psi = new ProcessStartInfo
@@ -48,10 +48,10 @@ public static class ChildProcess
         if (process.ExitCode != 0)
         {
             var err = Realm.Current.CreateObject();
-            err.Set("message", $"Command failed: {command}");
-            err.Set("status", (double)process.ExitCode);
-            err.Set("stderr", stderr);
-            err.Set("stdout", stdout);
+            err.TsClrSet("message", $"Command failed: {command}");
+            err.TsClrSet("status", (double)process.ExitCode);
+            err.TsClrSet("stderr", stderr);
+            err.TsClrSet("stdout", stdout);
             throw new JSException(JSValue.FromObject(err));
         }
 
@@ -94,8 +94,8 @@ public static class ChildProcess
                     if (process.ExitCode != 0)
                     {
                         var err = Realm.Current.CreateObject();
-                        err.Set("message", $"Command failed: {command}");
-                        err.Set("code", (double)process.ExitCode);
+                        err.TsClrSet("message", $"Command failed: {command}");
+                        err.TsClrSet("code", (double)process.ExitCode);
                         callback.Call(JSValue.Undefined, [err, JSValue.FromString(stdout), JSValue.FromString(stderr)]);
                     }
                     else
@@ -122,7 +122,7 @@ public static class ChildProcess
             : Array.Empty<string>();
 
         var options = args.Length > 2 && args[2].IsObject ? args[2].AsObject() : null;
-        var cwd = options?.Get("cwd");
+        var cwd = options?.TsClrGet("cwd");
 
         var psi = new ProcessStartInfo
         {
@@ -167,19 +167,19 @@ public static class ChildProcess
             process.WaitForExit();
 
             var result = Realm.Current.CreateObject();
-            result.Set("status", (double)process.ExitCode);
-            result.Set("stdout", stdout);
-            result.Set("stderr", stderr);
-            result.Set("pid", (double)process.Id);
+            result.TsClrSet("status", (double)process.ExitCode);
+            result.TsClrSet("stdout", stdout);
+            result.TsClrSet("stderr", stderr);
+            result.TsClrSet("pid", (double)process.Id);
             return result;
         }
         catch (Exception ex)
         {
             var result = Realm.Current.CreateObject();
-            result.Set("status", 1.0);
-            result.Set("error", ex.Message);
-            result.Set("stdout", "");
-            result.Set("stderr", "");
+            result.TsClrSet("status", 1.0);
+            result.TsClrSet("error", ex.Message);
+            result.TsClrSet("stdout", "");
+            result.TsClrSet("stderr", "");
             return result;
         }
     }

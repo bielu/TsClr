@@ -12,10 +12,10 @@ public class StringPrototype : ICreatePrototype
     public static void Register(Environment.Realm realm)
     {
         var stringCtor = new JSFunction(StringConstructor, "String", 1);
-        stringCtor.Set("prototype", realm.StringPrototype);
+        stringCtor.TsClrSet("prototype", realm.StringPrototype);
         stringCtor.DefineMethod("fromCharCode", FromCharCode, 1);
         stringCtor.DefineMethod("fromCodePoint", FromCodePoint, 1);
-        realm.GlobalObject.Set("String", stringCtor);
+        realm.GlobalObject.TsClrSet("String", stringCtor);
     }
 
     [JSIgnore]
@@ -277,11 +277,11 @@ public class StringPrototype : ICreatePrototype
         if (args.Length == 0) return JSValue.Null;
         if (args[0].AsRegExp() is { } regex)
         {
-            return regex.Get("exec").Call(regex, [new JSString(s)]);
+            return regex.TsClrGet("exec").Call(regex, [new JSString(s)]);
         }
         var pattern = args[0].ToStringJS();
         var re = new JSRegExp(pattern);
-        return re.Get("exec").Call(re, [new JSString(s)]);
+        return re.TsClrGet("exec").Call(re, [new JSString(s)]);
     }
 
     [JSExport(ExpectedArgsLength =1)]
@@ -353,8 +353,8 @@ public class StringPrototype : ICreatePrototype
             matchArr.Push(new JSString(m.Value));
             for (int i = 1; i < m.Groups.Count; i++)
                 matchArr.Push(m.Groups[i].Success ? new JSString(m.Groups[i].Value) : JSValue.Undefined);
-            matchArr.Set("index", m.Index);
-            matchArr.Set("input", s);
+            matchArr.TsClrSet("index", m.Index);
+            matchArr.TsClrSet("input", s);
             result.Push(matchArr);
         }
         return result;

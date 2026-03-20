@@ -103,8 +103,8 @@ public static class FsPromises
         var force = false;
         if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            recursive = args[1].AsObject().Get("recursive").ToBoolean();
-            force = args[1].AsObject().Get("force").ToBoolean();
+            recursive = args[1].AsObject().TsClrGet("recursive").ToBoolean();
+            force = args[1].AsObject().TsClrGet("force").ToBoolean();
         }
         var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
         Task.Run(() =>

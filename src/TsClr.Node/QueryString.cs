@@ -35,7 +35,7 @@ public static class QueryString
                 value = "";
             }
 
-            var existing = obj.Get(key);
+            var existing = obj.TsClrGet(key);
             if (!existing.IsNullOrUndefined)
             {
                 // Multiple values — convert to array
@@ -48,12 +48,12 @@ public static class QueryString
                     var arr = Realm.Current.CreateArray();
                     arr.Push(existing);
                     arr.Push(JSValue.FromString(value));
-                    obj.Set(key, arr);
+                    obj.TsClrSet(key, arr);
                 }
             }
             else
             {
-                obj.Set(key, value);
+                obj.TsClrSet(key, value);
             }
         }
         return obj;
@@ -69,7 +69,7 @@ public static class QueryString
         var parts = new List<string>();
         foreach (var key in obj.OwnPropertyKeys())
         {
-            var val = obj.Get(key);
+            var val = obj.TsClrGet(key);
             if (val.IsArray)
             {
                 var arr = val.AsArray()!;

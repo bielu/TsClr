@@ -11,7 +11,7 @@ namespace TsClr.Runtime.WebApis;
 ///   ac.signal.aborted  // true
 /// </summary>
 [JSExport("AbortController")]
-public class AbortController
+public class AbortController : JSObject
 {
     private readonly AbortSignal _signal = new();
 
@@ -31,7 +31,7 @@ public class AbortController
 ///   signal.addEventListener("abort", fn) / signal.removeEventListener("abort", fn)
 /// </summary>
 [JSExport("AbortSignal")]
-public class AbortSignal
+public class AbortSignal : JSObject
 {
     private readonly CancellationTokenSource _cts = new();
     private readonly Dictionary<string, List<JSValue>> _listeners = new();
@@ -106,7 +106,7 @@ public class AbortSignal
         if (_listeners.TryGetValue("abort", out var list))
         {
             var evt = new JSObject();
-            evt.Set("type", "abort");
+            evt.TsClrSet("type", "abort");
             foreach (var cb in list.ToArray())
                 cb.Call(JSValue.Undefined, [JSValue.FromObject(evt)]);
         }

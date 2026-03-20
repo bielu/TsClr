@@ -52,8 +52,8 @@ public class IteratorHelpers : ICreatePrototype
         iteratorCtor.DefineMethod("from", (_, args) =>
             IteratorFromImpl(realm, iteratorProto, args), 1);
 
-        iteratorCtor.Set("prototype", iteratorProto);
-        realm.GlobalObject.Set("Iterator", iteratorCtor);
+        iteratorCtor.TsClrSet("prototype", iteratorProto);
+        realm.GlobalObject.TsClrSet("Iterator", iteratorCtor);
     }
 
     // ── Eager method implementations (no closure needed) ──────────────────
@@ -221,7 +221,7 @@ public class IteratorHelpers : ICreatePrototype
                 var value = GetValue(result);
                 var mapped = mapFn.Call(JSValue.Undefined, [value]);
                 // If mapped has a next method, treat as iterator
-                if (mapped.Type == JSType.Object && mapped.AsObject() is JSObject mappedObj && mappedObj.Has("next"))
+                if (mapped.Type == JSType.Object && mapped.AsObject() is JSObject mappedObj && mappedObj.TsClrHas("next"))
                 {
                     innerIterator = mapped;
                     continue;
@@ -239,11 +239,11 @@ public class IteratorHelpers : ICreatePrototype
         var value = args[0];
 
         // If it already has a next method, wrap it with our prototype
-        if (value.Type == JSType.Object && value.AsObject() is JSObject obj && obj.Has("next"))
+        if (value.Type == JSType.Object && value.AsObject() is JSObject obj && obj.TsClrHas("next"))
         {
             var wrapper = realm.CreateObject();
             wrapper.Prototype = iteratorProto;
-            wrapper.DefineMethod("next", (_, __) => value.Get("next").Call(value, []));
+            wrapper.DefineMethod("next", (_, __) => value.TsClrGet("next").Call(value, []));
             return wrapper;
         }
 
@@ -251,7 +251,7 @@ public class IteratorHelpers : ICreatePrototype
         var symKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
         if (value.Type == JSType.Object && value.AsObject() is JSObject iterableObj)
         {
-            var iteratorMethod = iterableObj.Get(symKey);
+            var iteratorMethod = iterableObj.TsClrGet(symKey);
             if (iteratorMethod.IsNullOrUndefined)
             {
                 var desc = iterableObj.GetOwnPropertyDescriptor(symKey);
@@ -263,7 +263,7 @@ public class IteratorHelpers : ICreatePrototype
                 var iter = iteratorMethod.Call(value, []);
                 var wrapper = realm.CreateObject();
                 wrapper.Prototype = iteratorProto;
-                wrapper.DefineMethod("next", (_, __) => iter.Get("next").Call(iter, []));
+                wrapper.DefineMethod("next", (_, __) => iter.TsClrGet("next").Call(iter, []));
                 return wrapper;
             }
         }
@@ -283,14 +283,14 @@ public class IteratorHelpers : ICreatePrototype
             var result = realm.CreateObject();
             if (index < items.Count)
             {
-                result.Set("value", transform(items[index]));
-                result.Set("done", JSValue.False);
+                result.TsClrSet("value", transform(items[index]));
+                result.TsClrSet("done", JSValue.False);
                 index++;
             }
             else
             {
-                result.Set("value", JSValue.Undefined);
-                result.Set("done", JSValue.True);
+                result.TsClrSet("value", JSValue.Undefined);
+                result.TsClrSet("done", JSValue.True);
             }
             return result;
         });
@@ -311,25 +311,25 @@ public class IteratorHelpers : ICreatePrototype
 
     private static JSValue CallNext(JSValue iterator)
     {
-        var nextFn = iterator.Get("next");
+        var nextFn = iterator.TsClrGet("next");
         return nextFn.Call(iterator, []);
     }
 
     private static bool IsDone(JSValue result)
     {
-        return result.Get("done").ToBoolean();
+        return result.TsClrGet("done").ToBoolean();
     }
 
     private static JSValue GetValue(JSValue result)
     {
-        return result.Get("value");
+        return result.TsClrGet("value");
     }
 
     private static JSObject MakeResult(Environment.Realm realm, JSValue value, bool done)
     {
         var result = realm.CreateObject();
-        result.Set("value", value);
-        result.Set("done", JSValue.FromBool(done));
+        result.TsClrSet("value", value);
+        result.TsClrSet("done", JSValue.FromBool(done));
         return result;
     }
 }

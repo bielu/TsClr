@@ -84,8 +84,8 @@ public class Bootstrapper
             var val = jsEx.ErrorValue;
             if (val.Type == JSType.Object && val.AsObject() is JSObject errObj)
             {
-                errorName = errObj.Get("name").ToStringJS();
-                errorMessage = errObj.Get("message").ToStringJS();
+                errorName = errObj.TsClrGet("name").ToStringJS();
+                errorMessage = errObj.TsClrGet("message").ToStringJS();
                 if (errorName == "undefined") errorName = "Error";
             }
             else

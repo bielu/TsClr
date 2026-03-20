@@ -7,7 +7,7 @@ namespace TsClr.Runtime.Builtins;
 ///   const str = decoder.decode(uint8Array);
 /// </summary>
 [JSExport("TextDecoder")]
-public class TextDecoder
+public class TextDecoder : JSObject
 {
     public string Encoding => "utf-8";
 

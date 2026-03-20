@@ -8,7 +8,7 @@ namespace TsClr.Runtime.Builtins;
 ///   // callback fires when obj is GC'd (no-op in current implementation)
 /// </summary>
 [JSExport("FinalizationRegistry")]
-public class FinalizationRegistry
+public class FinalizationRegistry : JSObject
 {
     [JSIgnore] internal readonly JSValue Callback;
 

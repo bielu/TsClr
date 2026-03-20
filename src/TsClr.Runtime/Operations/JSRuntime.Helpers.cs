@@ -98,7 +98,7 @@ public static partial class JSRuntime
                 if (exclude.Contains(key)) continue;
                 var desc = sourceObj.GetOwnPropertyDescriptor(key);
                 if (desc != null && desc.Enumerable)
-                    result.Set(key, desc.Value ?? JSValue.Undefined);
+                    result.TsClrSet(key, desc.Value ?? JSValue.Undefined);
             }
         }
         return result;
@@ -108,13 +108,13 @@ public static partial class JSRuntime
     public static JSValue GetIterator(JSValue iterable)
     {
         // Check for Symbol.iterator method first
-        var symbolIteratorMethod = iterable.Get(JSValue.FromSymbol(JSSymbol.Iterator));
+        var symbolIteratorMethod = iterable.TsClrGet(JSValue.FromSymbol(JSSymbol.Iterator));
         if (symbolIteratorMethod.IsCallable)
         {
             return symbolIteratorMethod.Call(iterable, []);
         }
 
-        var nextMethod = iterable.Get("next");
+        var nextMethod = iterable.TsClrGet("next");
         if (nextMethod.IsCallable) return iterable;
 
         if (iterable.AsArray() is { } arr)
@@ -127,13 +127,13 @@ public static partial class JSRuntime
                 var result = realm.CreateObject();
                 if (index < arr.ArrayLength)
                 {
-                    result.Set("value", arr.GetIndex(index++));
-                    result.Set("done", JSValue.False);
+                    result.TsClrSet("value", arr.GetIndex(index++));
+                    result.TsClrSet("done", JSValue.False);
                 }
                 else
                 {
-                    result.Set("value", JSValue.Undefined);
-                    result.Set("done", JSValue.True);
+                    result.TsClrSet("value", JSValue.Undefined);
+                    result.TsClrSet("done", JSValue.True);
                 }
                 return result;
             });
@@ -181,7 +181,7 @@ public static partial class JSRuntime
         // Walk prototype chain
         if (!obj.IsObject) return false;
 
-        var proto = constructor.Get("prototype");
+        var proto = constructor.TsClrGet("prototype");
         if (!proto.IsObject)
             throw new JSTypeError("Function has non-object prototype in instanceof check");
 

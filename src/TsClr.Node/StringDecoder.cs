@@ -11,7 +11,7 @@ namespace TsClr.Node;
 ///   decoder.end() → remaining string
 /// </summary>
 [JSExport("StringDecoder", Module = "string_decoder")]
-public class StringDecoderBinding
+public class StringDecoderBinding : JSObject
 {
     private readonly Decoder _decoder;
     private readonly string _encoding;
@@ -47,15 +47,12 @@ public class StringDecoderBinding
     {
         if (args.Length == 0) return [];
         var val = args[0];
-        if (val.IsObject)
+        var backing = NodeBuffer.Extract(val);
+        if (backing != null)
         {
-            var backing = val.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
-            if (backing != null)
-            {
-                var result = new byte[backing.Length];
-                Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
-                return result;
-            }
+            var result = new byte[backing.Length];
+            Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
+            return result;
         }
         if (val.IsString)
             return System.Text.Encoding.UTF8.GetBytes(val.AsString());

@@ -9,7 +9,7 @@ namespace TsClr.Runtime.WebApis;
 ///   xhr.send();
 /// </summary>
 [JSExport("XMLHttpRequest")]
-public class XmlHttpRequest
+public class XmlHttpRequest : JSObject
 {
     private static HttpClient? _httpClient;
 

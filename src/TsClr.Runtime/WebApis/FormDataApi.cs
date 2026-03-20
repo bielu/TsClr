@@ -9,7 +9,7 @@ namespace TsClr.Runtime.WebApis;
 ///   fd.get("key")  // "value"
 /// </summary>
 [JSExport("FormData")]
-public class FormData
+public class FormData : JSObject
 {
     private readonly List<(string key, JSValue value)> _entries = new();
 

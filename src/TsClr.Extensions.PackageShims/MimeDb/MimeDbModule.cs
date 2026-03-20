@@ -22,11 +22,11 @@ public static class MimeDbModule
         foreach (var (mime, ext) in types)
         {
             var entry = Realm.Current.CreateObject();
-            entry.Set("source", "iana");
+            entry.TsClrSet("source", "iana");
             var exts = Realm.Current.CreateArray();
             exts.Push(JSValue.FromString(ext));
-            entry.Set("extensions", exts);
-            obj.Set(mime, entry);
+            entry.TsClrSet("extensions", exts);
+            obj.TsClrSet(mime, entry);
         }
         return obj;
     }

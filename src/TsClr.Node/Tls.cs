@@ -40,9 +40,9 @@ public static class Tls
         {
             options = args[0];
             var opts = args[0].AsObject();
-            var p = opts.Get("port");
+            var p = opts.TsClrGet("port");
             if (!p.IsNullOrUndefined) port = (int)p.ToNumber();
-            var h = opts.Get("host");
+            var h = opts.TsClrGet("host");
             if (!h.IsNullOrUndefined) host = h.ToStringJS();
         }
         else if (args.Length > 0)
@@ -120,8 +120,8 @@ public class TlsServer : EventEmitter
         if (_listener == null) return JSValue.Null;
         var ep = (IPEndPoint)_listener.LocalEndpoint;
         var obj = Realm.Current.CreateObject();
-        obj.Set("port", (double)ep.Port);
-        obj.Set("address", ep.Address.ToString());
+        obj.TsClrSet("port", (double)ep.Port);
+        obj.TsClrSet("address", ep.Address.ToString());
         return obj;
     }
 
@@ -168,21 +168,18 @@ public class TlsServer : EventEmitter
     {
         if (!_options.IsObject) return null;
         var opts = _options.AsObject();
-        var pfx = opts.Get("pfx");
-        var cert = opts.Get("cert");
-        var key = opts.Get("key");
+        var pfx = opts.TsClrGet("pfx");
+        var cert = opts.TsClrGet("cert");
+        var key = opts.TsClrGet("key");
 
         // PFX/PKCS12 path
         if (!pfx.IsNullOrUndefined)
         {
-            var passphrase = opts.Get("passphrase");
+            var passphrase = opts.TsClrGet("passphrase");
             var pass = passphrase.IsNullOrUndefined ? "" : passphrase.ToStringJS();
-            if (pfx.IsObject)
-            {
-                var backing = pfx.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
-                if (backing != null)
-                    return new X509Certificate2(backing.Data.AsSpan(backing.Offset, backing.Length), pass);
-            }
+            var backing = NodeBuffer.Extract(pfx);
+            if (backing != null)
+                return new X509Certificate2(backing.Data.AsSpan(backing.Offset, backing.Length), pass);
             return new X509Certificate2(pfx.ToStringJS(), pass);
         }
 
@@ -223,8 +220,8 @@ public class TlsSocket : EventEmitter
         var cert = _sslStream?.RemoteCertificate;
         if (cert == null) return JSValue.Undefined;
         var obj = Realm.Current.CreateObject();
-        obj.Set("subject", cert.Subject);
-        obj.Set("issuer", cert.Issuer);
+        obj.TsClrSet("subject", cert.Subject);
+        obj.TsClrSet("issuer", cert.Issuer);
         return obj;
     }
 
@@ -246,7 +243,7 @@ public class TlsSocket : EventEmitter
         var rejectUnauthorized = true;
         if (options.IsObject)
         {
-            var r = options.AsObject().Get("rejectUnauthorized");
+            var r = options.AsObject().TsClrGet("rejectUnauthorized");
             if (!r.IsNullOrUndefined) rejectUnauthorized = r.ToBoolean();
         }
 
@@ -308,15 +305,11 @@ public class TlsSocket : EventEmitter
         if (_sslStream == null || _destroyed) return false;
         var data = args.Length > 0 ? args[0] : JSValue.Undefined;
         byte[] bytes;
-        if (data.IsObject)
+        var backing = NodeBuffer.Extract(data);
+        if (backing != null)
         {
-            var backing = data.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
-            if (backing != null)
-            {
-                bytes = new byte[backing.Length];
-                Array.Copy(backing.Data, backing.Offset, bytes, 0, backing.Length);
-            }
-            else bytes = System.Text.Encoding.UTF8.GetBytes(data.ToStringJS());
+            bytes = new byte[backing.Length];
+            Array.Copy(backing.Data, backing.Offset, bytes, 0, backing.Length);
         }
         else bytes = System.Text.Encoding.UTF8.GetBytes(data.ToStringJS());
 

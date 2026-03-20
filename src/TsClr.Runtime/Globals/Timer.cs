@@ -15,8 +15,10 @@ namespace TsClr.Runtime.Globals;
 ///   JSBindingRegistry.Install(realm, timers);
 /// </summary>
 [JSExport]
-public class Timer(EventLoop loop)
+public class Timer : JSObject
 {
+    private readonly EventLoop loop;
+    public Timer(EventLoop loop) { this.loop = loop; }
     [JSExport("setTimeout")]
     public double SetTimeout(JSValue callback, double delay = 0)
     {

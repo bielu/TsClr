@@ -53,22 +53,22 @@ public static class StatusesModule
         var codesArr = Realm.Current.CreateArray();
         foreach (var (code, msg) in CodeToMessage.OrderBy(kv => kv.Key))
         {
-            messageObj.Set(code.ToString(), msg);
-            codeObj.Set(msg, (double)code);
+            messageObj.TsClrSet(code.ToString(), msg);
+            codeObj.TsClrSet(msg, (double)code);
             codesArr.Push(JSValue.FromDouble(code));
         }
-        fn.Set("message", messageObj);
-        fn.Set("code", codeObj);
-        fn.Set("codes", codesArr);
+        fn.TsClrSet("message", messageObj);
+        fn.TsClrSet("code", codeObj);
+        fn.TsClrSet("codes", codesArr);
 
         // Empty, redirect, retry
         var emptyObj = Realm.Current.CreateObject();
-        foreach (var c in new[] { 204, 205, 304 }) emptyObj.Set(c.ToString(), true);
-        fn.Set("empty", emptyObj);
+        foreach (var c in new[] { 204, 205, 304 }) emptyObj.TsClrSet(c.ToString(), true);
+        fn.TsClrSet("empty", emptyObj);
 
         var redirectObj = Realm.Current.CreateObject();
-        foreach (var c in new[] { 300, 301, 302, 303, 305, 307, 308 }) redirectObj.Set(c.ToString(), true);
-        fn.Set("redirect", redirectObj);
+        foreach (var c in new[] { 300, 301, 302, 303, 305, 307, 308 }) redirectObj.TsClrSet(c.ToString(), true);
+        fn.TsClrSet("redirect", redirectObj);
 
         return fn;
     }
@@ -100,7 +100,7 @@ public static class StatusesModule
         {
             var obj = Realm.Current.CreateObject();
             foreach (var (code, msg) in CodeToMessage)
-                obj.Set(code.ToString(), msg);
+                obj.TsClrSet(code.ToString(), msg);
             return obj;
         }
     }
@@ -112,7 +112,7 @@ public static class StatusesModule
         {
             var obj = Realm.Current.CreateObject();
             foreach (var (code, msg) in CodeToMessage)
-                obj.Set(msg, (double)code);
+                obj.TsClrSet(msg, (double)code);
             return obj;
         }
     }
@@ -136,7 +136,7 @@ public static class StatusesModule
         {
             var obj = Realm.Current.CreateObject();
             foreach (var code in new[] { 204, 205, 304 })
-                obj.Set(code.ToString(), true);
+                obj.TsClrSet(code.ToString(), true);
             return obj;
         }
     }
@@ -148,7 +148,7 @@ public static class StatusesModule
         {
             var obj = Realm.Current.CreateObject();
             foreach (var code in new[] { 300, 301, 302, 303, 305, 307, 308 })
-                obj.Set(code.ToString(), true);
+                obj.TsClrSet(code.ToString(), true);
             return obj;
         }
     }
@@ -160,7 +160,7 @@ public static class StatusesModule
         {
             var obj = Realm.Current.CreateObject();
             foreach (var code in new[] { 502, 503, 504 })
-                obj.Set(code.ToString(), true);
+                obj.TsClrSet(code.ToString(), true);
             return obj;
         }
     }

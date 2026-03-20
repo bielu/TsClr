@@ -11,7 +11,7 @@ public class RegExpConstructor : ICreatePrototype
     {
         var regExpCtor = new JSFunction(Call, Construct, "RegExp", 2);
         regExpCtor.DefineMethod("escape", Escape, 1);
-        realm.GlobalObject.Set("RegExp", regExpCtor);
+        realm.GlobalObject.TsClrSet("RegExp", regExpCtor);
     }
 
     private static JSValue Call(JSValue thisArg, JSValue[] args)

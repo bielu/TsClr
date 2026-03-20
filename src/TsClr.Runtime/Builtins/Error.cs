@@ -13,7 +13,7 @@ namespace TsClr.Runtime.Builtins;
 ///   TypeError.prototype → Error.prototype
 /// </summary>
 [JSExport("Error")]
-public class Error
+public class Error : JSObject
 {
     public string Name { get; set; }
     public string Message { get; }
@@ -28,7 +28,7 @@ public class Error
 
         if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            var cause = args[1].AsObject().Get("cause");
+            var cause = args[1].AsObject().TsClrGet("cause");
             if (!cause.IsNullOrUndefined) Cause = cause;
         }
     }
@@ -41,7 +41,7 @@ public class Error
 
         if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            var cause = args[1].AsObject().Get("cause");
+            var cause = args[1].AsObject().TsClrGet("cause");
             if (!cause.IsNullOrUndefined) Cause = cause;
         }
     }

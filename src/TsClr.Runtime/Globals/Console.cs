@@ -12,8 +12,13 @@ namespace TsClr.Runtime.Globals;
 ///   JSBindingRegistry.Install(realm, console);
 /// </summary>
 [JSExport("console", AsScope = true)]
-public class Console(TextWriter stdout, TextWriter stderr)
+public class Console : JSObject
 {
+    private readonly TextWriter stdout;
+    private readonly TextWriter stderr;
+
+    public Console(TextWriter stdout, TextWriter stderr) { this.stdout = stdout; this.stderr = stderr; }
+
     /// <summary>
     /// Default constructor using Console.Out/Error.
     /// </summary>

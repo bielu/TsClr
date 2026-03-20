@@ -20,17 +20,17 @@ public static class InheritsModule
         if (!ctor.IsCallable || !superCtor.IsCallable) return JSValue.Undefined;
 
         // Set ctor.prototype = Object.create(superCtor.prototype)
-        var superProto = superCtor.Get("prototype");
+        var superProto = superCtor.TsClrGet("prototype");
         if (superProto.IsObject)
         {
             var newProto = Realm.Current.CreateObject();
             newProto.Prototype = superProto.AsObject();
-            newProto.Set("constructor", ctor);
-            ctor.AsObject().Set("prototype", newProto);
+            newProto.TsClrSet("constructor", ctor);
+            ctor.AsObject().TsClrSet("prototype", newProto);
         }
 
         // Set ctor.super_ = superCtor
-        ctor.AsObject().Set("super_", superCtor);
+        ctor.AsObject().TsClrSet("super_", superCtor);
 
         return JSValue.Undefined;
     }

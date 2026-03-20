@@ -35,7 +35,7 @@ public class StructuredCloneSetup : ICreatePrototype
                 if (uint.TryParse(key, out _) || key == "length") continue;
                 var desc = srcArr.GetOwnPropertyDescriptor(key);
                 if (desc != null && desc.Enumerable)
-                    newArr.Set(key, Clone(desc.Value ?? JSValue.Undefined, visited));
+                    newArr.TsClrSet(key, Clone(desc.Value ?? JSValue.Undefined, visited));
             }
             return JSValue.FromObject(newArr);
         }
@@ -46,7 +46,7 @@ public class StructuredCloneSetup : ICreatePrototype
         {
             var desc = obj.GetOwnPropertyDescriptor(key);
             if (desc != null && desc.Enumerable && desc.IsDataDescriptor)
-                clone.Set(key, Clone(desc.Value ?? JSValue.Undefined, visited));
+                clone.TsClrSet(key, Clone(desc.Value ?? JSValue.Undefined, visited));
         }
         return JSValue.FromObject(clone);
     }

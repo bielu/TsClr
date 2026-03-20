@@ -17,27 +17,7 @@ public static class Http
     {
         var handler = args.Length > 0 ? args[0] : JSValue.Undefined;
         var server = new HttpServer(handler);
-
-        // Create a JSObject wrapper with methods exposed directly
-        var realm = TsClr.Runtime.Environment.Realm.Current;
-        var obj = realm.CreateObject();
-        obj.DefineMethod("listen", (_, a) => server.Listen(a));
-        obj.DefineMethod("close", (_, a) => { server.Close(a); return JSValue.Undefined; });
-        obj.DefineMethod("on", (_, a) => {
-            if (a.Length >= 2) server.On(a[0].ToStringJS(), a[1]);
-            return JSValue.FromObject(obj);
-        });
-        obj.DefineMethod("once", (_, a) => {
-            if (a.Length >= 2) server.Once(a[0].ToStringJS(), a[1]);
-            return JSValue.FromObject(obj);
-        });
-        obj.DefineMethod("emit", (_, a) => {
-            server.Emit(a);
-            return JSValue.FromObject(obj);
-        });
-        obj.Set("listening", false);
-
-        return JSValue.FromObject(obj);
+        return JSValue.FromObject(server);
     }
 
     public static JSValue Get(JSValue[] args)
@@ -62,13 +42,13 @@ public static class Http
         else if (args[0].IsObject)
         {
             var opts = args[0].AsObject();
-            var hostname = opts.Get("hostname").ToStringJS();
-            if (hostname == "undefined") hostname = opts.Get("host").ToStringJS();
+            var hostname = opts.TsClrGet("hostname").ToStringJS();
+            if (hostname == "undefined") hostname = opts.TsClrGet("host").ToStringJS();
             if (hostname == "undefined") hostname = "localhost";
-            var port = opts.Get("port");
-            var path = opts.Get("path").ToStringJS();
+            var port = opts.TsClrGet("port");
+            var path = opts.TsClrGet("path").ToStringJS();
             if (path == "undefined") path = "/";
-            method = opts.Get("method").ToStringJS();
+            method = opts.TsClrGet("method").ToStringJS();
             if (method == "undefined") method = "GET";
             var portStr = port.IsNullOrUndefined ? "" : $":{(int)port.ToNumber()}";
             url = $"http://{hostname}{portStr}{path}";
@@ -114,14 +94,14 @@ public static class Http
                     loop?.EnqueueMicrotask(() =>
                     {
                         var resObj = Realm.Current.CreateObject();
-                        resObj.Set("statusCode", (double)response.StatusCode);
-                        resObj.Set("statusMessage", response.ReasonPhrase ?? "");
+                        resObj.TsClrSet("statusCode", (double)response.StatusCode);
+                        resObj.TsClrSet("statusMessage", response.ReasonPhrase ?? "");
                         var headers = Realm.Current.CreateObject();
                         foreach (var h in response.Headers)
-                            headers.Set(h.Key.ToLowerInvariant(), string.Join(", ", h.Value));
+                            headers.TsClrSet(h.Key.ToLowerInvariant(), string.Join(", ", h.Value));
                         foreach (var h in response.Content.Headers)
-                            headers.Set(h.Key.ToLowerInvariant(), string.Join(", ", h.Value));
-                        resObj.Set("headers", headers);
+                            headers.TsClrSet(h.Key.ToLowerInvariant(), string.Join(", ", h.Value));
+                        resObj.TsClrSet("headers", headers);
 
                         // Store body for 'data' event
                         var dataHandlers = new List<JSValue>();
@@ -154,7 +134,7 @@ public static class Http
                 {
                     loop?.EnqueueMicrotask(() =>
                     {
-                        reqObj.Get("emit").Call(reqObj, [JSValue.FromString("error"), Fs.CreateNodeError(ex)]);
+                        reqObj.TsClrGet("emit").Call(reqObj, [JSValue.FromString("error"), Fs.CreateNodeError(ex)]);
                     });
                 }
             });
@@ -178,20 +158,20 @@ public static class Http
         get
         {
             var obj = Realm.Current.CreateObject();
-            obj.Set("200", "OK");
-            obj.Set("201", "Created");
-            obj.Set("204", "No Content");
-            obj.Set("301", "Moved Permanently");
-            obj.Set("302", "Found");
-            obj.Set("304", "Not Modified");
-            obj.Set("400", "Bad Request");
-            obj.Set("401", "Unauthorized");
-            obj.Set("403", "Forbidden");
-            obj.Set("404", "Not Found");
-            obj.Set("405", "Method Not Allowed");
-            obj.Set("500", "Internal Server Error");
-            obj.Set("502", "Bad Gateway");
-            obj.Set("503", "Service Unavailable");
+            obj.TsClrSet("200", "OK");
+            obj.TsClrSet("201", "Created");
+            obj.TsClrSet("204", "No Content");
+            obj.TsClrSet("301", "Moved Permanently");
+            obj.TsClrSet("302", "Found");
+            obj.TsClrSet("304", "Not Modified");
+            obj.TsClrSet("400", "Bad Request");
+            obj.TsClrSet("401", "Unauthorized");
+            obj.TsClrSet("403", "Forbidden");
+            obj.TsClrSet("404", "Not Found");
+            obj.TsClrSet("405", "Method Not Allowed");
+            obj.TsClrSet("500", "Internal Server Error");
+            obj.TsClrSet("502", "Bad Gateway");
+            obj.TsClrSet("503", "Service Unavailable");
             return obj;
         }
     }
@@ -245,8 +225,9 @@ public class HttpServer : EventEmitter
             try { _listener.Start(); }
             catch (HttpListenerException) when (listenHost == "+")
             {
-                // "+" requires admin on macOS — fall back to localhost
-                _listener.Prefixes.Clear();
+                // "+" requires admin on macOS — create new listener with localhost
+                _listener.Close();
+                _listener = new HttpListener();
                 _listener.Prefixes.Add($"http://localhost:{port}/");
                 _listener.Start();
             }
@@ -266,7 +247,7 @@ public class HttpServer : EventEmitter
             Emit([JSValue.FromString("error"), Fs.CreateNodeError(ex)]);
         }
 
-        return JSValue.Undefined; // return self — the Wrap mechanism handles this
+        return JSValue.FromObject(this);
     }
 
     public void Close(JSValue[] args)
@@ -304,13 +285,13 @@ public class HttpServer : EventEmitter
 
         // Build IncomingMessage (req)
         var req = realm.CreateObject();
-        req.Set("method", ctx.Request.HttpMethod);
-        req.Set("url", ctx.Request.RawUrl ?? "/");
-        req.Set("httpVersion", $"{ctx.Request.ProtocolVersion.Major}.{ctx.Request.ProtocolVersion.Minor}");
+        req.TsClrSet("method", ctx.Request.HttpMethod);
+        req.TsClrSet("url", ctx.Request.RawUrl ?? "/");
+        req.TsClrSet("httpVersion", $"{ctx.Request.ProtocolVersion.Major}.{ctx.Request.ProtocolVersion.Minor}");
         var headers = realm.CreateObject();
         foreach (string key in ctx.Request.Headers.AllKeys)
-            headers.Set(key.ToLowerInvariant(), ctx.Request.Headers[key] ?? "");
-        req.Set("headers", headers);
+            headers.TsClrSet(key.ToLowerInvariant(), ctx.Request.Headers[key] ?? "");
+        req.TsClrSet("headers", headers);
 
         // Body reading
         string? bodyStr = null;
@@ -337,18 +318,18 @@ public class HttpServer : EventEmitter
         var responseBody = new List<string>();
         var headersSent = false;
 
-        res.Set("statusCode", 200.0);
-        res.Set("headersSent", false);
+        res.TsClrSet("statusCode", 200.0);
+        res.TsClrSet("headersSent", false);
 
         res.DefineMethod("writeHead", (_, a) =>
         {
             statusCode = a.Length > 0 ? (int)a[0].ToNumber() : 200;
-            res.Set("statusCode", (double)statusCode);
+            res.TsClrSet("statusCode", (double)statusCode);
             if (a.Length > 1 && a[1].IsObject)
             {
                 var h = a[1].AsObject();
                 foreach (var key in h.OwnPropertyKeys())
-                    responseHeaders[key] = h.Get(key).ToStringJS();
+                    responseHeaders[key] = h.TsClrGet(key).ToStringJS();
             }
             return res;
         });
@@ -388,7 +369,7 @@ public class HttpServer : EventEmitter
             ctx.Response.ContentLength64 = bytes.Length;
             ctx.Response.OutputStream.Write(bytes);
             ctx.Response.Close();
-            res.Set("headersSent", true);
+            res.TsClrSet("headersSent", true);
             return JSValue.Undefined;
         });
 

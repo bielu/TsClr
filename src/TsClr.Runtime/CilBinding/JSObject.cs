@@ -53,7 +53,7 @@ public class JSObject
 
         foreach (var name in methodNames)
         {
-            var method = Get(name);
+            var method = TsClrGet(name);
             if (method.IsCallable)
             {
                 var result = method.Call(JSValue.FromObject(this), Array.Empty<JSValue>());
@@ -74,25 +74,25 @@ public class JSObject
 
     // === Property access ===
 
-    public virtual JSValue Get(JSValue propertyKey)
+    public virtual JSValue TsClrGet(JSValue propertyKey)
     {
         var key = ToPropertyKey(propertyKey);
         return GetByStringKey(key);
     }
 
-    public virtual JSValue Get(string key)
+    public virtual JSValue TsClrGet(string key)
         => GetByStringKey(key);
 
-    public virtual bool Set(JSValue propertyKey, JSValue value)
+    public virtual bool TsClrSet(JSValue propertyKey, JSValue value)
     {
         var key = ToPropertyKey(propertyKey);
         return SetByStringKey(key, value);
     }
 
-    public virtual bool Set(string key, JSValue value)
+    public virtual bool TsClrSet(string key, JSValue value)
         => SetByStringKey(key, value);
 
-    public virtual bool Delete(JSValue propertyKey)
+    public virtual bool TsClrDelete(JSValue propertyKey)
     {
         var key = ToPropertyKey(propertyKey);
         if (!Properties.TryGetValue(key, out var desc)) return true;
@@ -101,13 +101,13 @@ public class JSObject
         return true;
     }
 
-    public virtual bool Has(JSValue propertyKey)
+    public virtual bool TsClrHas(JSValue propertyKey)
     {
         var key = ToPropertyKey(propertyKey);
         return HasByStringKey(key);
     }
 
-    public virtual bool Has(string key)
+    public virtual bool TsClrHas(string key)
         => HasByStringKey(key);
 
     // === Core implementation ===
@@ -160,7 +160,7 @@ public class JSObject
     {
         if (Properties.ContainsKey(key)) return true;
         if (Prototype != null)
-            return JSValue.FromObject(Prototype).Has(key);
+            return JSValue.FromObject(Prototype).TsClrHas(key);
         return false;
     }
 
@@ -202,11 +202,11 @@ public class JSObject
     }
 
     // === String-key convenience overloads ===
-    public bool Set(string key, string value) => SetByStringKey(key, JSValue.FromString(value));
-    public bool Set(string key, double value) => SetByStringKey(key, JSValue.FromDouble(value));
-    public bool Set(string key, bool value) => SetByStringKey(key, JSValue.FromBool(value));
+    public bool TsClrSet(string key, string value) => SetByStringKey(key, JSValue.FromString(value));
+    public bool TsClrSet(string key, double value) => SetByStringKey(key, JSValue.FromDouble(value));
+    public bool TsClrSet(string key, bool value) => SetByStringKey(key, JSValue.FromBool(value));
 
-    public bool Delete(string key)
+    public bool TsClrDelete(string key)
     {
         if (!Properties.TryGetValue(key, out var desc)) return true;
         if (!desc.Configurable) return false;

@@ -14,7 +14,7 @@ public static class Reflect
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
-        return target.Get(key);
+        return target.TsClrGet(key);
     }
 
     [JSExport("set")]
@@ -23,7 +23,7 @@ public static class Reflect
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
         var value = args.Length > 2 ? args[2] : JSValue.Undefined;
-        return target.Set(key, value);
+        return target.TsClrSet(key, value);
     }
 
     [JSExport("has")]
@@ -31,7 +31,7 @@ public static class Reflect
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
-        return target.Has(key);
+        return target.TsClrHas(key);
     }
 
     [JSExport("deleteProperty")]
@@ -39,7 +39,7 @@ public static class Reflect
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
-        return target.Delete(key);
+        return target.TsClrDelete(key);
     }
 
     [JSExport("apply")]
@@ -122,17 +122,17 @@ public static class Reflect
         if (desc.Type == JSType.Object)
         {
             var descObj = desc.AsObject();
-            var v = descObj.Get("value");
+            var v = descObj.TsClrGet("value");
             if (!v.IsNullOrUndefined) pd.Value = v;
-            var w = descObj.Get("writable");
+            var w = descObj.TsClrGet("writable");
             if (!w.IsNullOrUndefined) pd.Writable = w.ToBoolean();
-            var e = descObj.Get("enumerable");
+            var e = descObj.TsClrGet("enumerable");
             if (!e.IsNullOrUndefined) pd.Enumerable = e.ToBoolean();
-            var c = descObj.Get("configurable");
+            var c = descObj.TsClrGet("configurable");
             if (!c.IsNullOrUndefined) pd.Configurable = c.ToBoolean();
-            var g = descObj.Get("get");
+            var g = descObj.TsClrGet("get");
             if (g.IsCallable && g.AsFunction() is { } getter) pd.Getter = getter;
-            var s = descObj.Get("set");
+            var s = descObj.TsClrGet("set");
             if (s.IsCallable && s.AsFunction() is { } setter) pd.Setter = setter;
         }
 
@@ -151,12 +151,12 @@ public static class Reflect
 
         var realm = Environment.Realm.Current;
         var result = realm.CreateObject();
-        if (desc.Value.HasValue) result.Set("value", desc.Value.Value);
-        result.Set("writable", desc.Writable);
-        result.Set("enumerable", desc.Enumerable);
-        result.Set("configurable", desc.Configurable);
-        if (desc.Getter != null) result.Set("get", JSValue.FromObject(desc.Getter));
-        if (desc.Setter != null) result.Set("set", JSValue.FromObject(desc.Setter));
+        if (desc.Value.HasValue) result.TsClrSet("value", desc.Value.Value);
+        result.TsClrSet("writable", desc.Writable);
+        result.TsClrSet("enumerable", desc.Enumerable);
+        result.TsClrSet("configurable", desc.Configurable);
+        if (desc.Getter != null) result.TsClrSet("get", JSValue.FromObject(desc.Getter));
+        if (desc.Setter != null) result.TsClrSet("set", JSValue.FromObject(desc.Setter));
         return JSValue.FromObject(result);
     }
 

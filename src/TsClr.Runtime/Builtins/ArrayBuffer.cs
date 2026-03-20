@@ -9,7 +9,7 @@ namespace TsClr.Runtime.Builtins;
 ///   ab.slice(0, 8)
 /// </summary>
 [JSExport("ArrayBuffer")]
-public class ArrayBuffer
+public class ArrayBuffer : JSObject
 {
     [JSIgnore] internal readonly byte[] Buffer;
 

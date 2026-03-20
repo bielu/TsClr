@@ -74,15 +74,15 @@ public class NodeReadable : EventEmitter
         On("data", JSValue.FromObject(new JSNativeFunction((_, a) =>
         {
             var chunk = a.Length > 0 ? a[0] : JSValue.Undefined;
-            dest.Get("write").Call(dest, [chunk]);
+            dest.TsClrGet("write").Call(dest, [chunk]);
             return JSValue.Undefined;
         })));
         On("end", JSValue.FromObject(new JSNativeFunction((_, _a) =>
         {
-            dest.Get("end").Call(dest);
+            dest.TsClrGet("end").Call(dest);
             return JSValue.Undefined;
         })));
-        dest.Get("emit").Call(dest, [JSValue.FromString("pipe"), JSBindingRegistry.Wrap(Realm.Current, this)]);
+        dest.TsClrGet("emit").Call(dest, [JSValue.FromString("pipe"), JSBindingRegistry.Wrap(Realm.Current, this)]);
         return this;
     }
 
@@ -230,7 +230,7 @@ public static class StreamUtils
         {
             var src = streams[i];
             var dest = streams[i + 1];
-            src.Get("pipe").Call(src, [dest]);
+            src.TsClrGet("pipe").Call(src, [dest]);
         }
 
         // Listen for errors on all streams
@@ -241,11 +241,11 @@ public static class StreamUtils
             return JSValue.Undefined;
         }));
         foreach (var s in streams)
-            s.Get("on").Call(s, [JSValue.FromString("error"), errorHandler]);
+            s.TsClrGet("on").Call(s, [JSValue.FromString("error"), errorHandler]);
 
         // Listen for finish on the last stream
         var last = streams[^1];
-        last.Get("on").Call(last, [JSValue.FromString("finish"), JSValue.FromObject(new JSNativeFunction((_, _a) =>
+        last.TsClrGet("on").Call(last, [JSValue.FromString("finish"), JSValue.FromObject(new JSNativeFunction((_, _a) =>
         {
             if (callback.IsCallable)
                 callback.Call(JSValue.Undefined);
@@ -259,8 +259,8 @@ public static class StreamUtils
         var stream = args[0];
         var callback = args[1];
 
-        stream.Get("on").Call(stream, [JSValue.FromString("end"), callback]);
-        stream.Get("on").Call(stream, [JSValue.FromString("finish"), callback]);
-        stream.Get("on").Call(stream, [JSValue.FromString("error"), callback]);
+        stream.TsClrGet("on").Call(stream, [JSValue.FromString("end"), callback]);
+        stream.TsClrGet("on").Call(stream, [JSValue.FromString("finish"), callback]);
+        stream.TsClrGet("on").Call(stream, [JSValue.FromString("error"), callback]);
     }
 }

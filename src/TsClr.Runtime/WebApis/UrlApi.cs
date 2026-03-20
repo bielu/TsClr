@@ -7,7 +7,7 @@ namespace TsClr.Runtime.WebApis;
 /// URL Web API — wraps System.Uri.
 /// </summary>
 [JSExport("URL")]
-public class UrlBinding
+public class UrlBinding : JSObject
 {
     private Uri _uri;
 
@@ -48,7 +48,7 @@ public class UrlBinding
 /// URLSearchParams Web API.
 /// </summary>
 [JSExport("URLSearchParams")]
-public class UrlSearchParams
+public class UrlSearchParams : JSObject
 {
     private readonly List<(string Key, string Value)> _entries = new();
 
@@ -65,7 +65,7 @@ public class UrlSearchParams
             {
                 foreach (var key in initObj.OwnPropertyKeys())
                 {
-                    var val = initObj.Get(key).ToStringJS();
+                    var val = initObj.TsClrGet(key).ToStringJS();
                     _entries.Add((key, val));
                 }
             }

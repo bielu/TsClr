@@ -37,8 +37,8 @@ public static class DebugModule
         }, namespace_);
 
         // Set properties on the debug function
-        debugFn.Set("namespace", namespace_);
-        debugFn.Set("enabled", enabled);
+        debugFn.TsClrSet("namespace", namespace_);
+        debugFn.TsClrSet("enabled", enabled);
         debugFn.DefineMethod("enable", (_, a) => { _enabledNamespaces = a.Length > 0 ? a[0].ToStringJS() : ""; return JSValue.Undefined; });
         debugFn.DefineMethod("disable", (_, a) => { _enabledNamespaces = ""; return JSValue.Undefined; });
 

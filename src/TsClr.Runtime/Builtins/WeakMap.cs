@@ -8,7 +8,7 @@ namespace TsClr.Runtime.Builtins;
 ///   wm.get(obj)  // "value"
 /// </summary>
 [JSExport("WeakMap")]
-public class WeakMap
+public class WeakMap : JSObject
 {
     private readonly Dictionary<int, JSValue> _store = new();
 

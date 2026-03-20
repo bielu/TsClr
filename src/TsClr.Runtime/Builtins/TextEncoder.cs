@@ -8,14 +8,14 @@ namespace TsClr.Runtime.Builtins;
 ///   const bytes = encoder.encode("hello");
 /// </summary>
 [JSExport("TextEncoder")]
-public class TextEncoder
+public class TextEncoder : JSObject
 {
     public string Encoding => "utf-8";
 
     public JSValue Encode(string str)
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(str);
-        var uint8Ctor = Realm.Current.GlobalObject.Get("Uint8Array");
+        var uint8Ctor = Realm.Current.GlobalObject.TsClrGet("Uint8Array");
         var result = uint8Ctor.Construct([JSValue.FromDouble(bytes.Length)]);
         if (result.Type == JSType.Object)
         {
@@ -44,4 +44,9 @@ public class TextEncoder
 }
 
 [JSExport]
-public record EncodeIntoResult(double Read, double Written);
+public class EncodeIntoResult : JSObject
+{
+    public double Read { get; }
+    public double Written { get; }
+    public EncodeIntoResult(double read, double written) { Read = read; Written = written; }
+}

@@ -26,20 +26,20 @@ public static class GeneratorHelpers
             var result = realm.CreateObject();
             if (arr != null && index < arr.ArrayLength)
             {
-                result.Set("value", arr.GetIndex(index++));
-                result.Set("done", JSValue.False);
+                result.TsClrSet("value", arr.GetIndex(index++));
+                result.TsClrSet("done", JSValue.False);
             }
             else
             {
-                result.Set("value", JSValue.Undefined);
-                result.Set("done", JSValue.True);
+                result.TsClrSet("value", JSValue.Undefined);
+                result.TsClrSet("done", JSValue.True);
             }
             return result;
         });
 
         // Also make it iterable (for for-of support) via Symbol.iterator
         var selfFn = new JSNativeFunction((thisArg, __) => thisArg, "[Symbol.iterator]");
-        iterator.Set(JSValue.FromSymbol(JSSymbol.Iterator), JSValue.FromObject(selfFn));
+        iterator.TsClrSet(JSValue.FromSymbol(JSSymbol.Iterator), JSValue.FromObject(selfFn));
 
         return iterator;
     }
@@ -53,26 +53,26 @@ public static class GeneratorHelpers
         if (yieldFn.AsFunction() is { } fn)
         {
             // Try to get Symbol.iterator or use .next() directly
-            var iteratorFn = iterable.Get("Symbol.iterator");
+            var iteratorFn = iterable.TsClrGet("Symbol.iterator");
             JSValue iterator;
             if (iteratorFn.IsCallable)
             {
                 iterator = iteratorFn.Call(iterable);
             }
-            else if (iterable.Get("next").IsCallable)
+            else if (iterable.TsClrGet("next").IsCallable)
             {
                 iterator = iterable;
             }
             else
             {
                 // Try array-like iteration
-                var len = iterable.Get("length");
+                var len = iterable.TsClrGet("length");
                 if (len.Type == JSType.Number)
                 {
                     var length = (int)len.ToNumber();
                     for (int i = 0; i < length; i++)
                     {
-                        fn.Call(JSValue.Undefined, iterable.Get(JSValue.FromDouble(i)));
+                        fn.Call(JSValue.Undefined, iterable.TsClrGet(JSValue.FromDouble(i)));
                     }
                     return JSValue.Undefined;
                 }
@@ -80,15 +80,15 @@ public static class GeneratorHelpers
             }
 
             // Iterate the iterator
-            var nextFn = iterator.Get("next");
+            var nextFn = iterator.TsClrGet("next");
             if (!nextFn.IsCallable) return JSValue.Undefined;
 
             while (true)
             {
                 var result = nextFn.Call(iterator);
-                var done = result.Get("done");
+                var done = result.TsClrGet("done");
                 if (done.ToBoolean()) break;
-                var value = result.Get("value");
+                var value = result.TsClrGet("value");
                 fn.Call(JSValue.Undefined, value);
             }
         }

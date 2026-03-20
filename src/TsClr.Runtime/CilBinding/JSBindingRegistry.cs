@@ -142,30 +142,30 @@ public static class JSBindingRegistry
                             (_, _) => throw new JSTypeError($"{jsName} is not a constructor"),
                             jsName, 0);
 
-                    ctor.Set("prototype", JSValue.FromObject(proto));
+                    ctor.TsClrSet("prototype", JSValue.FromObject(proto));
                     // Self-reference: e.g. EventEmitter.EventEmitter = EventEmitter (Node.js convention)
-                    ctor.Set(jsName, JSValue.FromObject(ctor));
-                    module.Set(jsName, JSValue.FromObject(ctor));
-                    module.Set("default", JSValue.FromObject(ctor));
+                    ctor.TsClrSet(jsName, JSValue.FromObject(ctor));
+                    module.TsClrSet(jsName, JSValue.FromObject(ctor));
+                    module.TsClrSet("default", JSValue.FromObject(ctor));
                 }
             }
 
             // If no default export was set (static-only modules), expose the module itself as default
             if (module.GetOwnPropertyDescriptor("default") == null)
-                module.Set("default", JSValue.FromObject(module));
+                module.TsClrSet("default", JSValue.FromObject(module));
 
             // Copy all named exports onto the default export (Node.js convention:
             // require("stream").Readable, require("events").EventEmitter, etc.)
-            var defaultVal = module.Get("default");
+            var defaultVal = module.TsClrGet("default");
             if (defaultVal.IsObject)
             {
                 var defaultObj = defaultVal.AsObject();
                 foreach (var key in module.OwnPropertyKeys())
                 {
                     if (key == "default") continue;
-                    var existing = defaultObj.Get(key);
+                    var existing = defaultObj.TsClrGet(key);
                     if (existing.IsNullOrUndefined)
-                        defaultObj.Set(key, module.Get(key));
+                        defaultObj.TsClrSet(key, module.TsClrGet(key));
                 }
             }
 
@@ -176,7 +176,7 @@ public static class JSBindingRegistry
 
         // Link sub-modules: fs.promises → fs/promises module
         if (modules.TryGetValue("fs", out var fsModule) && modules.TryGetValue("fs/promises", out var fspModule))
-            fsModule.Set("promises", JSValue.FromObject(fspModule));
+            fsModule.TsClrSet("promises", JSValue.FromObject(fspModule));
     }
 
     /// <summary>
@@ -289,13 +289,13 @@ public static class JSBindingRegistry
         foreach (var prop in type.GetProperties(bindingFlags))
         {
             if (prop.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
-            target.Set(GetJSName(prop), ConvertToJSValue(prop.GetValue(instance)));
+            target.TsClrSet(GetJSName(prop), ConvertToJSValue(prop.GetValue(instance)));
         }
 
         foreach (var field in type.GetFields(bindingFlags))
         {
             if (field.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
-            target.Set(GetJSName(field), ConvertToJSValue(field.GetValue(instance)));
+            target.TsClrSet(GetJSName(field), ConvertToJSValue(field.GetValue(instance)));
         }
     }
 
@@ -317,7 +317,7 @@ public static class JSBindingRegistry
                 (_, _) => throw new JSTypeError($"{jsName} is not a constructor"),
                 jsName);
 
-        ctor.Set("prototype", JSValue.FromObject(proto));
+        ctor.TsClrSet("prototype", JSValue.FromObject(proto));
 
         // Static methods → constructor statics
         foreach (var sm in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
@@ -331,10 +331,133 @@ public static class JSBindingRegistry
         foreach (var sp in type.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
         {
             if (sp.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
-            ctor.Set(GetJSName(sp), ConvertToJSValue(sp.GetValue(null)));
+            ctor.TsClrSet(GetJSName(sp), ConvertToJSValue(sp.GetValue(null)));
         }
 
-        realm.GlobalObject.Set(jsName, JSValue.FromObject(ctor));
+        realm.GlobalObject.TsClrSet(jsName, JSValue.FromObject(ctor));
+    }
+
+    /// <summary>
+    /// Auto-install prototype for [JSExport] JSObject subclasses.
+    /// Called from JSValue.FromObject when wrapping C# objects.
+    /// </summary>
+    public static void TryInstallPrototype(JSObject obj)
+    {
+        var type = obj.GetType();
+        if (type.GetCustomAttribute<JSExportAttribute>() != null)
+            InstallPrototypeForJSObject(obj, type);
+    }
+
+    /// <summary>
+    /// For JSObject subclasses with [JSExport]: build a prototype with trampolines
+    /// for public instance methods and set it as the object's prototype.
+    /// This lets C# class declarations serve as the JS API definition —
+    /// no manual DefineMethod calls needed.
+    /// </summary>
+    // Separate cache for JSObject subclass prototypes (different trampolines from Wrap/BuildPrototype)
+    private static readonly Dictionary<Type, JSObject> _jsObjectPrototypeCache = new();
+
+    private static void InstallPrototypeForJSObject(JSObject obj, Type type)
+    {
+        if (!_jsObjectPrototypeCache.TryGetValue(type, out var proto))
+        {
+            proto = BuildPrototypeForJSObjectType(type);
+            _jsObjectPrototypeCache[type] = proto;
+        }
+        obj.Prototype = proto;
+    }
+
+    private static JSObject BuildPrototypeForJSObjectType(Type type)
+    {
+        var proto = new JSObject();
+
+        // Chain to parent prototype if parent also has [JSExport]
+        var baseType = type.BaseType;
+        if (baseType != null && baseType != typeof(JSObject) && baseType != typeof(object))
+        {
+            if (baseType.GetCustomAttribute<JSExportAttribute>() != null)
+            {
+                if (!_prototypeCache.TryGetValue(baseType, out var baseProto))
+                {
+                    baseProto = BuildPrototypeForJSObjectType(baseType);
+                    _prototypeCache[baseType] = baseProto;
+                }
+                proto.Prototype = baseProto;
+            }
+        }
+
+        // Install trampolines for all public instance methods
+        foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            if (method.IsSpecialName) continue;
+            if (method.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            if (method.DeclaringType == typeof(JSObject)) continue; // skip base JSObject methods
+
+            var jsName = GetJSName(method);
+            var invoker = BuildInstanceInvokerForJSObject(method);
+            proto.DefineMethod(jsName, invoker, method.GetParameters().Length);
+        }
+
+        // Install property getters
+        foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            if (prop.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+            if (prop.DeclaringType == typeof(JSObject)) continue;
+            if (!prop.CanRead) continue;
+
+            var jsName = GetJSName(prop);
+            var capturedProp = prop;
+            proto.DefineOwnProperty(jsName, new PropertyDescriptor
+            {
+                Getter = new JSNativeFunction((thisArg, _) =>
+                {
+                    if (!thisArg.IsObject) return JSValue.Undefined;
+                    var self = thisArg.AsObject();
+                    try { return ConvertToJSValue(capturedProp.GetValue(self)); }
+                    catch { return JSValue.Undefined; }
+                }, $"get {jsName}"),
+                Enumerable = true,
+                Configurable = true,
+            });
+        }
+
+        return proto;
+    }
+
+    /// <summary>
+    /// Build an invoker for a method on a JSObject subclass.
+    /// The thisArg IS the instance (no [[Backing]] indirection needed).
+    /// </summary>
+    private static Func<JSValue, JSValue[], JSValue> BuildInstanceInvokerForJSObject(MethodInfo method)
+    {
+        var parameters = method.GetParameters();
+        var returnType = method.ReturnType;
+
+        // Fast path: single JSValue[] param
+        if (parameters.Length == 1 && parameters[0].ParameterType == typeof(JSValue[]))
+        {
+            if (returnType == typeof(JSValue))
+                return (thisArg, args) => (JSValue)method.Invoke(thisArg.AsObject(), [args])!;
+            if (returnType == typeof(bool))
+                return (thisArg, args) => JSValue.FromBool((bool)method.Invoke(thisArg.AsObject(), [args])!);
+            if (returnType == typeof(void))
+                return (thisArg, args) => { method.Invoke(thisArg.AsObject(), [args]); return JSValue.Undefined; };
+            // Return type is the same class or a JSObject subclass
+            return (thisArg, args) => ConvertToJSValue(method.Invoke(thisArg.AsObject(), [args]));
+        }
+
+        // General fallback — convert each parameter
+        return (thisArg, args) =>
+        {
+            var nativeArgs = new object?[parameters.Length];
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
+                nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
+            }
+            var result = method.Invoke(thisArg.AsObject(), nativeArgs);
+            return ConvertToJSValue(result);
+        };
     }
 
     private static JSObject BuildPrototype(Realm realm, Type type)
@@ -499,10 +622,10 @@ public static class JSBindingRegistry
 
     private static JSObject ResolveOrCreateScope(Realm realm, string name)
     {
-        var existing = realm.GlobalObject.Get(name);
+        var existing = realm.GlobalObject.TsClrGet(name);
         if (existing.Type == JSType.Object) return existing.AsObject();
         var obj = realm.CreateObject();
-        realm.GlobalObject.Set(name, JSValue.FromObject(obj));
+        realm.GlobalObject.TsClrSet(name, JSValue.FromObject(obj));
         return obj;
     }
 
@@ -747,7 +870,7 @@ public static class JSBindingRegistry
         if (value is bool b) return JSValue.FromBool(b);
         if (value is JSObject obj) return JSValue.FromObject(obj);
 
-        // Auto-wrap [JSExport]-attributed C# instances
+        // Auto-wrap [JSExport]-attributed C# instances that DON'T extend JSObject
         var type = value.GetType();
         if (type.GetCustomAttribute<JSExportAttribute>() != null)
             return Wrap(Realm.Current, value);

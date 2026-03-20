@@ -12,7 +12,7 @@ namespace TsClr.Runtime.WebApis;
 ///   blob.text().then(t => console.log(t))  // "hello"
 /// </summary>
 [JSExport("Blob")]
-public class Blob
+public class Blob : JSObject
 {
     [JSIgnore] internal byte[] Data { get; }
     [JSIgnore] internal string ContentType { get; }
@@ -48,7 +48,7 @@ public class Blob
         var type = "";
         if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            var typeVal = args[1].AsObject().Get("type");
+            var typeVal = args[1].AsObject().TsClrGet("type");
             if (!typeVal.IsNullOrUndefined) type = typeVal.ToStringJS();
         }
         ContentType = type;
@@ -109,7 +109,7 @@ public class FileBlob : Blob
         if (args.Length > 2 && args[2].Type == JSType.Object)
         {
             var opts = args[2].AsObject();
-            var lm = opts.Get("lastModified");
+            var lm = opts.TsClrGet("lastModified");
             if (!lm.IsNullOrUndefined) LastModified = lm.ToNumber();
         }
     }

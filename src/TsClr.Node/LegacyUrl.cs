@@ -22,7 +22,7 @@ public static class LegacyUrl
     public static string Format(JSValue[] args)
     {
         if (args.Length > 0 && args[0].Type == JSType.Object)
-            return args[0].Get("href").ToStringJS();
+            return args[0].TsClrGet("href").ToStringJS();
         return "";
     }
 }

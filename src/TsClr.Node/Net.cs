@@ -30,8 +30,8 @@ public static class Net
         if (args.Length > 0 && args[0].IsObject)
         {
             var opts = args[0].AsObject();
-            port = (int)opts.Get("port").ToNumber();
-            var h = opts.Get("host");
+            port = (int)opts.TsClrGet("port").ToNumber();
+            var h = opts.TsClrGet("host");
             if (!h.IsNullOrUndefined) host = h.ToStringJS();
             if (args.Length > 1) callback = args[1];
         }
@@ -115,9 +115,9 @@ public class NetServer : EventEmitter
         if (_listener == null) return JSValue.Null;
         var ep = (IPEndPoint)_listener.LocalEndpoint;
         var obj = Realm.Current.CreateObject();
-        obj.Set("port", (double)ep.Port);
-        obj.Set("family", ep.AddressFamily == AddressFamily.InterNetwork ? "IPv4" : "IPv6");
-        obj.Set("address", ep.Address.ToString());
+        obj.TsClrSet("port", (double)ep.Port);
+        obj.TsClrSet("family", ep.AddressFamily == AddressFamily.InterNetwork ? "IPv4" : "IPv6");
+        obj.TsClrSet("address", ep.Address.ToString());
         return obj;
     }
 
@@ -214,15 +214,11 @@ public class NetSocket : EventEmitter
         if (_stream == null || _destroyed) return false;
         var data = args.Length > 0 ? args[0] : JSValue.Undefined;
         byte[] bytes;
-        if (data.IsObject)
+        var backing = NodeBuffer.Extract(data);
+        if (backing != null)
         {
-            var backing = data.AsObject().GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
-            if (backing != null)
-            {
-                bytes = new byte[backing.Length];
-                Array.Copy(backing.Data, backing.Offset, bytes, 0, backing.Length);
-            }
-            else bytes = System.Text.Encoding.UTF8.GetBytes(data.ToStringJS());
+            bytes = new byte[backing.Length];
+            Array.Copy(backing.Data, backing.Offset, bytes, 0, backing.Length);
         }
         else bytes = System.Text.Encoding.UTF8.GetBytes(data.ToStringJS());
 

@@ -85,8 +85,8 @@ public class JSRegExp : JSObject
             result.Push(new JSString(match.Value));
             for (int i = 1; i < match.Groups.Count; i++)
                 result.Push(match.Groups[i].Success ? new JSString(match.Groups[i].Value) : JSValue.Undefined);
-            result.Set(new JSString("index"), JSNumber.Create(match.Index));
-            result.Set(new JSString("input"), new JSString(input));
+            result.TsClrSet(new JSString("index"), JSNumber.Create(match.Index));
+            result.TsClrSet(new JSString("input"), new JSString(input));
 
             // Named groups -> result.groups object
             var hasNamedGroups = false;
@@ -97,20 +97,20 @@ public class JSRegExp : JSObject
                 var group = match.Groups[groupName];
                 if (group.Success)
                 {
-                    groups.Set(new JSString(groupName), new JSString(group.Value));
+                    groups.TsClrSet(new JSString(groupName), new JSString(group.Value));
                     hasNamedGroups = true;
                 }
             }
-            result.Set(new JSString("groups"), hasNamedGroups ? (JSValue)groups : JSValue.Undefined);
+            result.TsClrSet(new JSString("groups"), hasNamedGroups ? (JSValue)groups : JSValue.Undefined);
             return result;
         }, 1);
 
-        Set(new JSString("source"), new JSString(pattern));
-        Set(new JSString("flags"), new JSString(flags));
-        Set(new JSString("global"), JSValue.FromBool(_global));
-        Set(new JSString("ignoreCase"), JSValue.FromBool(flags.Contains('i')));
-        Set(new JSString("multiline"), JSValue.FromBool(flags.Contains('m')));
-        Set(new JSString("sticky"), JSValue.FromBool(_sticky));
+        TsClrSet(new JSString("source"), new JSString(pattern));
+        TsClrSet(new JSString("flags"), new JSString(flags));
+        TsClrSet(new JSString("global"), JSValue.FromBool(_global));
+        TsClrSet(new JSString("ignoreCase"), JSValue.FromBool(flags.Contains('i')));
+        TsClrSet(new JSString("multiline"), JSValue.FromBool(flags.Contains('m')));
+        TsClrSet(new JSString("sticky"), JSValue.FromBool(_sticky));
     }
 
     public override string ToStringJS() => $"/{Pattern}/{Flags}";

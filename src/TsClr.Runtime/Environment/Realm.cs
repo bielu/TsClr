@@ -55,7 +55,7 @@ public class Realm
             Prototype = ObjectPrototype
         };
 
-        GlobalObject.Set("globalThis", JSValue.FromObject(GlobalObject));
+        GlobalObject.TsClrSet("globalThis", JSValue.FromObject(GlobalObject));
 
         // Install attribute-driven global bindings
         // Static bindings (Math, JSON, global functions, encoding, navigator, etc.)

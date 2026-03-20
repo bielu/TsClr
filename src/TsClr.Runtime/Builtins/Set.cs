@@ -9,7 +9,7 @@ namespace TsClr.Runtime.Builtins;
 ///   s.has("value")  // true
 /// </summary>
 [JSExport("Set")]
-public class Set
+public class Set : JSObject
 {
     private readonly HashSet<JSValue> _store = new(JSValueEqualityComparer.Instance);
 

@@ -11,47 +11,47 @@ namespace TsClr.Extensions.PackageShims.EsErrors;
 public static class EsErrors
 {
     [JSExport("default")]
-    public static JSValue GetError() => Realm.Current.GlobalObject.Get("Error");
+    public static JSValue GetError() => Realm.Current.GlobalObject.TsClrGet("Error");
 }
 
 [JSExport(Module = "es-errors/type")]
 public static class EsErrorsType
 {
     [JSExport("default")]
-    public static JSValue GetTypeError() => Realm.Current.GlobalObject.Get("TypeError");
+    public static JSValue GetTypeError() => Realm.Current.GlobalObject.TsClrGet("TypeError");
 }
 
 [JSExport(Module = "es-errors/range")]
 public static class EsErrorsRange
 {
     [JSExport("default")]
-    public static JSValue GetRangeError() => Realm.Current.GlobalObject.Get("RangeError");
+    public static JSValue GetRangeError() => Realm.Current.GlobalObject.TsClrGet("RangeError");
 }
 
 [JSExport(Module = "es-errors/syntax")]
 public static class EsErrorsSyntax
 {
     [JSExport("default")]
-    public static JSValue GetSyntaxError() => Realm.Current.GlobalObject.Get("SyntaxError");
+    public static JSValue GetSyntaxError() => Realm.Current.GlobalObject.TsClrGet("SyntaxError");
 }
 
 [JSExport(Module = "es-errors/ref")]
 public static class EsErrorsRef
 {
     [JSExport("default")]
-    public static JSValue GetReferenceError() => Realm.Current.GlobalObject.Get("ReferenceError");
+    public static JSValue GetReferenceError() => Realm.Current.GlobalObject.TsClrGet("ReferenceError");
 }
 
 [JSExport(Module = "es-errors/eval")]
 public static class EsErrorsEval
 {
     [JSExport("default")]
-    public static JSValue GetEvalError() => Realm.Current.GlobalObject.Get("EvalError");
+    public static JSValue GetEvalError() => Realm.Current.GlobalObject.TsClrGet("EvalError");
 }
 
 [JSExport(Module = "es-errors/uri")]
 public static class EsErrorsUri
 {
     [JSExport("default")]
-    public static JSValue GetURIError() => Realm.Current.GlobalObject.Get("URIError");
+    public static JSValue GetURIError() => Realm.Current.GlobalObject.TsClrGet("URIError");
 }

@@ -9,7 +9,7 @@ namespace TsClr.Node;
 ///   ee.emit("data", 42);
 /// </summary>
 [JSExport("EventEmitter", Module = "events")]
-public class EventEmitter
+public class EventEmitter : JSObject
 {
     private readonly Dictionary<string, List<JSValue>> _listeners = new();
     private int _maxListeners = 10;

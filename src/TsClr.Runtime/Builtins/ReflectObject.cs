@@ -25,14 +25,14 @@ public class ReflectObject : ICreatePrototype
         reflect.DefineMethod("defineProperty", DefineProperty, 3);
         reflect.DefineMethod("getOwnPropertyDescriptor", GetOwnPropertyDescriptor, 2);
 
-        realm.GlobalObject.Set("Reflect", reflect);
+        realm.GlobalObject.TsClrSet("Reflect", reflect);
     }
 
     public static JSValue Get(JSValue _, JSValue[] args)
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
-        return target.Get(key);
+        return target.TsClrGet(key);
     }
 
     public static JSValue Set(JSValue _, JSValue[] args)
@@ -40,21 +40,21 @@ public class ReflectObject : ICreatePrototype
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
         var value = args.Length > 2 ? args[2] : JSValue.Undefined;
-        return JSValue.FromBool(target.Set(key, value));
+        return JSValue.FromBool(target.TsClrSet(key, value));
     }
 
     public static JSValue Has(JSValue _, JSValue[] args)
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
-        return JSValue.FromBool(target.Has(key));
+        return JSValue.FromBool(target.TsClrHas(key));
     }
 
     public static JSValue DeleteProperty(JSValue _, JSValue[] args)
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
-        return JSValue.FromBool(target.Delete(key));
+        return JSValue.FromBool(target.TsClrDelete(key));
     }
 
     public static JSValue Apply(JSValue _, JSValue[] args)
@@ -128,13 +128,13 @@ public class ReflectObject : ICreatePrototype
             var desc = new PropertyDescriptor();
             if (args[2].Type == JSType.Object && args[2].AsObject() is JSObject descObj)
             {
-                var val = descObj.Get("value");
+                var val = descObj.TsClrGet("value");
                 if (!val.IsNullOrUndefined) desc.Value = val;
-                var writable = descObj.Get("writable");
+                var writable = descObj.TsClrGet("writable");
                 if (!writable.IsNullOrUndefined) desc.Writable = writable.ToBoolean();
-                var enumerable = descObj.Get("enumerable");
+                var enumerable = descObj.TsClrGet("enumerable");
                 if (!enumerable.IsNullOrUndefined) desc.Enumerable = enumerable.ToBoolean();
-                var configurable = descObj.Get("configurable");
+                var configurable = descObj.TsClrGet("configurable");
                 if (!configurable.IsNullOrUndefined) desc.Configurable = configurable.ToBoolean();
             }
             return JSValue.FromBool(obj.DefineOwnProperty(key, desc));
@@ -151,10 +151,10 @@ public class ReflectObject : ICreatePrototype
             if (desc == null) return JSValue.Undefined;
             var realm = Environment.Realm.Current;
             var result = realm.CreateObject();
-            result.Set("value", desc.Value ?? JSValue.Undefined);
-            result.Set("writable", JSValue.FromBool(desc.Writable));
-            result.Set("enumerable", JSValue.FromBool(desc.Enumerable));
-            result.Set("configurable", JSValue.FromBool(desc.Configurable));
+            result.TsClrSet("value", desc.Value ?? JSValue.Undefined);
+            result.TsClrSet("writable", JSValue.FromBool(desc.Writable));
+            result.TsClrSet("enumerable", JSValue.FromBool(desc.Enumerable));
+            result.TsClrSet("configurable", JSValue.FromBool(desc.Configurable));
             return result;
         }
         return JSValue.Undefined;

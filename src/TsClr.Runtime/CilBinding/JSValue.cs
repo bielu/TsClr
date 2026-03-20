@@ -65,7 +65,21 @@ public readonly struct JSValue
 
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue FromObject(JSObject obj) => new(JSType.Object, obj);
+    public static JSValue FromObject(JSObject obj)
+    {
+        // Auto-install prototype for [JSExport] JSObject subclasses
+        // so that C# methods are accessible from JS without manual DefineMethod
+        if (obj != null && obj.Prototype == null)
+        {
+            var type = obj.GetType();
+            if (type != typeof(JSObject) && type != typeof(JSArray)
+                && type != typeof(JSFunction) && type != typeof(JSNativeFunction))
+            {
+                JSBindingRegistry.TryInstallPrototype(obj);
+            }
+        }
+        return new(JSType.Object, obj);
+    }
 
     public static JSValue FromSymbol(JSSymbol sym) => new(JSType.Symbol, sym);
     public static JSValue FromBigInt(JSBigInt bi) => new(JSType.BigInt, bi);
@@ -150,26 +164,26 @@ public readonly struct JSValue
     // === Property access (instance methods for C# callers) ===
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public JSValue Get(JSValue propertyKey) => GetPropJSV(this, propertyKey);
+    public JSValue TsClrGet(JSValue propertyKey) => GetPropJSV(this, propertyKey);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public JSValue Get(string propertyKey) => GetProp(this, propertyKey);
+    public JSValue TsClrGet(string propertyKey) => GetProp(this, propertyKey);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Set(JSValue propertyKey, JSValue value) => SetPropJSV(this, propertyKey, value);
+    public bool TsClrSet(JSValue propertyKey, JSValue value) => SetPropJSV(this, propertyKey, value);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Set(string propertyKey, JSValue value) => SetProp(this, propertyKey, value);
+    public bool TsClrSet(string propertyKey, JSValue value) => SetProp(this, propertyKey, value);
 
-    public bool Has(JSValue propertyKey) => HasPropJSV(this, propertyKey);
-    public bool Has(string propertyKey) => HasPropStr(this, propertyKey);
-    public bool Delete(JSValue propertyKey) => DeleteProp(this, propertyKey);
+    public bool TsClrHas(JSValue propertyKey) => HasPropJSV(this, propertyKey);
+    public bool TsClrHas(string propertyKey) => HasPropStr(this, propertyKey);
+    public bool TsClrDelete(JSValue propertyKey) => DeleteProp(this, propertyKey);
 
     // String-key convenience overloads
-    public bool Set(string key, string value) => SetProp(this, key, FromString(value));
-    public bool Set(string key, double value) => SetProp(this, key, FromDouble(value));
-    public bool Set(string key, bool value) => SetProp(this, key, FromBool(value));
-    public bool Delete(string key) => DeleteProp(this, FromString(key));
+    public bool TsClrSet(string key, string value) => SetProp(this, key, FromString(value));
+    public bool TsClrSet(string key, double value) => SetProp(this, key, FromDouble(value));
+    public bool TsClrSet(string key, bool value) => SetProp(this, key, FromBool(value));
+    public bool TsClrDelete(string key) => DeleteProp(this, FromString(key));
 
     // === Call (instance methods for C# callers) ===
 
@@ -237,7 +251,7 @@ public readonly struct JSValue
 
     public static JSValue GetProp(JSValue self, string key) => self.Type switch
     {
-        JSType.Object => ((JSObject)self._ref!).Get(key),
+        JSType.Object => ((JSObject)self._ref!).TsClrGet(key),
         JSType.String => GetStringProp((string)self._ref!, key),
         JSType.Number => GetNumberProp((double)self._ref!, key),
         _ => Undefined
@@ -256,7 +270,7 @@ public readonly struct JSValue
             if (cache.TryGet(obj, key, out var value))
                 return value;
             // Cache miss on own properties — fall through to full lookup (includes prototype chain)
-            return obj.Get(key);
+            return obj.TsClrGet(key);
         }
         return GetProp(self, key);
     }
@@ -264,7 +278,7 @@ public readonly struct JSValue
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static JSValue GetPropJSV(JSValue self, JSValue key) => self.Type switch
     {
-        JSType.Object => ((JSObject)self._ref!).Get(key),
+        JSType.Object => ((JSObject)self._ref!).TsClrGet(key),
         JSType.String => GetStringProp((string)self._ref!, key.ToStringJS()),
         JSType.Number => GetNumberProp((double)self._ref!, key.ToStringJS()),
         _ => Undefined
@@ -272,20 +286,20 @@ public readonly struct JSValue
 
     public static bool SetProp(JSValue self, string key, JSValue value)
     {
-        if (self.Type == JSType.Object) return ((JSObject)self._ref!).Set(key, value);
+        if (self.Type == JSType.Object) return ((JSObject)self._ref!).TsClrSet(key, value);
         return false;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool SetPropJSV(JSValue self, JSValue key, JSValue value)
     {
-        if (self.Type == JSType.Object && self._ref is JSObject obj) return obj.Set(key, value);
+        if (self.Type == JSType.Object && self._ref is JSObject obj) return obj.TsClrSet(key, value);
         return false;
     }
 
     public static bool HasPropStr(JSValue self, string key)
     {
-        if (self.Type == JSType.Object) return ((JSObject)self._ref!).Has(key);
+        if (self.Type == JSType.Object) return ((JSObject)self._ref!).TsClrHas(key);
         if (self.Type == JSType.String)
         {
             var str = (string)self._ref!;
@@ -300,7 +314,7 @@ public readonly struct JSValue
 
     public static bool DeleteProp(JSValue self, JSValue key)
     {
-        if (self.Type == JSType.Object) return ((JSObject)self._ref!).Delete(key);
+        if (self.Type == JSType.Object) return ((JSObject)self._ref!).TsClrDelete(key);
         return true;
     }
 
@@ -316,7 +330,7 @@ public readonly struct JSValue
             if (arr._ref is JSArray jsArr)
                 return jsArr.GetIndex(index);
             // Fallback for non-array objects (e.g. TypedArrays)
-            return ((JSObject)arr._ref!).Get(index.ToString());
+            return ((JSObject)arr._ref!).TsClrGet(index.ToString());
         }
         return Undefined;
     }
@@ -329,7 +343,7 @@ public readonly struct JSValue
             if (arr._ref is JSArray jsArr)
                 jsArr.SetIndex(index, value);
             else
-                ((JSObject)arr._ref!).Set(index.ToString(), value);
+                ((JSObject)arr._ref!).TsClrSet(index.ToString(), value);
         }
     }
 
@@ -428,7 +442,7 @@ public readonly struct JSValue
         if (int.TryParse(key, out var index) && index >= 0 && index < str.Length)
             return FromString(str[index].ToString());
         var realm = Environment.Realm.Current;
-        var protoMethod = realm.StringPrototype.Get(key);
+        var protoMethod = realm.StringPrototype.TsClrGet(key);
         if (!protoMethod.IsNullOrUndefined && protoMethod.IsCallable)
         {
             var thisStr = FromString(str);
@@ -441,7 +455,7 @@ public readonly struct JSValue
     private static JSValue GetNumberProp(double num, string key)
     {
         var realm = Environment.Realm.Current;
-        var protoMethod = realm.NumberPrototype.Get(key);
+        var protoMethod = realm.NumberPrototype.TsClrGet(key);
         if (!protoMethod.IsNullOrUndefined && protoMethod.IsCallable)
         {
             var thisNum = FromDouble(num);

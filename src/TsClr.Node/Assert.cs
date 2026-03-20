@@ -162,7 +162,7 @@ public static class Assert
         var keysB = objB.OwnPropertyKeys();
         if (keysA.Length != keysB.Length) return false;
         foreach (var key in keysA)
-            if (!DeepEqual(objA.Get(key), objB.Get(key))) return false;
+            if (!DeepEqual(objA.TsClrGet(key), objB.TsClrGet(key))) return false;
         return true;
     }
 
@@ -170,11 +170,11 @@ public static class Assert
     private static void ThrowAssertionError(string message, JSValue actual, JSValue expected, string op)
     {
         var err = Realm.Current.CreateObject();
-        err.Set("message", message);
-        err.Set("name", "AssertionError");
-        err.Set("actual", actual);
-        err.Set("expected", expected);
-        err.Set("operator", op);
+        err.TsClrSet("message", message);
+        err.TsClrSet("name", "AssertionError");
+        err.TsClrSet("actual", actual);
+        err.TsClrSet("expected", expected);
+        err.TsClrSet("operator", op);
         throw new JSException(JSValue.FromObject(err));
     }
 }

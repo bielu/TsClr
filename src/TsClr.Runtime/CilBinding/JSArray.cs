@@ -23,7 +23,7 @@ public class JSArray : JSObject
 
     public int ArrayLength => _elements.Count;
 
-    public override JSValue Get(JSValue propertyKey)
+    public override JSValue TsClrGet(JSValue propertyKey)
     {
         // Fast path: numeric index avoids string conversion round-trip
         if (propertyKey.Type == JSType.Number)
@@ -37,7 +37,7 @@ public class JSArray : JSObject
         return GetByKey(key);
     }
 
-    public override JSValue Get(string key)
+    public override JSValue TsClrGet(string key)
         => GetByKey(key);
 
     private JSValue GetByKey(string key)
@@ -54,12 +54,12 @@ public class JSArray : JSObject
 
         // Prototype
         if (Prototype != null)
-            return Prototype.Get(key);
+            return Prototype.TsClrGet(key);
 
         return JSValue.Undefined;
     }
 
-    public override bool Set(JSValue propertyKey, JSValue value)
+    public override bool TsClrSet(JSValue propertyKey, JSValue value)
     {
         // Fast path: numeric index avoids string conversion round-trip
         if (propertyKey.Type == JSType.Number)
@@ -76,7 +76,7 @@ public class JSArray : JSObject
         return SetByKey(key, value);
     }
 
-    public override bool Set(string key, JSValue value)
+    public override bool TsClrSet(string key, JSValue value)
         => SetByKey(key, value);
 
     private bool SetByKey(string key, JSValue value)
@@ -95,7 +95,7 @@ public class JSArray : JSObject
             return true;
         }
 
-        return base.Set(JSValue.FromString(key), value);
+        return base.TsClrSet(JSValue.FromString(key), value);
     }
 
     public void SetIndex(int index, JSValue value)
