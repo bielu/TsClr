@@ -321,7 +321,7 @@ public class HttpServer : EventEmitter
 /// Node.js http.IncomingMessage — represents an HTTP request.
 /// </summary>
 [JSExport("IncomingMessage")]
-public class IncomingMessage : JSObject
+public class IncomingMessage : NodeReadable
 {
     private readonly string? _body;
 
@@ -341,97 +341,172 @@ public class IncomingMessage : JSObject
             using var reader = new StreamReader(request.InputStream, request.ContentEncoding);
             _body = reader.ReadToEnd();
         }
-
     }
 
-    public JSValue On(JSValue[] args)
+    /// <summary>
+    /// Override On to fire data/end events immediately for buffered body.
+    /// In real Node.js, IncomingMessage is a stream that emits these asynchronously.
+    /// We buffer the entire body upfront and fire events on subscription.
+    /// </summary>
+    public override EventEmitter On(string eventName, JSValue handler)
     {
-        var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
-        var handler = args.Length > 1 ? args[1] : JSValue.Undefined;
+        base.On(eventName, handler);
 
+        // Fire immediately for buffered body data
         if (eventName == "data" && _body != null && handler.IsCallable)
             handler.Call(JSValue.Undefined, [JSValue.FromString(_body)]);
         else if (eventName == "end" && handler.IsCallable)
             handler.Call(JSValue.Undefined);
 
-        return JSValue.FromObject(this);
+        return this;
     }
+
 }
 
 /// <summary>
 /// Node.js http.ServerResponse — represents an HTTP response.
 /// </summary>
 [JSExport("ServerResponse")]
-public class ServerResponse : JSObject
+public class ServerResponse : NodeWritable
 {
     private readonly HttpListenerResponse _response;
-    private readonly Dictionary<string, string> _headers = new();
-    private readonly List<string> _body = new();
+    private readonly Dictionary<string, string> _headers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<byte[]> _bodyChunks = new();
     private int _statusCode = 200;
+    private bool _headersSent;
 
     internal ServerResponse(HttpListenerResponse response)
     {
         _response = response;
         TsClrSet("statusCode", 200.0);
+        TsClrSet("statusMessage", "OK");
         TsClrSet("headersSent", false);
     }
 
+    /// <summary>writeHead(statusCode[, statusMessage][, headers])</summary>
     public JSValue WriteHead(JSValue[] args)
     {
+        if (_headersSent) throw new JSTypeError("Cannot set headers after they are sent to the client");
+
         _statusCode = args.Length > 0 ? (int)args[0].ToNumber() : 200;
         TsClrSet("statusCode", (double)_statusCode);
-        if (args.Length > 1 && args[1].IsObject)
+
+        // writeHead(code, message, headers) or writeHead(code, headers)
+        for (int i = 1; i < args.Length; i++)
         {
-            var h = args[1].AsObject();
-            foreach (var key in h.OwnPropertyKeys())
-                _headers[key] = h.TsClrGet(key).ToStringJS();
+            if (args[i].IsString)
+                TsClrSet("statusMessage", args[i].ToStringJS());
+            else if (args[i].IsObject)
+            {
+                var h = args[i].AsObject();
+                foreach (var key in h.OwnPropertyKeys())
+                    _headers[key.ToLowerInvariant()] = h.TsClrGet(key).ToStringJS();
+            }
         }
         return JSValue.FromObject(this);
     }
 
+    /// <summary>setHeader(name, value) — case-insensitive</summary>
     public JSValue SetHeader(string name, string value)
     {
-        _headers[name] = value;
-        return JSValue.Undefined;
+        _headers[name.ToLowerInvariant()] = value;
+        return JSValue.FromObject(this);
     }
 
+    /// <summary>getHeader(name) — case-insensitive</summary>
     public JSValue GetHeader(string name)
     {
-        return _headers.TryGetValue(name, out var val) ? JSValue.FromString(val) : JSValue.Undefined;
+        return _headers.TryGetValue(name.ToLowerInvariant(), out var val)
+            ? JSValue.FromString(val) : JSValue.Undefined;
     }
 
+    /// <summary>removeHeader(name) — case-insensitive</summary>
     public JSValue RemoveHeader(string name)
     {
-        _headers.Remove(name);
+        _headers.Remove(name.ToLowerInvariant());
         return JSValue.Undefined;
     }
 
-    public bool HasHeader(string name) => _headers.ContainsKey(name);
+    /// <summary>hasHeader(name) — case-insensitive</summary>
+    public bool HasHeader(string name) => _headers.ContainsKey(name.ToLowerInvariant());
 
+    /// <summary>write(chunk[, encoding][, callback]) — supports string and Buffer</summary>
     public JSValue Write(JSValue[] args)
     {
-        if (args.Length > 0) _body.Add(args[0].ToStringJS());
+        if (args.Length > 0)
+        {
+            var chunk = args[0];
+            var buf = NodeBuffer.Extract(chunk);
+            if (buf != null)
+            {
+                var bytes = new byte[buf.Length];
+                Array.Copy(buf.Data, buf.Offset, bytes, 0, buf.Length);
+                _bodyChunks.Add(bytes);
+            }
+            else if (!chunk.IsNullOrUndefined && !chunk.IsCallable)
+            {
+                _bodyChunks.Add(System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS()));
+            }
+        }
+        // Call callback if provided (last arg that's callable)
+        if (args.Length > 0 && args[^1].IsCallable)
+            args[^1].Call(JSValue.Undefined);
         return JSValue.True;
     }
 
+    /// <summary>end([chunk][, encoding][, callback]) — finalize and send the response</summary>
     public JSValue End(JSValue[] args)
     {
-        if (args.Length > 0 && !args[0].IsCallable) _body.Add(args[0].ToStringJS());
+        // Collect final chunk (first non-callable arg)
+        if (args.Length > 0 && !args[0].IsCallable)
+        {
+            var chunk = args[0];
+            var buf = NodeBuffer.Extract(chunk);
+            if (buf != null)
+            {
+                var bytes = new byte[buf.Length];
+                Array.Copy(buf.Data, buf.Offset, bytes, 0, buf.Length);
+                _bodyChunks.Add(bytes);
+            }
+            else if (!chunk.IsNullOrUndefined)
+            {
+                _bodyChunks.Add(System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS()));
+            }
+        }
 
-        _response.StatusCode = _statusCode;
+        // Read statusCode from JS property (Express's status() sets it there)
+        var jsStatus = TsClrGet("statusCode");
+        _response.StatusCode = jsStatus.IsNumber ? (int)jsStatus.ToNumber() : _statusCode;
+
+        // Apply headers
         foreach (var kv in _headers)
         {
-            if (kv.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase))
+            if (kv.Key == "content-type")
                 _response.ContentType = kv.Value;
-            else
+            else if (kv.Key != "content-length" && kv.Key != "transfer-encoding")
                 _response.AddHeader(kv.Key, kv.Value);
         }
-        var body = string.Join("", _body);
-        var bytes = System.Text.Encoding.UTF8.GetBytes(body);
-        _response.ContentLength64 = bytes.Length;
-        _response.OutputStream.Write(bytes);
+
+        // Concatenate body chunks
+        var totalLen = 0;
+        foreach (var c in _bodyChunks) totalLen += c.Length;
+        var body = new byte[totalLen];
+        var offset = 0;
+        foreach (var c in _bodyChunks) { Array.Copy(c, 0, body, offset, c.Length); offset += c.Length; }
+
+        _response.ContentLength64 = body.Length;
+        if (body.Length > 0)
+            _response.OutputStream.Write(body);
         _response.Close();
+
+        _headersSent = true;
         TsClrSet("headersSent", true);
+
+        // Call callback if provided
+        if (args.Length > 0 && args[^1].IsCallable)
+            args[^1].Call(JSValue.Undefined);
+
+        Emit([JSValue.FromString("finish")]);
         return JSValue.Undefined;
     }
 }

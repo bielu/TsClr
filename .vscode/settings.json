@@ -51,6 +51,7 @@
         "stloc",
         "stsfld",
         "tsclr",
+        "unpipe",
         "valuetype",
         "Vars"
     ]

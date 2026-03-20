@@ -14,7 +14,7 @@ public class EventEmitter : JSObject
     private readonly Dictionary<string, List<JSValue>> _listeners = new();
     private int _maxListeners = 10;
 
-    public EventEmitter On(string eventName, JSValue fn)
+    public virtual EventEmitter On(string eventName, JSValue fn)
     {
         if (!_listeners.TryGetValue(eventName, out var list)) { list = []; _listeners[eventName] = list; }
         list.Add(fn);

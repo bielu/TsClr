@@ -18,6 +18,7 @@ public class NodeStream : EventEmitter { }
 public class NodeReadable : EventEmitter
 {
     private readonly List<JSValue> _buffer = new();
+    private readonly List<JSValue> _pipeDestinations = new();
     private bool _ended;
     private bool _flowing;
     private bool _destroyed;
@@ -35,7 +36,7 @@ public class NodeReadable : EventEmitter
         return chunk;
     }
 
-    public new NodeReadable On(string eventName, JSValue fn)
+    public override EventEmitter On(string eventName, JSValue fn)
     {
         base.On(eventName, fn);
         if (eventName == "data")
@@ -46,7 +47,7 @@ public class NodeReadable : EventEmitter
         return this;
     }
 
-    public new NodeReadable AddListener(string eventName, JSValue fn) => On(eventName, fn);
+    public new EventEmitter AddListener(string eventName, JSValue fn) => On(eventName, fn);
 
     public NodeReadable Pause()
     {
@@ -67,9 +68,29 @@ public class NodeReadable : EventEmitter
         return this;
     }
 
+    public NodeReadable Unpipe(JSValue[] args)
+    {
+        if (args.Length > 0 && !args[0].IsNullOrUndefined)
+        {
+            // Remove specific destination and emit 'unpipe' on it
+            var dest = args[0];
+            if (_pipeDestinations.Remove(dest))
+                dest.TsClrGet("emit").Call(dest, [JSValue.FromString("unpipe"), JSValue.FromObject(this)]);
+        }
+        else
+        {
+            // Remove all pipe destinations, emit 'unpipe' on each
+            foreach (var dest in _pipeDestinations.ToArray())
+                dest.TsClrGet("emit").Call(dest, [JSValue.FromString("unpipe"), JSValue.FromObject(this)]);
+            _pipeDestinations.Clear();
+        }
+        return this;
+    }
+
     public NodeReadable Pipe(JSValue[] args)
     {
         var dest = args.Length > 0 ? args[0] : JSValue.Undefined;
+        _pipeDestinations.Add(dest);
         // Listen for 'data' and write to dest
         On("data", JSValue.FromObject(new JSNativeFunction((_, a) =>
         {
