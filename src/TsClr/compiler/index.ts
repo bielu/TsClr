@@ -182,7 +182,7 @@ function generateImportsConfig(
 }
 
 const NODE_BUILTINS = new Set([
-  "fs", "path", "os", "http", "https", "net", "url", "crypto",
+  "fs", "path", "os", "http", "http2", "https", "net", "url", "crypto",
   "stream", "buffer", "events", "child_process", "worker_threads",
   "util", "assert", "querystring", "zlib", "timers", "tty",
   "readline", "dns", "cluster", "dgram", "v8", "vm", "perf_hooks",
