@@ -47,6 +47,7 @@
         "prescan",
         "quasis",
         "resp",
+        "roundtrip",
         "stelem",
         "stloc",
         "stsfld",
