@@ -142,14 +142,28 @@ public static class JSBindingRegistry
                         .OrderByDescending(c => c.GetParameters().Length)
                         .FirstOrDefault();
 
-                    var ctor = ctorInfo != null
-                        ? new JSFunction(
+                    JSFunction ctor;
+                    if (ctorInfo != null)
+                    {
+                        ctor = new JSFunction(
                             (_, args) => ConstructInstance(realm, proto, type, ctorInfo, args),
                             (args, _) => ConstructInstance(realm, proto, type, ctorInfo, args),
-                            jsName, ctorInfo.GetParameters().Length)
-                        : new JSFunction(
+                            jsName, ctorInfo.GetParameters().Length);
+                    }
+                    else if (typeof(JSObject).IsAssignableFrom(type) && !type.IsAbstract)
+                    {
+                        var capturedType = type;
+                        ctor = new JSFunction(
+                            (_, args) => { var obj = (JSObject)Activator.CreateInstance(capturedType)!; obj.Prototype = proto; return JSValue.FromObject(obj); },
+                            (args, _) => { var obj = (JSObject)Activator.CreateInstance(capturedType)!; obj.Prototype = proto; return JSValue.FromObject(obj); },
+                            jsName, 0);
+                    }
+                    else
+                    {
+                        ctor = new JSFunction(
                             (_, _) => throw new JSTypeError($"{jsName} is not a constructor"),
                             jsName, 0);
+                    }
 
                     ctor.TsClrSet("prototype", JSValue.FromObject(proto));
                     // Self-reference: e.g. EventEmitter.EventEmitter = EventEmitter (Node.js convention)
@@ -329,14 +343,29 @@ public static class JSBindingRegistry
             .OrderByDescending(c => c.GetParameters().Length)
             .FirstOrDefault();
 
-        var ctor = constructorInfo != null
-            ? new JSFunction(
+        JSFunction ctor;
+        if (constructorInfo != null)
+        {
+            ctor = new JSFunction(
                 (_, args) => ConstructInstance(realm, proto, type, constructorInfo, args),
                 (args, _) => ConstructInstance(realm, proto, type, constructorInfo, args),
-                jsName, constructorInfo.GetParameters().Length)
-            : new JSFunction(
+                jsName, constructorInfo.GetParameters().Length);
+        }
+        else if (typeof(JSObject).IsAssignableFrom(type) && !type.IsAbstract)
+        {
+            // JSObject subclass with inherited parameterless constructor
+            var capturedType = type;
+            ctor = new JSFunction(
+                (_, args) => { var obj = (JSObject)Activator.CreateInstance(capturedType)!; obj.Prototype = proto; return JSValue.FromObject(obj); },
+                (args, _) => { var obj = (JSObject)Activator.CreateInstance(capturedType)!; obj.Prototype = proto; return JSValue.FromObject(obj); },
+                jsName, 0);
+        }
+        else
+        {
+            ctor = new JSFunction(
                 (_, _) => throw new JSTypeError($"{jsName} is not a constructor"),
                 jsName);
+        }
 
         ctor.TsClrSet("prototype", JSValue.FromObject(proto));
 
@@ -653,7 +682,13 @@ public static class JSBindingRegistry
 
     private static bool HasPublicConstructor(Type type)
     {
-        return type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Length > 0;
+        // Check declared constructors first
+        if (type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Length > 0)
+            return true;
+        // For JSObject subclasses, the inherited parameterless constructor counts
+        if (typeof(JSObject).IsAssignableFrom(type) && !type.IsAbstract && !type.IsNested)
+            return true;
+        return false;
     }
 
     private static bool HasInstanceMembers(Type type)

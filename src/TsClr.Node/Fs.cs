@@ -395,7 +395,7 @@ public class FsWriteStream : NodeWritable
     }
 
     [JSIgnore]
-    protected override void DoWrite(JSValue chunk)
+    protected override int DoWrite(JSValue chunk)
     {
         byte[] bytes;
         if (chunk.IsString)
@@ -412,6 +412,7 @@ public class FsWriteStream : NodeWritable
         }
         _fs.Write(bytes);
         _fs.Flush();
+        return bytes.Length;
     }
 }
 

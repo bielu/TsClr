@@ -10,7 +10,7 @@ namespace TsClr.Runtime.CilBinding;
 ///     On a member:
 ///     [JSExport("customName")]               → override the auto-generated JS name
 /// </summary>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Field)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Field, Inherited = false)]
 public class JSExportAttribute : Attribute
 {
     public JSExportAttribute(string? name = null) => Name = name;
