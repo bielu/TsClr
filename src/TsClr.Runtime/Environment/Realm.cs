@@ -56,6 +56,7 @@ public class Realm
         };
 
         GlobalObject.TsClrSet("globalThis", JSValue.FromObject(GlobalObject));
+        GlobalObject.TsClrSet("global", JSValue.FromObject(GlobalObject));
 
         // Install attribute-driven global bindings
         // Static bindings (Math, JSON, global functions, encoding, navigator, etc.)

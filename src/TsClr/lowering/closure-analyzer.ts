@@ -250,11 +250,27 @@ function collectDeclarations(stmt: IRStatement, scope: Set<string>): void {
     case "Block":
       for (const s of stmt.body) collectDeclarations(s, scope);
       break;
+    case "If":
+      collectDeclarations(stmt.then, scope);
+      if (stmt.else_) collectDeclarations(stmt.else_, scope);
+      break;
+    case "While":
+    case "DoWhile":
+      collectDeclarations(stmt.body, scope);
+      break;
     case "For":
       if (stmt.init) collectDeclarations(stmt.init, scope);
+      collectDeclarations(stmt.body, scope);
       break;
     case "ForOf":
       scope.add(stmt.variable);
+      collectDeclarations(stmt.body, scope);
+      break;
+    case "TryCatchFinally":
+      for (const s of stmt.tryBlock) collectDeclarations(s, scope);
+      if (stmt.catchParam) scope.add(stmt.catchParam);
+      if (stmt.catchBlock) for (const s of stmt.catchBlock) collectDeclarations(s, scope);
+      if (stmt.finallyBlock) for (const s of stmt.finallyBlock) collectDeclarations(s, scope);
       break;
   }
 }

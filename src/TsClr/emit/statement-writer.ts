@@ -510,6 +510,15 @@ export class StatementWriter implements StatementHandler {
     }
     this.s.storeLocal(stmt.variable);
 
+    // Sync to ClosureEnv if the loop variable is captured by inner closures
+    if (this.s.capturedVars.has(stmt.variable)) {
+      const slot = this.s.capturedVars.get(stmt.variable)!;
+      this.s.loadLocal("$env");
+      this.s.w.emit(`ldc.i4 ${slot}`);
+      this.s.loadLocal(stmt.variable);
+      this.s.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
+    }
+
     this.emit(stmt.body);
 
     this.s.w.emit(`br ${condLabel}`);
