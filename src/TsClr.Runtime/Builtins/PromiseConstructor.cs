@@ -13,6 +13,7 @@ public class PromiseConstructor : ICreatePrototype
     {
         var proto = new JSObject { Prototype = realm.ObjectPrototype };
         JSPromise.InstallPrototypeMethods(proto);
+        JSPromise.CachedPrototype = proto;
 
         var ctor = new JSFunction(
             (_, args) => Construct(args, proto),

@@ -8,6 +8,9 @@ namespace TsClr.Runtime.Async;
 /// </summary>
 public class JSPromise : JSObject
 {
+    /// <summary>Cache the Promise prototype so Resolved/Rejected can use it.</summary>
+    internal static JSObject? CachedPrototype { get; set; }
+
     internal TaskCompletionSource<JSValue> Tcs { get; } = new();
     internal Task<JSValue> Task => Tcs.Task;
 
@@ -215,7 +218,7 @@ public class JSPromise : JSObject
     {
         var p = new JSPromise
         {
-            Prototype = Environment.Realm.Current.ObjectPrototype
+            Prototype = CachedPrototype ?? Environment.Realm.Current?.ObjectPrototype
         };
         p.Resolve(value);
         return p;
@@ -228,7 +231,7 @@ public class JSPromise : JSObject
     {
         var p = new JSPromise
         {
-            Prototype = Environment.Realm.Current.ObjectPrototype
+            Prototype = CachedPrototype ?? Environment.Realm.Current?.ObjectPrototype
         };
         p.Reject(reason);
         return p;

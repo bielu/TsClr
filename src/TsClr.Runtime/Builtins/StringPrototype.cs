@@ -198,11 +198,33 @@ public class StringPrototype : ICreatePrototype
     public static JSValue Replace(JSValue thisArg, JSValue[] args)
     {
         var s = thisArg.ToStringJS();
-        var search = args.Length > 0 ? args[0].ToStringJS() : "undefined";
-        var replacement = args.Length > 1 ? args[1].ToStringJS() : "undefined";
+        var searchArg = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var replArg = args.Length > 1 ? args[1] : JSValue.Undefined;
+
+        // Handle regex search
+        if (searchArg.Type == JSType.Object && searchArg.AsObject() is CilBinding.JSRegExp regex)
+        {
+            var isGlobal = regex.Flags.Contains('g');
+            var dotnetRegex = regex.DotNetRegex;
+
+            if (replArg.IsCallable)
+            {
+                return JSValue.FromString(dotnetRegex.Replace(s, m =>
+                {
+                    var matchArgs = new JSValue[] { JSValue.FromString(m.Value), JSValue.FromDouble(m.Index), JSValue.FromString(s) };
+                    return replArg.Call(JSValue.Undefined, matchArgs).ToStringJS();
+                }, isGlobal ? int.MaxValue : 1));
+            }
+            var replacement = replArg.ToStringJS();
+            return JSValue.FromString(dotnetRegex.Replace(s, replacement, isGlobal ? int.MaxValue : 1));
+        }
+
+        // String search — replace first occurrence only
+        var search = searchArg.ToStringJS();
+        var repl = replArg.ToStringJS();
         var idx = s.IndexOf(search, StringComparison.Ordinal);
-        if (idx < 0) return new JSString(s);
-        return new JSString(s[..idx] + replacement + s[(idx + search.Length)..]);
+        if (idx < 0) return JSValue.FromString(s);
+        return JSValue.FromString(s[..idx] + repl + s[(idx + search.Length)..]);
     }
 
     [JSExport(ExpectedArgsLength =2)]

@@ -157,14 +157,22 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
       if (stmt.finallyBlock) walkStatementsForFunctions(stmt.finallyBlock, outerScope, mld, pp); break;
     case "FunctionDecl": analyzeFunctionClosures(stmt, outerScope, mld, pp); break;
     case "ClassDecl":
-      // Analyze constructor body and method bodies for closures
-      if (stmt.constructor) {
+      // Analyze constructor body, method bodies, and property initializers for closures
+      {
         const classScope = new Set([...outerScope, stmt.name, "this"]);
-        walkStatementsForFunctions(stmt.constructor.body, classScope, mld, pp);
-      }
-      for (const method of stmt.methods) {
-        const methodScope = new Set([...outerScope, stmt.name, "this"]);
-        walkStatementsForFunctions(method.body, methodScope, mld, pp);
+        if (stmt.constructor) {
+          walkStatementsForFunctions(stmt.constructor.body, classScope, mld, pp);
+        }
+        for (const method of stmt.methods) {
+          walkStatementsForFunctions(method.body, classScope, mld, pp);
+        }
+        // Property initializers (class fields) can contain arrow functions that capture 'this'
+        for (const prop of stmt.properties ?? []) {
+          if (prop.init) walkExpressionForFunctions(prop.init, classScope, mld, pp);
+        }
+        for (const prop of stmt.staticProperties ?? []) {
+          if (prop.init) walkExpressionForFunctions(prop.init, classScope, mld, pp);
+        }
       }
       break;
   }

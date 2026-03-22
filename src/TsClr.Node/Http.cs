@@ -345,7 +345,14 @@ public class HttpServer : EventEmitter
             {
                 var inner = ex is System.Reflection.TargetInvocationException tie ? tie.InnerException ?? ex : ex;
                 var msg = inner.Message;
-                TsClr.Runtime.Bootstrapper.FormatAndPrintError(ex);
+                System.Console.WriteLine($"[tsclr] {inner.GetType().FullName}: {msg}");
+                // Walk exception chain to find one with a stack trace
+                Exception? curr = ex;
+                while (curr != null) {
+                    if (curr.StackTrace != null) { System.Console.WriteLine(curr.StackTrace); break; }
+                    curr = curr.InnerException;
+                }
+                if (curr == null) System.Console.WriteLine("(no stack trace in exception chain)");
                 try
                 {
                     ctx.Response.StatusCode = 500;

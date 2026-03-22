@@ -64,6 +64,16 @@ function findCapturesInStatement(stmt: IRStatement, addCapture: (name: string) =
         addCapture(name);
       }
       break;
+    case "ClassDecl":
+      // Class property initializers can contain arrow functions that capture variables
+      if (stmt.constructor) for (const s of stmt.constructor.body) findCapturesInStatement(s, addCapture);
+      for (const prop of (stmt as any).properties ?? []) {
+        if (prop.init) findCapturesInExpression(prop.init, addCapture);
+      }
+      for (const prop of (stmt as any).staticProperties ?? []) {
+        if (prop.init) findCapturesInExpression(prop.init, addCapture);
+      }
+      break;
   }
 }
 

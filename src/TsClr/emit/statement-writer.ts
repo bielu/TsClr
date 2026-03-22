@@ -206,21 +206,28 @@ export class StatementWriter implements StatementHandler {
         this.emitLocalClassDecl(stmt as any);
         break;
       case "Break":
-        if (stmt.label && this.s.labeledLoops.has(stmt.label)) {
-          this.s.w.emit(`br ${this.s.labeledLoops.get(stmt.label)!.breakLabel}`);
-        } else if (this.s.loopBreakStack.length > 0) {
-          this.s.w.emit(`br ${this.s.loopBreakStack[this.s.loopBreakStack.length - 1]}`);
-        } else {
-          this.s.w.emit(`br BREAK_TARGET`);
+        {
+          // Use 'leave' instead of 'br' when inside a try/catch block (CIL requirement)
+          const branchOp = this.s.tryDepth > 0 ? "leave" : "br";
+          if (stmt.label && this.s.labeledLoops.has(stmt.label)) {
+            this.s.w.emit(`${branchOp} ${this.s.labeledLoops.get(stmt.label)!.breakLabel}`);
+          } else if (this.s.loopBreakStack.length > 0) {
+            this.s.w.emit(`${branchOp} ${this.s.loopBreakStack[this.s.loopBreakStack.length - 1]}`);
+          } else {
+            this.s.w.emit(`${branchOp} BREAK_TARGET`);
+          }
         }
         break;
       case "Continue":
-        if (stmt.label && this.s.labeledLoops.has(stmt.label)) {
-          this.s.w.emit(`br ${this.s.labeledLoops.get(stmt.label)!.continueLabel}`);
-        } else if (this.s.loopContinueStack.length > 0) {
-          this.s.w.emit(`br ${this.s.loopContinueStack[this.s.loopContinueStack.length - 1]}`);
-        } else {
-          this.s.w.emit(`br CONTINUE_TARGET`);
+        {
+          const branchOp = this.s.tryDepth > 0 ? "leave" : "br";
+          if (stmt.label && this.s.labeledLoops.has(stmt.label)) {
+            this.s.w.emit(`${branchOp} ${this.s.labeledLoops.get(stmt.label)!.continueLabel}`);
+          } else if (this.s.loopContinueStack.length > 0) {
+            this.s.w.emit(`${branchOp} ${this.s.loopContinueStack[this.s.loopContinueStack.length - 1]}`);
+          } else {
+            this.s.w.emit(`${branchOp} CONTINUE_TARGET`);
+          }
         }
         break;
       default:

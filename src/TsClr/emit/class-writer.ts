@@ -41,17 +41,11 @@ export class ClassWriter {
 
       this.s.storeLocal("$obj");
 
-      for (const prop of cls.properties) {
-        this.s.loadLocal("$obj");
-        this.s.emitWrapObject();
-        this.s.w.emit(`ldstr "${escapeILString(prop.name)}"`);
-        if (prop.init) {
-          this.s.expressions.emit(prop.init);
-        } else {
-          this.s.emitLoadUndefined();
-        }
-        this.s.emitSetPropAndPop();
-      }
+      // Create 'this' local early — needed by arrow functions in property initializers
+      this.s.addLocal("this", JSV);
+      this.s.loadLocal("$obj");
+      this.s.emitWrapObject();
+      this.s.storeLocal("this");
 
       // Make the class name accessible inside the constructor (named class expression self-reference)
       this.s.addLocal(cls.name, JSV);
@@ -64,17 +58,15 @@ export class ClassWriter {
         this.s.storeLocal(ctorParams[i].name);
       }
 
-      if (cls.constructor) {
-        // Create a JSValue-typed 'this' local from the JSOBJ $obj
-        this.s.addLocal("this", JSV);
-        this.s.loadLocal("$obj");
-        this.s.emitWrapObject();
-        this.s.storeLocal("this");
-
-        // Check if inner closures capture variables from the constructor scope
-        const parentCaptured = this.s.capturedVars;
+      // Check if inner closures (in constructor body OR property initializers) capture variables
+      const parentCaptured = this.s.capturedVars;
+      {
         this.s.capturedVars = new Map();
-        findCapturedVars(cls.constructor.body, this.s.capturedVars);
+        if (cls.constructor) findCapturedVars(cls.constructor.body, this.s.capturedVars);
+        // Property initializers with arrow functions may capture 'this' and other variables
+        for (const prop of cls.properties) {
+          if (prop.init) findCapturedVars([{ kind: "ExpressionStmt", expression: prop.init } as any], this.s.capturedVars);
+        }
 
         if (this.s.capturedVars.size > 0) {
           const envLocal = this.s.addLocal("$env", CLOSURE_ENV);
@@ -94,7 +86,21 @@ export class ClassWriter {
             }
           }
         }
+      }
 
+      for (const prop of cls.properties) {
+        this.s.loadLocal("$obj");
+        this.s.emitWrapObject();
+        this.s.w.emit(`ldstr "${escapeILString(prop.name)}"`);
+        if (prop.init) {
+          this.s.expressions.emit(prop.init);
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        this.s.emitSetPropAndPop();
+      }
+
+      if (cls.constructor) {
         for (const stmt of cls.constructor.body) {
           this.s.statements.emit(stmt);
         }
