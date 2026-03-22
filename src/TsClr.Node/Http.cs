@@ -258,6 +258,21 @@ public class HttpServer : EventEmitter
         return JSValue.FromObject(this);
     }
 
+    public JSValue Address()
+    {
+        if (_listener == null) return JSValue.Null;
+        var prefix = _listener.Prefixes.FirstOrDefault() ?? "";
+        var obj = Realm.Current.CreateObject();
+        // Parse port from prefix like "http://+:3000/" or "http://localhost:3000/"
+        if (Uri.TryCreate(prefix, UriKind.Absolute, out var uri))
+        {
+            obj.TsClrSet("port", (double)uri.Port);
+            obj.TsClrSet("family", "IPv4");
+            obj.TsClrSet("address", uri.Host == "+" ? "0.0.0.0" : uri.Host);
+        }
+        return obj;
+    }
+
     public void Close(JSValue[] args)
     {
         _cts?.Cancel();
@@ -336,6 +351,14 @@ public class IncomingMessage : NodeReadable
             headers.TsClrSet(key.ToLowerInvariant(), request.Headers[key] ?? "");
         TsClrSet("headers", JSValue.FromObject(headers));
 
+        // Create a socket-like object with remoteAddress/remotePort
+        var socket = Realm.Current.CreateObject();
+        var remoteEp = request.RemoteEndPoint;
+        socket.TsClrSet("remoteAddress", remoteEp.Address.ToString());
+        socket.TsClrSet("remotePort", (double)remoteEp.Port);
+        TsClrSet("socket", socket);
+        TsClrSet("connection", socket);
+
         if (request.HasEntityBody)
         {
             using var reader = new StreamReader(request.InputStream, request.ContentEncoding);
@@ -380,6 +403,7 @@ public class ServerResponse : NodeWritable
         TsClrSet("statusCode", 200.0);
         TsClrSet("statusMessage", "OK");
         TsClrSet("headersSent", false);
+        TsClrSet("finished", false);
     }
 
     /// <summary>writeHead(statusCode[, statusMessage][, headers])</summary>
@@ -417,6 +441,15 @@ public class ServerResponse : NodeWritable
     {
         return _headers.TryGetValue(name.ToLowerInvariant(), out var val)
             ? JSValue.FromString(val) : JSValue.Undefined;
+    }
+
+    /// <summary>getHeaders() — return all headers as an object</summary>
+    public JSValue GetHeaders()
+    {
+        var obj = Realm.Current.CreateObject();
+        foreach (var kv in _headers)
+            obj.TsClrSet(kv.Key, kv.Value);
+        return obj;
     }
 
     /// <summary>removeHeader(name) — case-insensitive</summary>
@@ -524,6 +557,7 @@ public class ServerResponse : NodeWritable
         if (args.Length > 0 && args[^1].IsCallable)
             args[^1].Call(JSValue.Undefined);
 
+        TsClrSet("finished", true);
         Emit([JSValue.FromString("finish")]);
         return JSValue.Undefined;
     }

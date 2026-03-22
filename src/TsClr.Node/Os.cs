@@ -143,4 +143,48 @@ public static class Os
         arr.Push(JSValue.FromDouble(0));
         return arr;
     }
+
+    [JSExport("constants")]
+    public static JSValue Constants
+    {
+        get
+        {
+            var obj = Realm.Current.CreateObject();
+
+            var signals = Realm.Current.CreateObject();
+            signals.TsClrSet("SIGHUP", 1.0);
+            signals.TsClrSet("SIGINT", 2.0);
+            signals.TsClrSet("SIGQUIT", 3.0);
+            signals.TsClrSet("SIGILL", 4.0);
+            signals.TsClrSet("SIGTRAP", 5.0);
+            signals.TsClrSet("SIGABRT", 6.0);
+            signals.TsClrSet("SIGBUS", 7.0);
+            signals.TsClrSet("SIGFPE", 8.0);
+            signals.TsClrSet("SIGKILL", 9.0);
+            signals.TsClrSet("SIGUSR1", 10.0);
+            signals.TsClrSet("SIGSEGV", 11.0);
+            signals.TsClrSet("SIGUSR2", 12.0);
+            signals.TsClrSet("SIGPIPE", 13.0);
+            signals.TsClrSet("SIGALRM", 14.0);
+            signals.TsClrSet("SIGTERM", 15.0);
+            obj.TsClrSet("signals", signals);
+
+            var errno = Realm.Current.CreateObject();
+            errno.TsClrSet("EACCES", -13.0);
+            errno.TsClrSet("EADDRINUSE", -98.0);
+            errno.TsClrSet("ECONNREFUSED", -111.0);
+            errno.TsClrSet("ECONNRESET", -104.0);
+            errno.TsClrSet("EEXIST", -17.0);
+            errno.TsClrSet("EISDIR", -21.0);
+            errno.TsClrSet("EMFILE", -24.0);
+            errno.TsClrSet("ENOENT", -2.0);
+            errno.TsClrSet("ENOTDIR", -20.0);
+            errno.TsClrSet("ENOTEMPTY", -39.0);
+            errno.TsClrSet("EPERM", -1.0);
+            errno.TsClrSet("ETIMEDOUT", -110.0);
+            obj.TsClrSet("errno", errno);
+
+            return obj;
+        }
+    }
 }

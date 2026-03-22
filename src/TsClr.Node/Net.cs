@@ -47,19 +47,23 @@ public static class Net
         return socket;
     }
 
-    public static bool IsIP(string input)
+    public static NetSocket Connect(JSValue[] args) => CreateConnection(args);
+
+    public static double IsIP(string input)
     {
-        return IPAddress.TryParse(input, out _);
+        if (!IPAddress.TryParse(input, out var addr)) return 0;
+        return addr.AddressFamily == AddressFamily.InterNetwork ? 4 :
+               addr.AddressFamily == AddressFamily.InterNetworkV6 ? 6 : 0;
     }
 
-    public static double IsIPv4(string input)
+    public static bool IsIPv4(string input)
     {
-        return IPAddress.TryParse(input, out var addr) && addr.AddressFamily == AddressFamily.InterNetwork ? 4 : 0;
+        return IPAddress.TryParse(input, out var addr) && addr.AddressFamily == AddressFamily.InterNetwork;
     }
 
-    public static double IsIPv6(string input)
+    public static bool IsIPv6(string input)
     {
-        return IPAddress.TryParse(input, out var addr) && addr.AddressFamily == AddressFamily.InterNetworkV6 ? 6 : 0;
+        return IPAddress.TryParse(input, out var addr) && addr.AddressFamily == AddressFamily.InterNetworkV6;
     }
 }
 

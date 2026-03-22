@@ -1,3 +1,4 @@
+using TsClr.Runtime.Async;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 
@@ -109,5 +110,43 @@ public class EventEmitter : JSObject
         foreach (var key in _listeners.Keys)
             result.Push(JSValue.FromString(key));
         return JSValue.FromObject(result);
+    }
+}
+
+/// <summary>Static methods for the events module (e.g. events.once(emitter, eventName)).</summary>
+[JSExport(Module = "events")]
+public static class EventsModule
+{
+    /// <summary>events.once(emitter, eventName) — returns a Promise that resolves when the event fires.</summary>
+    [JSExport("once")]
+    public static JSValue Once(JSValue[] args)
+    {
+        var emitter = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var eventName = args.Length > 1 ? args[1].ToStringJS() : "";
+
+        var promise = new JSPromise();
+        var handler = JSValue.FromObject(new JSNativeFunction((_, callArgs) =>
+        {
+            // Resolve with the array of arguments
+            var result = Realm.Current.CreateArray();
+            foreach (var a in callArgs)
+                result.Push(a);
+            promise.Resolve(JSValue.FromObject(result));
+            return JSValue.Undefined;
+        }));
+
+        // Use once semantics — call emitter.once(eventName, handler)
+        var onceFn = emitter.TsClrGet("once");
+        if (onceFn.IsCallable)
+            onceFn.Call(emitter, [JSValue.FromString(eventName), handler]);
+        else
+        {
+            // Fallback: use on + manual removal
+            var onFn = emitter.TsClrGet("on");
+            if (onFn.IsCallable)
+                onFn.Call(emitter, [JSValue.FromString(eventName), handler]);
+        }
+
+        return JSValue.FromObject(promise);
     }
 }

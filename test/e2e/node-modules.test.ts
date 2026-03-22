@@ -1421,8 +1421,10 @@ describe("Node.js module: net", () => {
       import net from "net";
       console.log(net.isIP("127.0.0.1"));
       console.log(net.isIP("not-an-ip"));
+      console.log(net.isIPv4("127.0.0.1"));
+      console.log(net.isIPv6("::1"));
     `);
-    expect(o.trim()).toBe("true\nfalse");
+    expect(o.trim()).toBe("4\n0\ntrue\ntrue");
   });
 });
 

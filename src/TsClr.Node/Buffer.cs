@@ -255,6 +255,10 @@ public class NodeBuffer : JSObject
         return buf;
     }
 
+    public static NodeBuffer AllocUnsafe(JSValue[] args) => Alloc(args);
+
+    public static NodeBuffer AllocUnsafeSlow(JSValue[] args) => Alloc(args);
+
     public static NodeBuffer Concat(JSValue[] args)
     {
         var all = new List<byte>();

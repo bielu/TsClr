@@ -320,6 +320,25 @@ public static class Fs
         catch (Exception ex) { if (callback.IsCallable) callback.Call(JSValue.Undefined, [CreateNodeError(ex)]); }
     }
 
+    // === Constants ===
+
+    [JSExport("constants")]
+    public static JSValue Constants
+    {
+        get
+        {
+            var obj = Realm.Current.CreateObject();
+            obj.TsClrSet("F_OK", 0.0);
+            obj.TsClrSet("R_OK", 4.0);
+            obj.TsClrSet("W_OK", 2.0);
+            obj.TsClrSet("X_OK", 1.0);
+            obj.TsClrSet("COPYFILE_EXCL", 1.0);
+            obj.TsClrSet("COPYFILE_FICLONE", 2.0);
+            obj.TsClrSet("COPYFILE_FICLONE_FORCE", 4.0);
+            return obj;
+        }
+    }
+
     // === Helpers ===
 
     [JSIgnore]

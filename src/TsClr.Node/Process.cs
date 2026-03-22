@@ -193,6 +193,50 @@ public static class Process
         catch { }
     }
 
+    [JSExport("stdout")]
+    public static JSValue Stdout
+    {
+        get
+        {
+            var obj = Realm.Current.CreateObject();
+            obj.DefineMethod("write", (_, a) =>
+            {
+                if (a.Length > 0) Console.Out.Write(a[0].ToStringJS());
+                return JSValue.True;
+            });
+            obj.TsClrSet("isTTY", false);
+            return obj;
+        }
+    }
+
+    [JSExport("stderr")]
+    public static JSValue Stderr
+    {
+        get
+        {
+            var obj = Realm.Current.CreateObject();
+            obj.DefineMethod("write", (_, a) =>
+            {
+                if (a.Length > 0) Console.Error.Write(a[0].ToStringJS());
+                return JSValue.True;
+            });
+            obj.TsClrSet("isTTY", false);
+            return obj;
+        }
+    }
+
+    [JSExport("stdin")]
+    public static JSValue Stdin
+    {
+        get
+        {
+            var obj = Realm.Current.CreateObject();
+            obj.DefineMethod("on", (self, _a) => self);
+            obj.TsClrSet("isTTY", false);
+            return obj;
+        }
+    }
+
     [JSExport("abort")]
     public static void Abort() => System.Environment.Exit(134);
 }

@@ -1,3 +1,4 @@
+using TsClr.Runtime;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 
@@ -101,4 +102,5 @@ public static class Path
 
     [JSExport("toNamespacedPath")]
     public static string ToNamespacedPath(string p) => p; // POSIX: return as-is
+
 }

@@ -189,6 +189,19 @@ public class NodeReadable : EventEmitter
         return readable;
     }
 
+    /// <summary>Readable.from(iterable) — create a Readable from an array of values.</summary>
+    public static NodeReadable From(JSValue[] args)
+    {
+        var readable = new NodeReadable();
+        if (args.Length > 0 && args[0].AsArray() is { } arr)
+        {
+            for (int i = 0; i < arr.ArrayLength; i++)
+                readable.Push(arr.GetIndex(i));
+        }
+        readable.Push(JSValue.Null);
+        return readable;
+    }
+
     private void FlushBuffer()
     {
         while (_buffer.Count > 0 && _flowing)
@@ -353,6 +366,10 @@ public class NodeTransform : NodeDuplex
         return buf?.Length ?? (chunk.IsString ? chunk.ToStringJS().Length : 0);
     }
 }
+
+/// <summary>PassThrough stream — data passes through unchanged (same as Transform with no transform logic).</summary>
+[JSExport("PassThrough", Module = "stream")]
+public class NodePassThrough : NodeTransform { }
 
 [JSExport(Module = "stream")]
 public static class StreamUtils
