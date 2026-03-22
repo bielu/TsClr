@@ -15,7 +15,15 @@ public static class Http
 {
     public static JSValue CreateServer(JSValue[] args)
     {
-        var handler = args.Length > 0 ? args[0] : JSValue.Undefined;
+        // http.createServer([options], [requestListener])
+        // If first arg is callable, it's the listener. Otherwise check second arg.
+        JSValue handler;
+        if (args.Length >= 2 && args[1].IsCallable)
+            handler = args[1];
+        else if (args.Length >= 1 && args[0].IsCallable)
+            handler = args[0];
+        else
+            handler = JSValue.Undefined;
         var server = new HttpServer(handler);
         return JSValue.FromObject(server);
     }
@@ -263,12 +271,13 @@ public class HttpServer : EventEmitter
         if (_listener == null) return JSValue.Null;
         var prefix = _listener.Prefixes.FirstOrDefault() ?? "";
         var obj = Realm.Current.CreateObject();
-        // Parse port from prefix like "http://+:3000/" or "http://localhost:3000/"
-        if (Uri.TryCreate(prefix, UriKind.Absolute, out var uri))
+        // Normalize "+" wildcard to "localhost" for URI parsing (HttpListener uses + for all interfaces)
+        var parseable = prefix.Replace("://+:", "://localhost:");
+        if (Uri.TryCreate(parseable, UriKind.Absolute, out var uri))
         {
             obj.TsClrSet("port", (double)uri.Port);
             obj.TsClrSet("family", "IPv4");
-            obj.TsClrSet("address", uri.Host == "+" ? "0.0.0.0" : uri.Host);
+            obj.TsClrSet("address", prefix.Contains("://+:") ? "0.0.0.0" : uri.Host);
         }
         return obj;
     }
@@ -310,13 +319,33 @@ public class HttpServer : EventEmitter
         // Call the request handler
         if (_requestHandler.IsCallable)
         {
-            try { _requestHandler.Call(JSValue.Undefined, [JSValue.FromObject(req), JSValue.FromObject(res)]); }
+            try
+            {
+                var result = _requestHandler.Call(JSValue.Undefined, [JSValue.FromObject(req), JSValue.FromObject(res)]);
+                // If handler returns a Promise, attach error handler so rejections aren't swallowed
+                if (result.Type == JSType.Object && result.AsObject() is JSPromise promise)
+                {
+                    promise.Then(null, new JSFunction((_, args) =>
+                    {
+                        var err = args.Length > 0 ? args[0].ToStringJS() : "unknown";
+                        Console.Error.WriteLine($"[tsclr] Async request handler error: {err}");
+                        try
+                        {
+                            ctx.Response.StatusCode = 500;
+                            var errorBytes = System.Text.Encoding.UTF8.GetBytes($"Internal Server Error: {err}");
+                            ctx.Response.OutputStream.Write(errorBytes);
+                            ctx.Response.Close();
+                        }
+                        catch { }
+                        return JSValue.Undefined;
+                    }, "errorHandler", 1));
+                }
+            }
             catch (Exception ex)
             {
-                var msg = ex is System.Reflection.TargetInvocationException tie
-                    ? tie.InnerException?.Message ?? ex.Message : ex.Message;
-                Console.Error.WriteLine($"[tsclr] Request handler error: {msg}");
-                Console.Error.WriteLine(ex.InnerException?.StackTrace ?? ex.StackTrace);
+                var inner = ex is System.Reflection.TargetInvocationException tie ? tie.InnerException ?? ex : ex;
+                var msg = inner.Message;
+                TsClr.Runtime.Bootstrapper.FormatAndPrintError(ex);
                 try
                 {
                     ctx.Response.StatusCode = 500;

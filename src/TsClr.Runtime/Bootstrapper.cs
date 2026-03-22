@@ -73,7 +73,7 @@ public class Bootstrapper
     /// Format a JS error with a clean, readable stack trace that maps back to source.
     /// In Debug builds, also prints the full .NET stack trace for diagnostics.
     /// </summary>
-    private static void FormatAndPrintError(Exception ex)
+    public static void FormatAndPrintError(Exception ex)
     {
         var stderr = Console.Error;
 

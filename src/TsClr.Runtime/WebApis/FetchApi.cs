@@ -152,16 +152,40 @@ public class FetchHeaders : JSObject
 {
     private readonly Dictionary<string, List<string>> _map = new(StringComparer.OrdinalIgnoreCase);
 
-    public FetchHeaders() { }
+    public FetchHeaders() { InstallSymbolIterator(); }
 
     public FetchHeaders(JSValue[] args)
     {
-        if (args.Length > 0 && args[0].Type == JSType.Object)
+        if (args.Length > 0)
         {
-            var init = args[0].AsObject();
-            foreach (var key in init.OwnPropertyKeys())
-                _map[key.ToLowerInvariant()] = [init.TsClrGet(key).ToStringJS()];
+            if (args[0].AsArray() is { } arr)
+            {
+                // new Headers([["key", "value"], ...])
+                for (int i = 0; i < arr.ArrayLength; i++)
+                {
+                    var pair = arr.GetIndex(i).AsArray();
+                    if (pair != null && pair.ArrayLength >= 2)
+                        _map[pair.GetIndex(0).ToStringJS().ToLowerInvariant()] = [pair.GetIndex(1).ToStringJS()];
+                }
+            }
+            else if (args[0].Type == JSType.Object)
+            {
+                var init = args[0].AsObject();
+                foreach (var key in init.OwnPropertyKeys())
+                    _map[key.ToLowerInvariant()] = [init.TsClrGet(key).ToStringJS()];
+            }
         }
+        InstallSymbolIterator();
+    }
+
+    private void InstallSymbolIterator()
+    {
+        var iteratorFn = new JSNativeFunction((thisArg, _) =>
+        {
+            var self = thisArg.AsObject() as FetchHeaders ?? this;
+            return Operations.JSRuntime.GetIterator(self.Entries());
+        }, "[Symbol.iterator]");
+        TsClrSet(JSValue.FromSymbol(JSSymbol.Iterator), JSValue.FromObject(iteratorFn));
     }
 
     public JSValue Get(string name)
@@ -217,6 +241,23 @@ public class FetchHeaders : JSObject
         var self = JSValue.FromObject(this);
         foreach (var kvp in _map.OrderBy(k => k.Key))
             callback.Call(self, [JSValue.FromString(string.Join(", ", kvp.Value)), JSValue.FromString(kvp.Key), self]);
+    }
+
+    /// <summary>
+    /// Make Headers iterable (for...of support). Yields [key, value] pairs.
+    /// </summary>
+    [JSIgnore]
+    public void InstallIterator()
+    {
+        var entries = Entries();
+        var iteratorFn = new JSNativeFunction((thisArg, _) =>
+        {
+            var self = thisArg.AsObject() as FetchHeaders;
+            if (self == null) return JSValue.Undefined;
+            var arr = self.Entries();
+            return Operations.JSRuntime.GetIterator(arr);
+        }, "[Symbol.iterator]");
+        TsClrSet(JSValue.FromSymbol(JSSymbol.Iterator), JSValue.FromObject(iteratorFn));
     }
 }
 

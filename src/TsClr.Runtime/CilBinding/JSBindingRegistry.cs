@@ -452,6 +452,12 @@ public static class JSBindingRegistry
             }
         }
 
+        // Ensure Object.prototype is in the chain (provides toString, valueOf, etc.)
+        if (proto.Prototype == null)
+        {
+            proto.Prototype = Realm.Current?.ObjectPrototype;
+        }
+
         // Install trampolines for all public instance methods
         foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {

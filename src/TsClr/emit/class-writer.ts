@@ -53,6 +53,11 @@ export class ClassWriter {
         this.s.emitSetPropAndPop();
       }
 
+      // Make the class name accessible inside the constructor (named class expression self-reference)
+      this.s.addLocal(cls.name, JSV);
+      this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
+      this.s.storeLocal(cls.name);
+
       for (let i = 0; i < ctorParams.length; i++) {
         this.s.addLocal(ctorParams[i].name, JSV);
         this.s.emitExtractParam(i, undefined, this.s.expressions);

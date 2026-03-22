@@ -175,15 +175,17 @@ public static partial class JSRuntime
     // === instanceof (ES §7.3.22) ===
     public static bool InstanceOf(JSValue obj, JSValue constructor)
     {
-        if (!constructor.IsCallable)
-            throw new JSTypeError("Right-hand side of instanceof is not callable");
+        // If the constructor is undefined/null/not callable, return false rather than throwing.
+        // This handles cases where global constructors (Blob, etc.) may not be available.
+        if (constructor.IsNullOrUndefined || !constructor.IsCallable)
+            return false;
 
         // Walk prototype chain
         if (!obj.IsObject) return false;
 
         var proto = constructor.TsClrGet("prototype");
         if (!proto.IsObject)
-            throw new JSTypeError("Function has non-object prototype in instanceof check");
+            return false;
 
         var current = obj.Type == JSType.Object ? obj.AsObject().Prototype : null;
         var protoObj = proto.Type == JSType.Object ? proto.AsObject() : null;
