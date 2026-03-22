@@ -225,25 +225,29 @@ public class ModuleResolver
 
             if (assembly == null) return JSValue.Undefined;
 
-            // Find module classes in the assembly — identified by [CompiledModule] attribute
-            // or legacy TsClr.Modules.* prefix
+            // Initialize all modules in the correct dependency order
+            // by calling $InitializeAll on the entry point class
+            var entryType = assembly.GetType("TsClr.EntryPoint");
+            if (entryType != null)
+            {
+                var initAllMethod = entryType.GetMethod("$InitializeAll",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                try { initAllMethod?.Invoke(null, null); }
+                catch (Exception ex)
+                {
+                    var innerMsg = ex.InnerException?.Message ?? ex.Message;
+                    var innerType = ex.InnerException?.GetType().Name ?? ex.GetType().Name;
+                    Console.Error.WriteLine($"[tsclr] Warning: Module init error in {assemblyRef}: [{innerType}] {innerMsg}");
+                }
+            }
+
+            // Collect exports from all module classes
             var ns = new CilBinding.JSObject();
             foreach (var type in assembly.GetTypes())
             {
                 var isModule = type.GetCustomAttribute<CompiledModuleAttribute>() != null
                     || (type.FullName?.StartsWith("TsClr.Modules.") ?? false);
                 if (!isModule) continue;
-
-                // Call $Initialize if it exists (catch errors — npm modules may use unsupported JS features)
-                var initMethod = type.GetMethod("$Initialize",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
-                try { initMethod?.Invoke(null, null); }
-                catch (Exception ex)
-                {
-                    var innerMsg = ex.InnerException?.Message ?? ex.Message;
-                    var innerType = ex.InnerException?.GetType().Name ?? ex.GetType().Name;
-                    Console.Error.WriteLine($"[tsclr] Warning: Module init error in {type.Name}: [{innerType}] {innerMsg}");
-                }
 
                 // Get all $GetExport$ methods
                 foreach (var method in type.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))

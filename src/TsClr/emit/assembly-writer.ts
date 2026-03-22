@@ -13,7 +13,7 @@ import { ClassWriter } from "./class-writer";
 import { findCapturedVars } from "./closure-analysis";
 
 const NODE_BUILTINS = new Set([
-  "fs", "path", "os", "http", "https", "net", "url", "crypto",
+  "fs", "path", "os", "http", "http2", "https", "net", "url", "crypto",
   "stream", "buffer", "events", "child_process", "worker_threads",
   "util", "assert", "querystring", "zlib", "timers", "tty",
   "readline", "dns", "cluster", "dgram", "v8", "vm", "perf_hooks",
@@ -114,13 +114,9 @@ export class AssemblyWriter {
       // Native modules and external npm packages resolve at runtime via ModuleResolver
       const isNative = imp.source.startsWith("node:") || isNodeBuiltin(imp.source)
         || isExternalNpmPackage(imp.source);
-      const sourceModName = imp.source.replace(/^\.\//, "").replace(/\.\.\//g, "").replace(/\.(ts|js|tsx|jsx)$/, "");
-      // Resolve to actual class name via lookup (handles new namespace-based naming)
-      const sourceModClass = sanitizeName(
-        this.s.moduleNameLookup.get(sourceModName)
-        ?? this.s.moduleNameLookup.get(sourceModName.split("/").pop()!)
-        ?? this.moduleClassName(sourceModName)
-      );
+      // Resolve to actual class name using parent file context (ESM_RESOLVE)
+      const resolved = this.s.resolveModuleClass(imp.source, mod.fileName);
+      const sourceModClass = sanitizeName(resolved ?? this.moduleClassName(imp.source));
 
       for (const binding of imp.bindings) {
         this.s.importBindings.set(binding.local, {
@@ -454,13 +450,28 @@ export class AssemblyWriter {
     this.s.w.emit(`  ${sanitizeName("$GetExport$" + exp.exported)}() cil managed`);
     this.s.w.emit(`{`);
     this.s.w.indent();
-    this.s.w.emit(`.maxstack 2`);
+    this.s.w.emit(`.maxstack 3`);
     if (exp.local === "$cjs_module_exports") {
       // CommonJS: read module.exports at runtime
       this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName("module")}`);
       this.s.w.emit(`ldstr "exports"`);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+    } else if (this.s.importBindings.has(exp.local)) {
+      // Re-export of an import: resolve from the source module
+      const binding = this.s.importBindings.get(exp.local)!;
+      if (binding.isNative) {
+        // Native/external module — resolve at runtime
+        this.s.w.emit(`call class ${MODULE_RESOLVER} ${MODULE_RESOLVER}::get_Current()`);
+        this.s.w.emit(`ldstr "${escapeILString(binding.source ?? exp.local)}"`);
+        this.s.w.emit(`ldstr "${escapeILString(binding.exportName)}"`);
+        this.s.w.emit(`ldstr ""`);
+        this.s.w.emit(`callvirt instance ${JSV} ${MODULE_RESOLVER}::ResolveExport(string, string, string)`);
+      } else {
+        // Internal module — call $GetExport$ on source class
+        this.s.w.emit(`call ${JSV} ${binding.moduleClass}::${sanitizeName("$GetExport$" + binding.exportName)}()`);
+      }
     } else {
+      // Direct local variable/field
       this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(exp.local)}`);
     }
     this.s.w.emit(`ret`);
@@ -516,8 +527,9 @@ export class AssemblyWriter {
     this.s.w.emit(`{`);
     this.s.w.indent();
     this.s.w.emit(`.maxstack 1`);
-    // Initialize in order: dependencies first, entry module last
-    for (const mod of this.s.modules) {
+    // Topological sort: initialize dependencies before dependents
+    const initOrder = this.topologicalSort(this.s.modules);
+    for (const mod of initOrder) {
       const className = this.moduleClassName(mod.name);
       this.s.w.emit(`call void ${sanitizeName(className)}::'$Initialize'()`);
     }
@@ -528,6 +540,36 @@ export class AssemblyWriter {
     this.s.w.dedent();
     this.s.w.emit(`}`);
     this.s.w.emitBlank();
+  }
+
+  /** Topological sort: dependencies before dependents */
+  private topologicalSort(modules: IRModule[]): IRModule[] {
+    const nameToMod = new Map<string, IRModule>();
+    for (const m of modules) nameToMod.set(m.name, m);
+
+    const visited = new Set<string>();
+    const result: IRModule[] = [];
+
+    const visit = (mod: IRModule) => {
+      if (visited.has(mod.name)) return;
+      visited.add(mod.name);
+      // Visit dependencies first
+      for (const imp of mod.imports) {
+        const depName = this.s.resolveModuleClass(imp.source, mod.fileName);
+        if (depName) {
+          // Find the module with this class name
+          for (const m of modules) {
+            if (this.moduleClassName(m.name) === depName && !visited.has(m.name)) {
+              visit(m);
+            }
+          }
+        }
+      }
+      result.push(mod);
+    };
+
+    for (const mod of modules) visit(mod);
+    return result;
   }
 
   moduleClassName(moduleName: string): string {

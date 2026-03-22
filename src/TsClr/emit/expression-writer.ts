@@ -612,19 +612,26 @@ export class ExpressionWriter implements ExpressionHandler {
       return;
     }
 
-    // Push thisArg
-    if (call.thisArg) {
-      this.emit(call.thisArg);
-    } else {
-      this.s.emitLoadUndefined();
-    }
-
-    // Push callee (resolve from property if method call)
+    // Push thisArg and callee
     if (call.callee.kind === "PropertyAccess") {
+      // Method call: obj.method(args) — obj is the thisArg
+      if (call.thisArg) {
+        this.emit(call.thisArg);
+      } else {
+        // For method calls, use the object as this
+        this.emit(call.callee.object);
+      }
+      // Re-emit object to get the method from it
       this.emit(call.callee.object);
       this.emitPropertyNameLoad(call.callee.property);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
     } else {
+      // Regular call: func(args) — no receiver
+      if (call.thisArg) {
+        this.emit(call.thisArg);
+      } else {
+        this.s.emitLoadUndefined();
+      }
       this.emit(call.callee);
     }
 

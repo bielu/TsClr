@@ -137,7 +137,7 @@ function isTypeOnlyStatement(node: ts.Statement): boolean {
   return ts.isTypeAliasDeclaration(node)
     || ts.isInterfaceDeclaration(node)
     || ts.isImportDeclaration(node)
-    || ts.isExportDeclaration(node);
+    || (ts.isExportDeclaration(node) && !!(node as ts.ExportDeclaration).isTypeOnly);
 }
 
 /**
@@ -212,6 +212,9 @@ export class AstToIR implements LoweringContext {
     for (const stmt of sourceFile.statements) {
       if (ts.isImportDeclaration(stmt)) {
         imports.push(this.lowerImport(stmt));
+      } else if (ts.isExportDeclaration(stmt) && !stmt.isTypeOnly) {
+        // ESM export declaration: export { X, Y as Z } or export { X } from './module'
+        this.collectExportDeclaration(stmt, exports, imports);
       } else {
         const irStmt = this.lowerStatement(stmt);
         if (irStmt) body.push(irStmt);
@@ -340,6 +343,39 @@ export class AstToIR implements LoweringContext {
     }
 
     return { kind: "Import", source, bindings };
+  }
+
+  /** Handle `export { X, Y as Z }` and `export { X } from './module'` */
+  private collectExportDeclaration(
+    node: ts.ExportDeclaration,
+    exports: IRExport[],
+    imports: IRImport[],
+  ): void {
+    if (!node.exportClause || !ts.isNamedExports(node.exportClause)) return;
+
+    // export { X } from './module' — re-export from another module
+    if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      const source = node.moduleSpecifier.text;
+      const bindings: { local: string; imported: string }[] = [];
+      for (const spec of node.exportClause.elements) {
+        const exported = spec.name.text;
+        const imported = spec.propertyName?.text ?? spec.name.text;
+        bindings.push({ local: exported, imported });
+      }
+      imports.push({ kind: "Import", source, bindings });
+      for (const spec of node.exportClause.elements) {
+        const exported = spec.name.text;
+        exports.push({ kind: "Export", local: exported, exported, isDefault: false });
+      }
+      return;
+    }
+
+    // export { X, Y as Z } — re-export local bindings
+    for (const spec of node.exportClause.elements) {
+      const local = spec.propertyName?.text ?? spec.name.text;
+      const exported = spec.name.text;
+      exports.push({ kind: "Export", local, exported, isDefault: false });
+    }
   }
 
   private collectExports(node: ts.Statement, exports: IRExport[]): void {

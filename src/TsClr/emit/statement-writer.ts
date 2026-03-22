@@ -49,19 +49,13 @@ function rewriteSuperInStmt(stmt: IRStatement, sv: string): IRStatement {
 }
 
 function rewriteSuperInExpr(expr: IRExpression, sv: string): IRExpression {
-  // super(args) → $super.call(this, ...args)
+  // super(args) → $super(args) with this as thisArg (direct call, no .call indirection)
   if (expr.kind === "Call" && expr.callee.kind === "Identifier" && expr.callee.name === "super") {
     return {
       kind: "Call", strategy: DYNAMIC,
-      callee: {
-        kind: "PropertyAccess", property: "call", strategy: DYNAMIC,
-        object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
-      },
-      thisArg: null,
-      args: [
-        { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC },
-        ...expr.args.map(a => rewriteSuperInExpr(a, sv)),
-      ],
+      callee: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
+      thisArg: { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC },
+      args: expr.args.map(a => rewriteSuperInExpr(a, sv)),
     };
   }
 

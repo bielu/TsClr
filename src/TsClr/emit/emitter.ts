@@ -45,11 +45,14 @@ export class CILEmitter {
       const className = this.assemblyWriter.moduleClassName(mod.name);
       // Map various forms of the module name to the class name
       this.s.moduleNameLookup.set(mod.name, className);
-      // Also map the fileName (without extension) for relative import resolution
       if (mod.fileName) {
+        // Absolute path map — the source of truth for resolution
+        const abs = require("path").resolve(mod.fileName).replace(/\.(ts|js|tsx|jsx)$/, "");
+        this.s.moduleFileMap.set(abs, className);
+        this.s.moduleFileMap.set(abs.replace(/\\/g, "/"), className);
+        // Also store in the legacy lookup for backward compat
         const base = mod.fileName.replace(/\.(ts|js|tsx|jsx)$/, "");
         this.s.moduleNameLookup.set(base, className);
-        // Also the basename
         const parts = base.split(/[\/\\]/);
         this.s.moduleNameLookup.set(parts[parts.length - 1], className);
       }

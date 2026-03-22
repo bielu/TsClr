@@ -1,7 +1,6 @@
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 
-console.log('Hono:', typeof Hono)
 const app = new Hono()
 
 app.get('/', (c) => {
@@ -11,6 +10,6 @@ app.get('/', (c) => {
 serve({
   fetch: app.fetch,
   port: 3000
-}, (info) => {
+}, (info: any) => {
   console.log(`Server is running on http://localhost:${info.port}`)
 })

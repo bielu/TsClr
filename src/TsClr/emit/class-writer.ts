@@ -6,8 +6,9 @@
 import type { IRClassDecl } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSRT, FUNC3 } from "./constants";
+import { JSV, JSOBJ, JSRT, FUNC3, CLOSURE_ENV } from "./constants";
 import { EmitState } from "./emit-state";
+import { findCapturedVars } from "./closure-analysis";
 
 export class ClassWriter {
   constructor(private s: EmitState) {}
@@ -64,9 +65,36 @@ export class ClassWriter {
         this.s.loadLocal("$obj");
         this.s.emitWrapObject();
         this.s.storeLocal("this");
+
+        // Check if inner closures capture variables from the constructor scope
+        const parentCaptured = this.s.capturedVars;
+        this.s.capturedVars = new Map();
+        findCapturedVars(cls.constructor.body, this.s.capturedVars);
+
+        if (this.s.capturedVars.size > 0) {
+          const envLocal = this.s.addLocal("$env", CLOSURE_ENV);
+          this.s.w.emit(`ldc.i4 ${this.s.capturedVars.size}`);
+          this.s.w.emit(`ldnull`);
+          this.s.w.emit(`newobj instance void ${CLOSURE_ENV}::.ctor(int32, ${CLOSURE_ENV})`);
+          this.s.storeLocal("$env");
+
+          // Sync 'this' to env if captured by arrow functions
+          if (this.s.capturedVars.has("this")) {
+            this.s.syncVarToEnv("this");
+          }
+          // Sync constructor params to env if captured
+          for (const p of ctorParams) {
+            if (this.s.capturedVars.has(p.name)) {
+              this.s.syncVarToEnv(p.name);
+            }
+          }
+        }
+
         for (const stmt of cls.constructor.body) {
           this.s.statements.emit(stmt);
         }
+
+        this.s.capturedVars = parentCaptured;
       }
 
       // Install methods on the object — collect getter/setter pairs

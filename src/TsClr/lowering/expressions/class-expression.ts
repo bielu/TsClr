@@ -8,6 +8,7 @@
 
 import * as ts from "typescript";
 import type { IRExpression, IRClassMethod, IRClassProperty, IRFunctionDecl, IRStatement } from "../../ir/nodes";
+import { manglePropertyName } from "./access";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 
@@ -67,8 +68,11 @@ export const classExpressionLowerer: ExpressionLowerer = {
         };
       } else if (ts.isMethodDeclaration(member)) {
         const isComp = ts.isComputedPropertyName(member.name);
+        const memberName = ts.isPrivateIdentifier(member.name)
+          ? manglePropertyName(member.name)
+          : member.name.getText();
         const method: IRClassMethod = {
-          name: member.name.getText(),
+          name: memberName,
           params: ctx.lowerParams(member.parameters),
           body: member.body ? ctx.lowerStatements(member.body.statements) : [],
           isComputed: isComp,
@@ -77,16 +81,22 @@ export const classExpressionLowerer: ExpressionLowerer = {
         if (isStatic) staticMethods.push(method); else methods.push(method);
       } else if (ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)) {
         const isGetter = ts.isGetAccessorDeclaration(member);
+        const memberName = ts.isPrivateIdentifier(member.name)
+          ? manglePropertyName(member.name)
+          : member.name.getText();
         const method: IRClassMethod = {
-          name: (isGetter ? "$getter$" : "$setter$") + member.name.getText(),
+          name: (isGetter ? "$getter$" : "$setter$") + memberName,
           params: isGetter ? [] : ctx.lowerParams(member.parameters),
           body: member.body ? ctx.lowerStatements(member.body.statements) : [],
           isComputed: false,
         };
         if (isStatic) staticMethods.push(method); else methods.push(method);
       } else if (ts.isPropertyDeclaration(member)) {
+        const memberName = ts.isPrivateIdentifier(member.name)
+          ? manglePropertyName(member.name)
+          : member.name.getText();
         const prop: IRClassProperty = {
-          name: member.name.getText(),
+          name: memberName,
           init: member.initializer ? ctx.lowerExpression(member.initializer) : null,
           isComputed: ts.isComputedPropertyName(member.name),
         };

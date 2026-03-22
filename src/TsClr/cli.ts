@@ -172,7 +172,7 @@ function detectNpmDependencies(projectDir: string, pkg: any): NpmDependency[] {
  * Returns the bundled source as a string.
  */
 const CLI_NODE_BUILTINS = new Set([
-  "fs", "path", "os", "http", "https", "net", "url", "crypto", "stream",
+  "fs", "path", "os", "http", "http2", "https", "net", "url", "crypto", "stream",
   "buffer", "events", "child_process", "worker_threads", "util", "assert",
   "querystring", "zlib", "timers", "tty", "readline", "dns", "cluster",
   "dgram", "v8", "vm", "perf_hooks", "fs/promises", "timers/promises",
@@ -579,7 +579,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
             packageName: dep.name,
           });
         } else {
-          // CJS strategy (legacy fallback): bundle into single file, then compile.
+          // CJS fallback: bundle into single file, then compile.
           const bundledSource = bundleNpmPackage(dep.entryFile, dep.packageDir);
           const bundledPath = path.join(depDir, `${dllName}.js`);
           fs.writeFileSync(bundledPath, bundledSource, "utf-8");

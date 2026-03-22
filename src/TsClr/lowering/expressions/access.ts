@@ -3,21 +3,30 @@ import type { IRExpression } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 
+/** Mangle private field names: #foo → __priv_foo */
+export function manglePropertyName(name: ts.MemberName): string {
+  if (ts.isPrivateIdentifier(name)) {
+    return "__priv_" + name.text.slice(1); // strip # prefix
+  }
+  return name.text;
+}
+
 export const propertyAccessLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isPropertyAccessExpression(node),
   lower: (node, ctx) => {
     const n = node as ts.PropertyAccessExpression;
     const obj = ctx.lowerExpression(n.expression);
+    const prop = manglePropertyName(n.name);
     if (n.questionDotToken) {
       // a?.b → a == null ? undefined : a.b
       return {
         kind: "Conditional", strategy: DYNAMIC,
         condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: obj, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
         consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
-        alternate: { kind: "PropertyAccess", object: obj, property: n.name.text, strategy: DYNAMIC },
+        alternate: { kind: "PropertyAccess", object: obj, property: prop, strategy: DYNAMIC },
       };
     }
-    return { kind: "PropertyAccess", object: obj, property: n.name.text, strategy: DYNAMIC };
+    return { kind: "PropertyAccess", object: obj, property: prop, strategy: DYNAMIC };
   },
 };
 

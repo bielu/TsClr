@@ -51,6 +51,34 @@ export class EmitState {
   /** Maps raw module file names/paths to fully qualified class names */
   moduleNameLookup = new Map<string, string>();
 
+  /** Maps absolute file path (without extension) → class name for precise resolution */
+  moduleFileMap = new Map<string, string>();
+
+  /** Resolve an import specifier relative to the importing module's file path */
+  resolveModuleClass(specifier: string, parentFileName: string | undefined): string | undefined {
+    // 1. Try direct lookup (for absolute paths, module names)
+    const direct = this.moduleNameLookup.get(specifier);
+    if (direct) return direct;
+
+    // 2. For relative specifiers, resolve against the parent's directory
+    if (parentFileName && (specifier.startsWith("./") || specifier.startsWith("../"))) {
+      const path = require("path");
+      const parentDir = path.dirname(parentFileName);
+      const resolved = path.resolve(parentDir, specifier).replace(/\.(ts|js|tsx|jsx)$/, "");
+      const fromFileMap = this.moduleFileMap.get(resolved);
+      if (fromFileMap) return fromFileMap;
+      // Try with normalized slashes
+      const normalized = resolved.replace(/\\/g, "/");
+      const fromNormalized = this.moduleFileMap.get(normalized);
+      if (fromNormalized) return fromNormalized;
+    }
+
+    // 3. Fallback: strip prefixes and try basename/partial match
+    const stripped = specifier.replace(/^\.\//, "").replace(/\.\.\//g, "").replace(/\.(ts|js|tsx|jsx)$/, "");
+    return this.moduleNameLookup.get(stripped)
+        ?? this.moduleNameLookup.get(stripped.split("/").pop()!);
+  }
+
   // Property name string constants (propName → fieldName)
   propertyNameConstants = new Map<string, string>();
 

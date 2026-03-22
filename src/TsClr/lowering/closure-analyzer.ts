@@ -156,6 +156,17 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
       if (stmt.catchBlock) walkStatementsForFunctions(stmt.catchBlock, outerScope, mld, pp);
       if (stmt.finallyBlock) walkStatementsForFunctions(stmt.finallyBlock, outerScope, mld, pp); break;
     case "FunctionDecl": analyzeFunctionClosures(stmt, outerScope, mld, pp); break;
+    case "ClassDecl":
+      // Analyze constructor body and method bodies for closures
+      if (stmt.constructor) {
+        const classScope = new Set([...outerScope, stmt.name, "this"]);
+        walkStatementsForFunctions(stmt.constructor.body, classScope, mld, pp);
+      }
+      for (const method of stmt.methods) {
+        const methodScope = new Set([...outerScope, stmt.name, "this"]);
+        walkStatementsForFunctions(method.body, methodScope, mld, pp);
+      }
+      break;
   }
 }
 
