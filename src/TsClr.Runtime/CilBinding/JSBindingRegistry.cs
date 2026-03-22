@@ -166,6 +166,22 @@ public static class JSBindingRegistry
                     }
 
                     ctor.TsClrSet("prototype", JSValue.FromObject(proto));
+
+                    // Static methods → constructor statics
+                    foreach (var sm in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+                    {
+                        if (sm.IsSpecialName) continue;
+                        if (sm.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+                        ctor.DefineMethod(GetJSName(sm), BuildTrampoline(sm, null), sm.GetParameters().Length);
+                    }
+
+                    // Static properties → constructor properties
+                    foreach (var sp in type.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+                    {
+                        if (sp.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
+                        ctor.TsClrSet(GetJSName(sp), ConvertToJSValue(sp.GetValue(null)));
+                    }
+
                     // Self-reference: e.g. EventEmitter.EventEmitter = EventEmitter (Node.js convention)
                     ctor.TsClrSet(jsName, JSValue.FromObject(ctor));
                     module.TsClrSet(jsName, JSValue.FromObject(ctor));

@@ -45,6 +45,11 @@ public class NodeReadable : EventEmitter
             _flowing = true;
             FlushBuffer();
         }
+        // If stream already ended and buffer is drained, fire end for late subscribers
+        if (eventName == "end" && _ended && _buffer.Count == 0)
+        {
+            Emit([JSValue.FromString("end")]);
+        }
         return this;
     }
 
@@ -128,7 +133,6 @@ public class NodeReadable : EventEmitter
     }
 
     /// <summary>Push a JSValue chunk. Push null to signal end of stream.</summary>
-    [JSIgnore]
     public void Push(JSValue chunk)
     {
         if (chunk.IsNull)
@@ -340,10 +344,49 @@ public class NodeWritable : EventEmitter
 [JSExport("Duplex", Module = "stream")]
 public class NodeDuplex : NodeWritable
 {
-    private readonly NodeReadable _readSide = new();
+    private readonly NodeReadable _readSide;
+
+    public NodeDuplex()
+    {
+        _readSide = new NodeReadable();
+        // Forward data/end/readable events from read side to this duplex object
+        _readSide.On("data", JSValue.FromObject(new JSNativeFunction((_, a) =>
+        {
+            var emitArgs = new JSValue[a.Length + 1];
+            emitArgs[0] = JSValue.FromString("data");
+            Array.Copy(a, 0, emitArgs, 1, a.Length);
+            Emit(emitArgs);
+            return JSValue.Undefined;
+        })));
+        _readSide.On("end", JSValue.FromObject(new JSNativeFunction((_, a) =>
+        {
+            var emitArgs = new JSValue[a.Length + 1];
+            emitArgs[0] = JSValue.FromString("end");
+            Array.Copy(a, 0, emitArgs, 1, a.Length);
+            Emit(emitArgs);
+            return JSValue.Undefined;
+        })));
+        _readSide.On("readable", JSValue.FromObject(new JSNativeFunction((_, a) =>
+        {
+            var emitArgs = new JSValue[a.Length + 1];
+            emitArgs[0] = JSValue.FromString("readable");
+            Array.Copy(a, 0, emitArgs, 1, a.Length);
+            Emit(emitArgs);
+            return JSValue.Undefined;
+        })));
+    }
 
     public bool Readable => _readSide.Readable;
     public bool ReadableEnded => _readSide.ReadableEnded;
+
+    public override EventEmitter On(string eventName, JSValue fn)
+    {
+        base.On(eventName, fn);
+        // If subscribing to data, put the read side into flowing mode
+        if (eventName == "data")
+            _readSide.Resume();
+        return this;
+    }
 
     public JSValue Read(JSValue[] args) => _readSide.Read(args);
     public NodeReadable Pause() => _readSide.Pause();

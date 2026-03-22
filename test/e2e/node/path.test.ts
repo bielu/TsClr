@@ -84,7 +84,7 @@ describe("path", () => {
         console.log(path.extname("file.tar.gz"));
         console.log(path.extname("file"));
       `);
-      expect(o.trim()).toBe(".txt\n.gz\n");
+      expect(o.trim()).toBe(".txt\n.gz");
     });
   });
 

@@ -20,7 +20,22 @@ public static class Path
         var segments = new string[args.Length];
         for (int i = 0; i < args.Length; i++)
             segments[i] = args[i].ToStringJS();
-        return System.IO.Path.Combine(segments).Replace('\\', '/');
+        var combined = System.IO.Path.Combine(segments).Replace('\\', '/');
+        // Normalize . and .. segments without resolving to absolute path
+        var parts = combined.Split('/');
+        var stack = new List<string>();
+        var isAbsolute = combined.StartsWith("/");
+        foreach (var part in parts)
+        {
+            if (part == "." || part == "") continue;
+            if (part == ".." && stack.Count > 0 && stack[^1] != "..")
+                stack.RemoveAt(stack.Count - 1);
+            else
+                stack.Add(part);
+        }
+        var result = string.Join("/", stack);
+        if (isAbsolute) result = "/" + result;
+        return result.Length > 0 ? result : ".";
     }
 
     [JSExport("resolve")]

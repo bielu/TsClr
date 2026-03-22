@@ -55,6 +55,8 @@ public static class ChildProcess
             throw new JSException(JSValue.FromObject(err));
         }
 
+        if (encoding != null && !encoding.Value.IsNullOrUndefined)
+            return JSValue.FromString(stdout);
         return JSValue.FromObject(new NodeBuffer(System.Text.Encoding.UTF8.GetBytes(stdout)));
     }
 
@@ -70,7 +72,8 @@ public static class ChildProcess
         var callback = args.Length > 1 && args[^1].IsCallable ? args[^1] : JSValue.Undefined;
 
         var loop = EventLoop.Current;
-        Task.Run(() =>
+        loop?.Ref();
+        Task.Run(async () =>
         {
             try
             {
@@ -84,24 +87,29 @@ public static class ChildProcess
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
-                using var process = System.Diagnostics.Process.Start(psi)!;
+                var process = new System.Diagnostics.Process();
+                process.StartInfo = psi;
+                process.Start();
                 var stdout = process.StandardOutput.ReadToEnd();
                 var stderr = process.StandardError.ReadToEnd();
                 process.WaitForExit();
+                var exitCode = process.ExitCode;
+                process.Close();
 
                 loop?.EnqueueMicrotask(() =>
                 {
-                    if (process.ExitCode != 0)
+                    if (exitCode != 0)
                     {
                         var err = Realm.Current.CreateObject();
                         err.TsClrSet("message", $"Command failed: {command}");
-                        err.TsClrSet("code", (double)process.ExitCode);
-                        callback.Call(JSValue.Undefined, [err, JSValue.FromString(stdout), JSValue.FromString(stderr)]);
+                        err.TsClrSet("code", (double)exitCode);
+                        callback.Call(JSValue.Undefined, [JSValue.FromObject(err), JSValue.FromString(stdout), JSValue.FromString(stderr)]);
                     }
                     else
                     {
                         callback.Call(JSValue.Undefined, [JSValue.Null, JSValue.FromString(stdout), JSValue.FromString(stderr)]);
                     }
+                    loop?.Unref();
                 });
             }
             catch (Exception ex)
@@ -109,6 +117,7 @@ public static class ChildProcess
                 loop?.EnqueueMicrotask(() =>
                 {
                     callback.Call(JSValue.Undefined, [Fs.CreateNodeError(ex), JSValue.FromString(""), JSValue.FromString("")]);
+                    loop?.Unref();
                 });
             }
         });

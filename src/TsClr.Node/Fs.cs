@@ -26,11 +26,13 @@ public static class Fs
             : JSValue.FromObject(new NodeBuffer(File.ReadAllBytes(path)));
     }
 
+    private static readonly System.Text.Encoding Utf8NoBom = new System.Text.UTF8Encoding(false);
+
     public static void WriteFileSync(JSValue[] args)
     {
         var path = Args.RequireString(args, 0, "path");
         var data = args.Length > 1 ? args[1] : JSValue.Undefined;
-        var encoding = ResolveEncoding(args, 2) ?? System.Text.Encoding.UTF8;
+        var encoding = ResolveEncoding(args, 2) ?? Utf8NoBom;
         File.WriteAllText(path, data.ToStringJS(), encoding);
     }
 

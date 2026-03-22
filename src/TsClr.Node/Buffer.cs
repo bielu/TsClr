@@ -35,6 +35,50 @@ public class NodeBuffer : JSObject
         Length = length;
     }
 
+    // === Indexed access for buf[n] ===
+
+    public override JSValue TsClrGet(JSValue propertyKey)
+    {
+        if (propertyKey.IsNumber)
+        {
+            var index = (int)propertyKey.AsNumber();
+            if (index >= 0 && index < Length)
+                return JSValue.FromDouble(Data[Offset + index]);
+        }
+        return base.TsClrGet(propertyKey);
+    }
+
+    public override JSValue TsClrGet(string key)
+    {
+        if (int.TryParse(key, out var index) && index >= 0 && index < Length)
+            return JSValue.FromDouble(Data[Offset + index]);
+        return base.TsClrGet(key);
+    }
+
+    public override bool TsClrSet(JSValue propertyKey, JSValue value)
+    {
+        if (propertyKey.IsNumber)
+        {
+            var index = (int)propertyKey.AsNumber();
+            if (index >= 0 && index < Length)
+            {
+                Data[Offset + index] = (byte)value.ToNumber();
+                return true;
+            }
+        }
+        return base.TsClrSet(propertyKey, value);
+    }
+
+    public override bool TsClrSet(string key, JSValue value)
+    {
+        if (int.TryParse(key, out var index) && index >= 0 && index < Length)
+        {
+            Data[Offset + index] = (byte)value.ToNumber();
+            return true;
+        }
+        return base.TsClrSet(key, value);
+    }
+
     // === Instance methods (exposed via [JSExport] prototype) ===
 
     [JSExport("length")]
@@ -95,8 +139,20 @@ public class NodeBuffer : JSObject
     public double IndexOf(JSValue[] args)
     {
         if (args.Length == 0) return -1;
-        var search = (byte)args[0].ToNumber();
         var fromIdx = args.Length > 1 ? (int)args[1].ToNumber() : 0;
+        if (args[0].IsString)
+        {
+            var searchBytes = System.Text.Encoding.UTF8.GetBytes(args[0].AsString());
+            for (int i = fromIdx; i <= Length - searchBytes.Length; i++)
+            {
+                bool match = true;
+                for (int j = 0; j < searchBytes.Length; j++)
+                    if (Data[Offset + i + j] != searchBytes[j]) { match = false; break; }
+                if (match) return i;
+            }
+            return -1;
+        }
+        var search = (byte)args[0].ToNumber();
         for (int i = fromIdx; i < Length; i++)
             if (Data[Offset + i] == search) return i;
         return -1;
@@ -183,9 +239,23 @@ public class NodeBuffer : JSObject
     public double LastIndexOf(JSValue[] args)
     {
         if (args.Length == 0) return -1;
+        if (args[0].IsString)
+        {
+            var searchBytes = System.Text.Encoding.UTF8.GetBytes(args[0].AsString());
+            var fromIdx = args.Length > 1 ? (int)args[1].ToNumber() : Length - searchBytes.Length;
+            fromIdx = Math.Min(fromIdx, Length - searchBytes.Length);
+            for (int i = fromIdx; i >= 0; i--)
+            {
+                bool match = true;
+                for (int j = 0; j < searchBytes.Length; j++)
+                    if (Data[Offset + i + j] != searchBytes[j]) { match = false; break; }
+                if (match) return i;
+            }
+            return -1;
+        }
         var search = (byte)args[0].ToNumber();
-        var fromIdx = args.Length > 1 ? (int)args[1].ToNumber() : Length - 1;
-        for (int i = fromIdx; i >= 0; i--)
+        var from = args.Length > 1 ? (int)args[1].ToNumber() : Length - 1;
+        for (int i = from; i >= 0; i--)
             if (Data[Offset + i] == search) return i;
         return -1;
     }

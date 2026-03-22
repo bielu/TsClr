@@ -354,11 +354,11 @@ describe("fs", () => {
         const file = path.join(os.tmpdir(), "tsclr-test-ws-" + Date.now() + ".txt");
         const stream = fs.createWriteStream(file);
         stream.write("written ");
-        stream.end("via stream");
         stream.on("finish", () => {
           console.log(fs.readFileSync(file, "utf8"));
           fs.unlinkSync(file);
         });
+        stream.end("via stream");
       `);
       expect(o.trim()).toBe("written via stream");
     });

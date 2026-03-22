@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using TsClr.Runtime.Async;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
+using TsClr.Runtime.Globals;
 
 namespace TsClr.Node;
 
@@ -22,7 +23,7 @@ public static class Util
         if (args.Length == 0) return "";
         var fmt = args[0].ToStringJS();
         var idx = 1;
-        return Regex.Replace(fmt, "%[sdijfoO%]", m =>
+        var result = Regex.Replace(fmt, "%[sdijfoO%]", m =>
         {
             if (m.Value == "%%") return "%";
             if (idx >= args.Length) return m.Value;
@@ -32,11 +33,17 @@ public static class Util
                 "%s" => arg.ToStringJS(),
                 "%d" or "%f" => arg.ToNumber().ToString(System.Globalization.CultureInfo.InvariantCulture),
                 "%i" => ((int)arg.ToNumber()).ToString(),
-                "%j" => arg.ToStringJS(), // TODO: JSON.stringify
+                "%j" => Json.StringifyExport([arg]).ToStringJS(),
                 "%o" or "%O" => arg.ToStringJS(),
                 _ => m.Value
             };
         });
+        // Append remaining args separated by spaces (Node.js behavior)
+        while (idx < args.Length)
+        {
+            result += " " + args[idx++].ToStringJS();
+        }
+        return result;
     }
 
     public static JSValue Promisify(JSValue[] args)
@@ -140,7 +147,7 @@ public static class Util
     [JSExport]
     public class UtilTypes : JSObject
     {
-        public bool IsDate(JSValue[] args) => false;
+        public bool IsDate(JSValue[] args) => args.Length > 0 && args[0].IsObject && args[0].AsObject() is TsClr.Runtime.Builtins.Date;
 
         public bool IsRegExp(JSValue[] args) =>
             args.Length > 0 && args[0].IsRegExp;
@@ -149,8 +156,8 @@ public static class Util
             args.Length > 0 && args[0].IsPromise;
 
         public bool IsArray(JSValue[] args) => args.Length > 0 && args[0].IsArray;
-        public bool IsMap(JSValue[] args) => args.Length > 0 && args[0].IsObject && args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is TsClr.Runtime.Builtins.Map;
-        public bool IsSet(JSValue[] args) => args.Length > 0 && args[0].IsObject && args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is TsClr.Runtime.Builtins.Set;
+        public bool IsMap(JSValue[] args) => args.Length > 0 && args[0].IsObject && (args[0].AsObject() is TsClr.Runtime.Builtins.Map || args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is TsClr.Runtime.Builtins.Map);
+        public bool IsSet(JSValue[] args) => args.Length > 0 && args[0].IsObject && (args[0].AsObject() is TsClr.Runtime.Builtins.Set || args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is TsClr.Runtime.Builtins.Set);
         public bool IsTypedArray(JSValue[] args) => args.Length > 0 && args[0].IsObject && args[0].AsObject().HasInternalSlot("[[TypedArrayData]]");
         public bool IsArrayBuffer(JSValue[] args) => args.Length > 0 && args[0].IsObject && args[0].AsObject().HasInternalSlot("[[ArrayBufferData]]");
         public bool IsFunction(JSValue[] args) => args.Length > 0 && args[0].IsFunction;

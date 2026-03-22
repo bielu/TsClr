@@ -11,11 +11,15 @@ namespace TsClr.Node;
 [JSExport(Module = "fs/promises")]
 public static class FsPromises
 {
+    private static readonly System.Text.Encoding Utf8NoBom = new System.Text.UTF8Encoding(false);
+
     public static JSValue ReadFile(JSValue[] args)
     {
         var path = Args.RequireString(args, 0, "path");
         var encoding = Fs.ResolveEncoding(args, 1);
         var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var loop = EventLoop.Current;
+        loop?.Ref();
 
         Task.Run(async () =>
         {
@@ -24,11 +28,11 @@ public static class FsPromises
                 JSValue result = encoding != null
                     ? JSValue.FromString(await File.ReadAllTextAsync(path, encoding))
                     : JSValue.FromObject(new NodeBuffer(await File.ReadAllBytesAsync(path)));
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(result));
+                loop?.EnqueueMicrotask(() => { promise.Resolve(result); loop?.Unref(); });
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
+                loop?.EnqueueMicrotask(() => { promise.Reject(Fs.CreateNodeError(ex)); loop?.Unref(); });
             }
         });
         return JSValue.FromObject(promise);
@@ -38,19 +42,21 @@ public static class FsPromises
     {
         var path = Args.RequireString(args, 0, "path");
         var data = args.Length > 1 ? args[1].ToStringJS() : "";
-        var encoding = Fs.ResolveEncoding(args, 2) ?? System.Text.Encoding.UTF8;
+        var encoding = Fs.ResolveEncoding(args, 2) ?? Utf8NoBom;
         var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var loop = EventLoop.Current;
+        loop?.Ref();
 
         Task.Run(async () =>
         {
             try
             {
                 await File.WriteAllTextAsync(path, data, encoding);
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined));
+                loop?.EnqueueMicrotask(() => { promise.Resolve(JSValue.Undefined); loop?.Unref(); });
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
+                loop?.EnqueueMicrotask(() => { promise.Reject(Fs.CreateNodeError(ex)); loop?.Unref(); });
             }
         });
         return JSValue.FromObject(promise);

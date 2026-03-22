@@ -120,16 +120,18 @@ describe("crypto", () => {
     it("encrypts and decrypts roundtrip", async () => {
       const o = await compileAndRun(`
         import * as crypto from "crypto";
-        const algorithm = "aes-256-cbc";
+        const algo = "aes-256-cbc";
         const key = crypto.randomBytes(32);
         const iv = crypto.randomBytes(16);
-        const cipher = crypto.createCipheriv(algorithm, key, iv);
-        let encrypted = cipher.update("hello world", "utf8", "hex");
-        encrypted += cipher.final("hex");
-        const decipher = crypto.createDecipheriv(algorithm, key, iv);
-        let decrypted = decipher.update(encrypted, "hex", "utf8");
-        decrypted += decipher.final("utf8");
-        console.log(decrypted);
+        const cipher = crypto.createCipheriv(algo, key, iv);
+        const enc1 = cipher.update(Buffer.from("hello world"));
+        const enc2 = cipher.final();
+        const encrypted = Buffer.concat([enc1, enc2]);
+        const decipher = crypto.createDecipheriv(algo, key, iv);
+        const dec1 = decipher.update(encrypted);
+        const dec2 = decipher.final();
+        const decrypted = Buffer.concat([dec1, dec2]);
+        console.log(decrypted.toString());
       `);
       expect(o.trim()).toBe("hello world");
     });

@@ -117,22 +117,33 @@ public static class Assert
         var message = args.Length > 1 && args[1].IsString ? args[1].ToStringJS() : null;
 
         // Call the async fn and expect it to reject
-        var result = asyncFn.IsCallable ? asyncFn.Call(JSValue.Undefined) : asyncFn;
+        JSValue result;
+        try
+        {
+            result = asyncFn.IsCallable ? asyncFn.Call(JSValue.Undefined) : asyncFn;
+        }
+        catch
+        {
+            // If the function throws synchronously, treat it as a rejection (expected)
+            var resolvedPromise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+            resolvedPromise.Resolve(JSValue.Undefined);
+            return resolvedPromise;
+        }
 
         if (result.AsPromise() is { } p)
         {
             var outerPromise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
             p.Then(
-                new JSNativeFunction((_, _a) =>
+                JSValue.FromObject(new JSNativeFunction((_, _a) =>
                 {
                     ThrowAssertionError(message ?? "Missing expected rejection", JSValue.Undefined, JSValue.Undefined, "rejects");
                     return JSValue.Undefined;
-                }),
-                new JSNativeFunction((_, _a) =>
+                })),
+                JSValue.FromObject(new JSNativeFunction((_, _a) =>
                 {
                     outerPromise.Resolve(JSValue.Undefined); // rejection was expected
                     return JSValue.Undefined;
-                })
+                }))
             );
             return outerPromise;
         }

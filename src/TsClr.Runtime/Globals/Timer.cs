@@ -20,19 +20,25 @@ public class Timer : JSObject
     private readonly EventLoop loop;
     public Timer(EventLoop loop) { this.loop = loop; }
     [JSExport("setTimeout")]
-    public double SetTimeout(JSValue callback, double delay = 0)
+    public double SetTimeout(JSValue[] args)
     {
+        var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var delay = args.Length > 1 ? args[1].ToNumber() : 0;
         if (!callback.IsCallable)
             throw new JSTypeError("setTimeout callback is not a function");
-        return loop.SetTimeout(() => callback.Call(JSValue.Undefined), (int)delay);
+        var extraArgs = args.Length > 2 ? args[2..] : Array.Empty<JSValue>();
+        return loop.SetTimeout(() => callback.Call(JSValue.Undefined, extraArgs), (int)delay);
     }
 
     [JSExport("setInterval")]
-    public double SetInterval(JSValue callback, double interval = 0)
+    public double SetInterval(JSValue[] args)
     {
+        var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var interval = args.Length > 1 ? args[1].ToNumber() : 0;
         if (!callback.IsCallable)
             throw new JSTypeError("setInterval callback is not a function");
-        return loop.SetInterval(() => callback.Call(JSValue.Undefined), (int)interval);
+        var extraArgs = args.Length > 2 ? args[2..] : Array.Empty<JSValue>();
+        return loop.SetInterval(() => callback.Call(JSValue.Undefined, extraArgs), (int)interval);
     }
 
     [JSExport("clearTimeout")]

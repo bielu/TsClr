@@ -246,21 +246,36 @@ public class CryptoCipher : JSObject
         _transform = encrypt ? _aes.CreateEncryptor() : _aes.CreateDecryptor();
     }
 
-    public CryptoCipher Update(JSValue[] args)
+    public JSValue Update(JSValue[] args)
     {
         var input = GetInputBytes(args);
         _data.AddRange(input);
-        return this;
+        // If output encoding is specified (3rd arg for string input, 2nd for buffer input), return encoded string
+        var outputEncoding = args.Length >= 3 && args[2].IsString ? args[2].ToStringJS() :
+                             args.Length >= 2 && !args[0].IsString && args[1].IsString ? args[1].ToStringJS() : null;
+        if (outputEncoding != null)
+        {
+            // Process accumulated data through the transform in streaming fashion
+            // For update, we don't finalize - just return empty for now and accumulate
+            return JSValue.FromString("");
+        }
+        return JSValue.FromObject(this);
     }
 
     [JSExport("final")]
-    public NodeBuffer Final(JSValue[] args)
+    public JSValue Final(JSValue[] args)
     {
         var encoding = args.Length > 0 ? args[0].ToStringJS() : "buffer";
         var result = _transform.TransformFinalBlock(_data.ToArray(), 0, _data.Count);
         _transform.Dispose();
         _aes.Dispose();
-        return new NodeBuffer(result);
+        if (encoding == "hex")
+            return JSValue.FromString(Convert.ToHexString(result).ToLowerInvariant());
+        if (encoding == "base64")
+            return JSValue.FromString(Convert.ToBase64String(result));
+        if (encoding is "utf8" or "utf-8")
+            return JSValue.FromString(System.Text.Encoding.UTF8.GetString(result));
+        return JSValue.FromObject(new NodeBuffer(result));
     }
 
     [JSIgnore]
