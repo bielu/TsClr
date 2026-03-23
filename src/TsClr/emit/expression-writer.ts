@@ -196,7 +196,8 @@ export class ExpressionWriter implements ExpressionHandler {
     if (this.s.capturedVars.has(id.name) && this.s.locals.has("$env")
         && this.s.locals.has(id.name) && !this.s.moduleVarNames.has(id.name)
         && !this.s.importBindings.has(id.name)
-        && !this.s.functionDeclNames.has(id.name)) {
+        && !this.s.functionDeclNames.has(id.name)
+        && id.name !== "this" && id.name !== "arguments") {
       const slot = this.s.capturedVars.get(id.name)!;
       this.s.loadLocal("$env");
       this.s.w.emit(`ldc.i4 ${slot}`);
@@ -570,6 +571,14 @@ export class ExpressionWriter implements ExpressionHandler {
         this.emit(call.args[0]);
         this.emit(call.args[1]);
         this.s.w.emit(`call ${JSV} ${JSRT}::ObjectRest(${JSV}, ${JSV})`);
+      },
+      "$runtime_copyProperties": () => {
+        // CopyProperties(target, source) — copies parent fields to child object
+        // target is "this" (a JSValue), source is the super call result (a JSValue)
+        this.emit(call.args[0]); // this (JSValue)
+        this.emit(call.args[1]); // superResult (JSValue)
+        this.s.w.emit(`call void ${JSRT}::CopyPropertiesFromJSValue(${JSV}, ${JSV})`);
+        this.s.emitLoadUndefined(); // runtime helpers must push a value
       },
     };
 

@@ -12,7 +12,7 @@ import type {
 import type { StatementLowerer, ExpressionLowerer, LoweringContext } from "./lowerer";
 import { DYNAMIC } from "./lowerer";
 import { TypeAnalyzer } from "./type-analyzer";
-import { lowerObjectDestructuringFromIdent } from "./expressions/destructuring";
+import { lowerObjectDestructuringFromIdent, lowerArrayDestructuringFromIdent } from "./expressions/destructuring";
 
 // Statement lowerers
 import { variableStatementLowerer } from "./statements/variables";
@@ -314,8 +314,9 @@ export class AstToIR implements LoweringContext {
       const p = params[i];
       if (ts.isObjectBindingPattern(p.name)) {
         lowerObjectDestructuringFromIdent(p.name, `$p${i}`, "const", injected, this);
+      } else if (ts.isArrayBindingPattern(p.name)) {
+        lowerArrayDestructuringFromIdent(p.name, `$p${i}`, "const", injected, this);
       }
-      // TODO: array binding patterns in params
     }
     if (injected.length === 0) return body;
     return [...injected, ...body];

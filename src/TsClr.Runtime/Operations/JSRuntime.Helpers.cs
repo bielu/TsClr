@@ -163,6 +163,16 @@ public static partial class JSRuntime
         }
     }
 
+    /// <summary>
+    /// CopyProperties where both target and source are JSValues.
+    /// Used by emitLocalClassDecl's super() call handling.
+    /// </summary>
+    public static void CopyPropertiesFromJSValue(JSValue target, JSValue source)
+    {
+        if (target.Type == JSType.Object && target.AsObject() is JSObject targetObj)
+            CopyProperties(targetObj, source);
+    }
+
     // === Object.setPrototypeOf (static helper for emitter) ===
     public static void SetPrototypeOf(JSValue target, JSValue proto)
     {

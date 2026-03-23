@@ -169,6 +169,36 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           const methodScope = new Set([...classScope, ...method.params.map(p => p.name)]);
           for (const s of method.body) collectDeclarations(s, methodScope);
           walkStatementsForFunctions(method.body, methodScope, mld, pp);
+
+          // Detect method references to outer-scope variables.
+          // Methods are emitted as separate functions. They can access module vars via
+          // static fields, but variables from enclosing FUNCTION scopes need closure capture.
+          // Only capture variables that are:
+          // - Referenced in the method body
+          // - NOT in the method's own params or local declarations
+          // - NOT the class name or "this"
+          // - NOT a global
+          // - NOT a module-level declaration
+          // - In the outer scope (accessible to the class)
+          const methodRefs = new Set<string>();
+          for (const s of method.body) collectReferences(s, methodRefs);
+          // Build the set of names LOCAL to the method (params + body declarations)
+          const methodLocalNames = new Set<string>(method.params.map((p: any) => p.name));
+          methodLocalNames.add(stmt.name); // class name
+          methodLocalNames.add("this");
+          for (const s of method.body) collectDeclarations(s, methodLocalNames);
+
+          for (const ref of methodRefs) {
+            if (methodLocalNames.has(ref) || isGlobalName(ref)) continue;
+            if (mld.has(ref) && !pp.has(ref)) continue;
+            // This variable is from an outer scope — needs capture
+            if (outerScope.has(ref)) {
+              if (!(method as any)._outerCaptures) (method as any)._outerCaptures = [];
+              if (!(method as any)._outerCaptures.includes(ref)) {
+                (method as any)._outerCaptures.push(ref);
+              }
+            }
+          }
         }
         // Property initializers (class fields) can contain arrow functions that capture 'this'
         for (const prop of stmt.properties ?? []) {
@@ -454,6 +484,15 @@ function collectNestedCapturesStmt(stmt: IRStatement, result: string[]): void {
       break;
     case "FunctionDecl":
       for (const cap of stmt.closureCaptures) result.push(cap);
+      break;
+    case "ClassDecl":
+      // Propagate method outer captures (variables methods reference from beyond class scope)
+      for (const method of (stmt as any).methods ?? []) {
+        for (const cap of (method as any)._outerCaptures ?? []) result.push(cap);
+      }
+      for (const method of (stmt as any).staticMethods ?? []) {
+        for (const cap of (method as any)._outerCaptures ?? []) result.push(cap);
+      }
       break;
   }
 }

@@ -64,9 +64,24 @@ function findCapturesInStatement(stmt: IRStatement, addCapture: (name: string) =
         addCapture(name);
       }
       break;
+    case "Throw":
+      findCapturesInExpression(stmt.value, addCapture);
+      break;
+    case "TryCatchFinally":
+      for (const s of (stmt as any).tryBlock ?? []) findCapturesInStatement(s, addCapture);
+      for (const s of (stmt as any).catchBlock ?? []) findCapturesInStatement(s, addCapture);
+      for (const s of (stmt as any).finallyBlock ?? []) findCapturesInStatement(s, addCapture);
+      break;
     case "ClassDecl":
-      // Class property initializers can contain arrow functions that capture variables
+      // Class constructor, methods, and property initializers can reference outer variables
       if (stmt.constructor) for (const s of stmt.constructor.body) findCapturesInStatement(s, addCapture);
+      // Propagate method outer captures (set by closure analyzer)
+      for (const method of (stmt as any).methods ?? []) {
+        for (const cap of (method as any)._outerCaptures ?? []) addCapture(cap);
+      }
+      for (const method of (stmt as any).staticMethods ?? []) {
+        for (const cap of (method as any)._outerCaptures ?? []) addCapture(cap);
+      }
       for (const prop of (stmt as any).properties ?? []) {
         if (prop.init) findCapturesInExpression(prop.init, addCapture);
       }

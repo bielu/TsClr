@@ -310,7 +310,10 @@ public readonly struct JSValue
     }
 
     public static bool HasPropJSV(JSValue self, JSValue key)
-        => HasPropStr(self, key.ToStringJS());
+    {
+        if (self.Type == JSType.Object && self._ref is JSObject obj) return obj.TsClrHas(key);
+        return HasPropStr(self, key.ToStringJS());
+    }
 
     public static bool DeleteProp(JSValue self, JSValue key)
     {

@@ -15,6 +15,29 @@ function rewriteSuperCalls(stmts: IRStatement[], superVarName: string): IRStatem
 function rewriteSuperInStmt(stmt: IRStatement, sv: string): IRStatement {
   switch (stmt.kind) {
     case "ExpressionStmt":
+      // If this is a super() call, wrap it to capture result and CopyProperties to this
+      if (stmt.expression.kind === "Call" && stmt.expression.callee.kind === "Identifier" && stmt.expression.callee.name === "super") {
+        const superCall = rewriteSuperInExpr(stmt.expression, sv);
+        // Create: var $superResult = $sv(args); Object.assign(this, $superResult) — as a Block
+        return {
+          kind: "Block",
+          body: [
+            { kind: "VarDecl", name: "$superResult", declKind: "const" as const, init: superCall, strategy: DYNAMIC },
+            {
+              kind: "ExpressionStmt",
+              expression: {
+                kind: "Call", strategy: DYNAMIC,
+                callee: { kind: "Identifier", name: "$runtime_copyProperties", binding: "local", strategy: DYNAMIC },
+                thisArg: null,
+                args: [
+                  { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC },
+                  { kind: "Identifier", name: "$superResult", binding: "local", strategy: DYNAMIC },
+                ],
+              },
+            },
+          ],
+        };
+      }
       return { ...stmt, expression: rewriteSuperInExpr(stmt.expression, sv) };
     case "VarDecl":
       return stmt.init ? { ...stmt, init: rewriteSuperInExpr(stmt.init, sv) } : stmt;
@@ -49,7 +72,7 @@ function rewriteSuperInStmt(stmt: IRStatement, sv: string): IRStatement {
 }
 
 function rewriteSuperInExpr(expr: IRExpression, sv: string): IRExpression {
-  // super(args) → $super(args) with this as thisArg (direct call, no .call indirection)
+  // super(args) → $super(args) with this as thisArg (direct call)
   if (expr.kind === "Call" && expr.callee.kind === "Identifier" && expr.callee.name === "super") {
     return {
       kind: "Call", strategy: DYNAMIC,
@@ -365,6 +388,7 @@ export class StatementWriter implements StatementHandler {
 
     // Detect per-iteration let scoping: is the init a let/const VarDecl that's captured?
     const perIterationVars = this.getPerIterationVars(stmt.init);
+    let perIterSavedSlots: Map<string, number> | null = null;
 
     if (stmt.init) this.emit(stmt.init);
     this.s.w.emit(`br ${condLabel}`);
@@ -408,7 +432,8 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emit(`${updateLabel}:`);
       // For per-iteration vars, temporarily remove them from capturedVars
       // so the update doesn't sync to the (per-iteration) env
-      const savedSlots = new Map<string, number>();
+      perIterSavedSlots = new Map<string, number>();
+      const savedSlots = perIterSavedSlots;
       for (const varName of perIterationVars) {
         if (this.s.capturedVars.has(varName)) {
           savedSlots.set(varName, this.s.capturedVars.get(varName)!);
@@ -430,6 +455,14 @@ export class StatementWriter implements StatementHandler {
       for (const [name, slot] of savedSlots) {
         this.s.capturedVars.set(name, slot);
       }
+      // Temporarily remove per-iteration vars from capturedVars for the condition check
+      // so the condition reads from locals (with updated values) not from ClosureEnv (stale)
+      for (const varName of perIterationVars) {
+        if (this.s.capturedVars.has(varName)) {
+          savedSlots.set(varName, this.s.capturedVars.get(varName)!);
+          this.s.capturedVars.delete(varName);
+        }
+      }
     }
     this.s.w.emit(`${condLabel}:`);
     if (stmt.condition) {
@@ -448,6 +481,12 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emit(`brtrue ${bodyLabel}`);
     } else {
       this.s.w.emit(`br ${bodyLabel}`); // infinite loop
+    }
+    // Restore per-iteration vars in capturedVars for the body
+    if (perIterSavedSlots) {
+      for (const [name, slot] of perIterSavedSlots) {
+        this.s.capturedVars.set(name, slot);
+      }
     }
     this.s.w.emit(`${endLabel}:`);
 
@@ -711,7 +750,7 @@ export class StatementWriter implements StatementHandler {
       },
     }));
 
-    // Rewrite super(args) → $super_X.call(this, args) in the constructor body
+    // Keep super() as-is — the expression-writer's super handler will use CopyProperties
     const rewrittenBody = hasSuperClass ? rewriteSuperCalls(ctorBody, superVarName) : ctorBody;
 
     // For the constructor to access the super variable, register it as a module-level var
@@ -725,16 +764,62 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(superVarName)}`);
     }
 
-    // Create a FunctionDecl for the constructor
+    // Build closure captures available for constructor and methods
+    const allLocalCaptures: string[] = hasSuperClass ? [superVarName] : [];
+    if (this.s.locals.has("$env") && !this.s.isInModuleInit) {
+      for (const [name] of this.s.capturedVars) {
+        if (name === "this" || name === "arguments") continue;
+        if (this.s.locals.has(name) && !this.s.moduleVarNames.has(name)) {
+          allLocalCaptures.push(name);
+        }
+      }
+      for (const name of this.s.readsClosure) {
+        if (name === "this" || name === "arguments") continue;
+        if (!allLocalCaptures.includes(name) && this.s.closureSlotMap.has(name)) {
+          allLocalCaptures.push(name);
+        }
+      }
+    }
+
+    // Simple reference collector for a statement/expression tree
+    const collectRefs = (stmts: any[]): Set<string> => {
+      const refs = new Set<string>();
+      const walk = (node: any) => {
+        if (!node || typeof node !== 'object') return;
+        if (node.kind === 'Identifier') refs.add(node.name);
+        for (const key of Object.keys(node)) {
+          const val = node[key];
+          if (Array.isArray(val)) val.forEach(walk);
+          else if (val && typeof val === 'object' && val.kind) walk(val);
+        }
+      };
+      stmts.forEach(walk);
+      return refs;
+    };
+
+    // Create a FunctionDecl for the constructor.
+    // The constructor may need closure captures for variables from OUTER scopes
+    // (e.g., Symbols used as computed property keys like cacheKey in Response2).
+    // Only capture variables that are already relayed through this scope via readsClosure
+    // — NOT variables from capturedVars (which would create a circular dependency).
+    const ctorFullBody = [...propInits, ...rewrittenBody];
+    let ctorCaptures: string[] = [];
+    if (this.s.readsClosure.length > 0 && this.s.locals.has("$env") && this.s.capturedVars.size > 0) {
+      const ctorRefs = collectRefs(ctorFullBody);
+      const readsFromOuter = new Set(this.s.readsClosure);
+      ctorCaptures = allLocalCaptures.filter(n =>
+        ctorRefs.has(n) && (readsFromOuter.has(n) || n === superVarName)
+      );
+    }
     const ctorDecl: IRFunctionDecl = {
       kind: "FunctionDecl",
       name: cls.name,
       params: ctorParams,
-      body: [...propInits, ...rewrittenBody],
+      body: ctorFullBody,
       isArrow: false,
       isGenerator: false,
       isAsync: false,
-      closureCaptures: [],
+      closureCaptures: ctorCaptures,
       strategy: DYNAMIC,
     };
 
@@ -754,28 +839,96 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emit(`call void [TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime::SetPrototypeOf(${JSV}, ${JSV})`);
     }
 
-    // Add methods to prototype
+    // Add methods to prototype — separate accessors from regular methods
     if (cls.methods.length > 0) {
+      const accessors = new Map<string, { getter?: typeof cls.methods[0]; setter?: typeof cls.methods[0] }>();
+      const normalMethods: typeof cls.methods = [];
+      for (const method of cls.methods) {
+        if (method.name.startsWith("$getter$") || method.name.startsWith("$setter$")) {
+          const isGetter = method.name.startsWith("$getter$");
+          const realName = method.name.slice(8);
+          if (!accessors.has(realName)) accessors.set(realName, {});
+          if (isGetter) accessors.get(realName)!.getter = method;
+          else accessors.get(realName)!.setter = method;
+        } else {
+          normalMethods.push(method);
+        }
+      }
+
       this.s.loadLocal(cls.name);
       this.s.w.emit(`ldstr "prototype"`);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-      for (const method of cls.methods) {
+
+      for (const method of normalMethods) {
         this.s.w.emit(`dup`);
-        this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
         const methodBody = hasSuperClass ? rewriteSuperCalls(method.body, superVarName) : method.body;
-        this.s.expressions.emit({
-          kind: "Function",
-          name: method.name,
-          params: method.params,
-          body: methodBody,
-          isArrow: false,
-          isGenerator: false,
-          isAsync: false,
-          closureCaptures: hasSuperClass ? [superVarName] : [],
-          strategy: DYNAMIC,
-        });
-        this.s.emitSetPropAndPop();
+        const methodRefs = allLocalCaptures.length > 0 ? collectRefs(methodBody) : new Set<string>();
+        const methodCaptures = allLocalCaptures.filter(n => methodRefs.has(n));
+        if (method.isComputed && method.computedKey) {
+          this.s.expressions.emit(method.computedKey);
+          this.s.expressions.emit({
+            kind: "Function",
+            name: method.name,
+            params: method.params,
+            body: methodBody,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: methodCaptures,
+            strategy: DYNAMIC,
+          });
+          this.s.emitSetPropJSVAndPop();
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+          this.s.expressions.emit({
+            kind: "Function",
+            name: method.name,
+            params: method.params,
+            body: methodBody,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: methodCaptures,
+            strategy: DYNAMIC,
+          });
+          this.s.emitSetPropAndPop();
+        }
       }
+
+      // Install accessor properties (get/set) using DefineAccessor
+      for (const [name, acc] of accessors) {
+        // Load prototype as JSValue for DefineAccessor
+        this.s.loadLocal(cls.name);
+        this.s.w.emit(`ldstr "prototype"`);
+        this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        if (acc.getter) {
+          const body = hasSuperClass ? rewriteSuperCalls(acc.getter.body, superVarName) : acc.getter.body;
+          const getterRefs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
+          const getterCaptures = allLocalCaptures.filter(n => getterRefs.has(n));
+          this.s.expressions.emit({
+            kind: "Function", name: `get ${name}`,
+            params: acc.getter.params, body,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: getterCaptures,
+            strategy: DYNAMIC,
+          });
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        if (acc.setter) {
+          const body = hasSuperClass ? rewriteSuperCalls(acc.setter.body, superVarName) : acc.setter.body;
+          const setterRefs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
+          const setterCaptures = allLocalCaptures.filter(n => setterRefs.has(n));
+          this.s.expressions.emit({
+            kind: "Function", name: `set ${name}`,
+            params: acc.setter.params, body,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: setterCaptures,
+            strategy: DYNAMIC,
+          });
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+      }
+
       this.s.w.emit(`pop`);
     }
 
