@@ -189,11 +189,20 @@ export class ExpressionWriter implements ExpressionHandler {
       return;
     }
 
-    // Note: Variables shared with inner closures (capturedVars) are read from locals
-    // and synced to ClosureEnv on writes. Inner callbacks read from the env.
-    // This means the declaring function may see stale values for variables mutated
-    // by callbacks. A full fix would require all access through ClosureEnv, but that
-    // causes issues with variable scoping across class methods.
+    // If this variable is shared with inner closures (capturedVars) AND is a local,
+    // read from ClosureEnv to see mutations made by callbacks.
+    // Only apply for function-scoped vars (not module vars, not import bindings,
+    // and not function params — params are synced to env at start so local is fine for reads).
+    if (this.s.capturedVars.has(id.name) && this.s.locals.has("$env")
+        && this.s.locals.has(id.name) && !this.s.moduleVarNames.has(id.name)
+        && !this.s.importBindings.has(id.name)
+        && !this.s.functionDeclNames.has(id.name)) {
+      const slot = this.s.capturedVars.get(id.name)!;
+      this.s.loadLocal("$env");
+      this.s.w.emit(`ldc.i4 ${slot}`);
+      this.s.w.emit(`callvirt instance ${JSV} ${CLOSURE_ENV}::Get(int32)`);
+      return;
+    }
 
     // Check for local variable
     if (this.s.locals.has(id.name)) {
