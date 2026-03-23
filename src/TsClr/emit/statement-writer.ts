@@ -372,17 +372,32 @@ export class StatementWriter implements StatementHandler {
 
     // Per-iteration scoping: create a fresh env at the start of each iteration
     if (perIterationVars.length > 0 && this.s.locals.has("$env")) {
-      // Save current env values, create new env, copy values in
+      // Save old env reference, create new env, copy ALL captured vars from old env
+      const oldEnvLocal = "$env_prev_" + this.s.w.newLabel("");
+      if (!this.s.locals.has(oldEnvLocal)) this.s.addLocal(oldEnvLocal, CLOSURE_ENV);
+      this.s.loadLocal("$env");
+      this.s.storeLocal(oldEnvLocal);
+
       const envSize = this.s.capturedVars.size;
       this.s.w.emit(`ldc.i4 ${envSize}`);
       this.s.w.emit(`ldnull`);
       this.s.w.emit(`newobj instance void ${CLOSURE_ENV}::.ctor(int32, ${CLOSURE_ENV})`);
       this.s.storeLocal("$env");
 
-      // Copy per-iteration vars into the fresh env
-      for (const varName of perIterationVars) {
-        if (this.s.capturedVars.has(varName)) {
+      // Copy non-per-iteration captured vars from the old env, then sync per-iteration vars from locals
+      const perIterSet = new Set(perIterationVars);
+      for (const [varName, slot] of this.s.capturedVars) {
+        if (perIterSet.has(varName)) {
+          // Per-iteration var: sync from the local (has current iteration's value)
           this.s.syncVarToEnv(varName);
+        } else {
+          // Non-per-iteration var: copy from old env (retains value across iterations)
+          this.s.loadLocal("$env");
+          this.s.w.emit(`ldc.i4 ${slot}`);
+          this.s.loadLocal(oldEnvLocal);
+          this.s.w.emit(`ldc.i4 ${slot}`);
+          this.s.w.emit(`callvirt instance ${JSV} ${CLOSURE_ENV}::Get(int32)`);
+          this.s.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
         }
       }
     }
