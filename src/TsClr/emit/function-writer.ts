@@ -119,6 +119,12 @@ export class FunctionWriter implements FunctionHandler {
       if (this.s.capturedVars.size > 0 && this.s.locals.has("$env")) {
         // Sync 'this' to env if captured by inner arrows
         if (this.s.capturedVars.has("this")) {
+          // For non-arrow functions, 'this' is arg.0 — create a local if needed
+          if (!this.s.locals.has("this")) {
+            this.s.addLocal("this", JSV);
+            this.s.w.emit("ldarg.0");
+            this.s.storeLocal("this");
+          }
           this.s.syncVarToEnv("this");
         }
         for (const p of fn.params) {

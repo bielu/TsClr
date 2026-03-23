@@ -189,6 +189,18 @@ export class ExpressionWriter implements ExpressionHandler {
       return;
     }
 
+    // If this variable is shared with inner closures (capturedVars) AND is a local variable
+    // (not a module-level var or import binding), read from ClosureEnv to see mutations made by callbacks
+    if (this.s.capturedVars.has(id.name) && this.s.locals.has("$env")
+        && this.s.locals.has(id.name) && !this.s.moduleVarNames.has(id.name)
+        && !this.s.importBindings.has(id.name)) {
+      const slot = this.s.capturedVars.get(id.name)!;
+      this.s.loadLocal("$env");
+      this.s.w.emit(`ldc.i4 ${slot}`);
+      this.s.w.emit(`callvirt instance ${JSV} ${CLOSURE_ENV}::Get(int32)`);
+      return;
+    }
+
     // Check for local variable
     if (this.s.locals.has(id.name)) {
       this.s.loadLocal(id.name);
@@ -768,6 +780,18 @@ export class ExpressionWriter implements ExpressionHandler {
         }
       } else if (this.s.moduleVarNames.has(target.name)) {
         this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(target.name)}`);
+      } else {
+        // Fallback: write to global scope (variable not captured or declared locally)
+        const tmp = "$gstore_" + this.s.w.newLabel("");
+        if (!this.s.locals.has(tmp)) this.s.addLocal(tmp, JSV);
+        this.s.storeLocal(tmp);
+        this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.Environment.Realm [TsClr.Runtime]TsClr.Runtime.Environment.Realm::get_Current()`);
+        this.s.w.emit(`callvirt instance class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject [TsClr.Runtime]TsClr.Runtime.Environment.Realm::get_GlobalObject()`);
+        this.s.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject)`);
+        this.s.w.emit(`ldstr "${escapeILString(target.name)}"`);
+        this.s.loadLocal(tmp);
+        this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
+        this.s.w.emit(`pop`);
       }
     } else if (target.kind === "PropertyAccess") {
       const tmp = "$store_tmp_" + this.s.w.newLabel("");

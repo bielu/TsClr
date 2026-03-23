@@ -161,10 +161,14 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
       {
         const classScope = new Set([...outerScope, stmt.name, "this"]);
         if (stmt.constructor) {
-          walkStatementsForFunctions(stmt.constructor.body, classScope, mld, pp);
+          const ctorScope = new Set([...classScope, ...stmt.constructor.params.map(p => p.name)]);
+          for (const s of stmt.constructor.body) collectDeclarations(s, ctorScope);
+          walkStatementsForFunctions(stmt.constructor.body, ctorScope, mld, pp);
         }
         for (const method of stmt.methods) {
-          walkStatementsForFunctions(method.body, classScope, mld, pp);
+          const methodScope = new Set([...classScope, ...method.params.map(p => p.name)]);
+          for (const s of method.body) collectDeclarations(s, methodScope);
+          walkStatementsForFunctions(method.body, methodScope, mld, pp);
         }
         // Property initializers (class fields) can contain arrow functions that capture 'this'
         for (const prop of stmt.properties ?? []) {
