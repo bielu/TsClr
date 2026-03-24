@@ -237,7 +237,7 @@ function runSingleTest(testFile: string): TestResult {
     const stderr = err.stderr?.toString?.() || "";
     const stdout = err.stdout?.toString?.() || "";
     const detail = stderr || stdout || msg;
-    return { file: rel, passed: false, error: detail.substring(0, 400) };
+    return { file: rel, passed: false, error: detail.substring(0, 200) };
   }
 }
 

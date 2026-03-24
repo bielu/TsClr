@@ -58,6 +58,15 @@ public class Realm
         GlobalObject.TsClrSet("globalThis", JSValue.FromObject(GlobalObject));
         GlobalObject.TsClrSet("global", JSValue.FromObject(GlobalObject));
 
+        // Function constructor — exposes Function.prototype for call/apply/bind
+        var functionCtor = new CilBinding.JSNativeFunction((_, args) =>
+        {
+            // Function("body") or Function("a", "b", "body") — not fully supported
+            return CilBinding.JSValue.Undefined;
+        }, "Function", 1) { Prototype = FunctionPrototype };
+        functionCtor.TsClrSet("prototype", CilBinding.JSValue.FromObject(FunctionPrototype));
+        GlobalObject.TsClrSet("Function", CilBinding.JSValue.FromObject(functionCtor));
+
         // Install attribute-driven global bindings
         // Static bindings (Math, JSON, global functions, encoding, navigator, etc.)
         JSBindingRegistry.InstallBuiltins(this);

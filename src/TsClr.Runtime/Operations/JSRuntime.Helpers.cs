@@ -44,9 +44,27 @@ public static partial class JSRuntime
     // === Arguments object ===
     public static JSValue CreateArgumentsObject(JSValue[] args)
     {
+        // Create an object (not an array) with own indexed properties + length + callee
         var realm = Environment.Realm.Current;
-        var arr = realm.CreateArray(args);
-        return JSValue.FromObject(arr);
+        var obj = realm.CreateObject();
+        for (int i = 0; i < args.Length; i++)
+        {
+            obj.DefineOwnProperty(i.ToString(), PropertyDescriptor.Data(args[i], writable: true, enumerable: true, configurable: true));
+        }
+        obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: false));
+        // Symbol.iterator — returns an array iterator over the indexed values
+        var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
+        obj.DefineMethod(iterKey, (thisArg, _) =>
+        {
+            var self = thisArg.AsObject();
+            var len = (int)self.TsClrGet("length").ToNumber();
+            var items = new List<CilBinding.JSValue>();
+            for (int j = 0; j < len; j++)
+                items.Add(self.TsClrGet(j.ToString()));
+            return CilBinding.JSValue.FromObject(
+                Builtins.IteratorHelpers.CreateIterator(realm, items, v => v));
+        });
+        return JSValue.FromObject(obj);
     }
 
     // === Rest parameters ===
