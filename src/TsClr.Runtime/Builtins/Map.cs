@@ -84,6 +84,27 @@ public class Map : JSObject
         return IteratorHelpers.CreateIterator(realm, entries, kv => kv.Value);
     }
 
+    /// <summary>TS6/ES2025: Map.prototype.getOrInsert(key, defaultValue)</summary>
+    public JSValue GetOrInsert(JSValue[] args)
+    {
+        var key = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var defaultValue = args.Length > 1 ? args[1] : JSValue.Undefined;
+        if (_store.TryGetValue(key, out var val)) return val;
+        _store[key] = defaultValue;
+        return defaultValue;
+    }
+
+    /// <summary>TS6/ES2025: Map.prototype.getOrInsertComputed(key, callbackFn)</summary>
+    public JSValue GetOrInsertComputed(JSValue[] args)
+    {
+        var key = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var callbackFn = args.Length > 1 ? args[1] : JSValue.Undefined;
+        if (_store.TryGetValue(key, out var val)) return val;
+        var computed = callbackFn.Call(JSValue.Undefined, [key]);
+        _store[key] = computed;
+        return computed;
+    }
+
     public static JSValue GroupBy(JSValue[] args)
     {
         var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
