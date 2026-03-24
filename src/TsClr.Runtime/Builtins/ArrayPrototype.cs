@@ -1,4 +1,5 @@
 using TsClr.Runtime.CilBinding;
+using TsClr.Runtime.Environment;
 
 namespace TsClr.Runtime.Builtins;
 
@@ -17,6 +18,19 @@ public class ArrayPrototype : ICreatePrototype
     {
         var proto = new JSObject();
         JSBindingRegistry.InstallPrototypeMethods(proto, typeof(ArrayPrototype));
+
+        // Symbol.iterator — returns an iterator over array elements
+        var symKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+        proto.DefineOwnProperty(symKey, PropertyDescriptor.Data(
+            new JSNativeFunction((thisArg, _) =>
+            {
+                var arr = AsArray(thisArg);
+                var items = new List<JSValue>();
+                for (int i = 0; i < arr.ArrayLength; i++)
+                    items.Add(arr.GetIndex(i));
+                return IteratorHelpers.CreateIterator(Realm.Current, items, v => v);
+            }), writable: true, enumerable: false, configurable: true));
+
         return proto;
     }
 

@@ -30,6 +30,27 @@ public class JSSymbol
     public static readonly JSSymbol Dispose = new("Symbol.dispose");
     public static readonly JSSymbol AsyncDispose = new("Symbol.asyncDispose");
 
+    // ID-based lookup for well-known symbols (used by getOwnPropertySymbols)
+    private static readonly Dictionary<long, JSSymbol> _wellKnown = new()
+    {
+        [Iterator.SymbolId] = Iterator,
+        [AsyncIterator.SymbolId] = AsyncIterator,
+        [HasInstance.SymbolId] = HasInstance,
+        [ToPrimitive.SymbolId] = ToPrimitive,
+        [ToStringTag.SymbolId] = ToStringTag,
+        [Dispose.SymbolId] = Dispose,
+        [AsyncDispose.SymbolId] = AsyncDispose,
+    };
+
+    /// <summary>Look up a symbol by its numeric ID. Returns null if not a well-known or registered symbol.</summary>
+    public static JSSymbol? GetById(long id)
+    {
+        if (_wellKnown.TryGetValue(id, out var sym)) return sym;
+        foreach (var kv in _registry)
+            if (kv.Value.SymbolId == id) return kv.Value;
+        return null;
+    }
+
     // Global registry
     private static readonly Dictionary<string, JSSymbol> _registry = new();
 

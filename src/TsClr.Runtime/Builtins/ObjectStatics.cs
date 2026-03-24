@@ -32,6 +32,7 @@ public class ObjectStatics : ICreatePrototype
         objectCtor.DefineMethod("getPrototypeOf", GetPrototypeOf, 1);
         objectCtor.DefineMethod("setPrototypeOf", SetPrototypeOf, 2);
         objectCtor.DefineMethod("getOwnPropertyDescriptor", GetOwnPropertyDescriptor, 2);
+        objectCtor.DefineMethod("getOwnPropertyDescriptors", GetOwnPropertyDescriptors, 1);
         objectCtor.DefineMethod("getOwnPropertyNames", GetOwnPropertyNames, 1);
         objectCtor.DefineMethod("getOwnPropertySymbols", GetOwnPropertySymbols, 1);
         objectCtor.DefineMethod("defineProperty", DefineProperty, 3);
@@ -249,6 +250,22 @@ public class ObjectStatics : ICreatePrototype
         return FromPropertyDescriptor(desc);
     }
 
+    public static JSValue GetOwnPropertyDescriptors(JSValue _, JSValue[] args)
+    {
+        if (args.Length == 0) return JSValue.Undefined;
+        if (!args[0].IsObject) return JSValue.Undefined;
+        var jsObj = args[0].AsObject();
+        var realm = Environment.Realm.Current;
+        var result = realm.CreateObject();
+        foreach (var key in jsObj.OwnPropertyKeys())
+        {
+            var desc = jsObj.GetOwnPropertyDescriptor(key);
+            if (desc != null)
+                result.TsClrSet(key, FromPropertyDescriptor(desc));
+        }
+        return result;
+    }
+
     public static JSValue GetOwnPropertyNames(JSValue _, JSValue[] args)
     {
         if (args.Length == 0) throw new JSTypeError("Cannot convert undefined to object");
@@ -270,7 +287,22 @@ public class ObjectStatics : ICreatePrototype
     {
         var realm = Environment.Realm.Current;
         var result = realm.CreateArray();
-        // Symbols are stored with @@sym: prefix — basic impl returns empty for now
+        if (args.Length > 0 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject jsObj)
+        {
+            foreach (var key in jsObj.OwnPropertyKeys())
+            {
+                if (key.StartsWith("@@sym:"))
+                {
+                    // Convert back to Symbol JSValue
+                    var idStr = key.Substring(6);
+                    if (long.TryParse(idStr, out var id))
+                    {
+                        var sym = CilBinding.JSSymbol.GetById(id);
+                        if (sym != null) result.Push(JSValue.FromSymbol(sym));
+                    }
+                }
+            }
+        }
         return result;
     }
 

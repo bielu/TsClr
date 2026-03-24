@@ -33,7 +33,7 @@ public class JSArray : JSObject
             if (i == d && i >= 0 && i < _elements.Count)
                 return _elements[i];
         }
-        var key = propertyKey.ToStringJS();
+        var key = JSObject.ToPropertyKey(propertyKey);
         return GetByKey(key);
     }
 
@@ -72,7 +72,7 @@ public class JSArray : JSObject
                 return true;
             }
         }
-        var key = propertyKey.ToStringJS();
+        var key = JSObject.ToPropertyKey(propertyKey);
         return SetByKey(key, value);
     }
 

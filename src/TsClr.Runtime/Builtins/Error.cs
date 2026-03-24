@@ -105,3 +105,9 @@ public class ReferenceError(JSValue[] args) : Error("ReferenceError", args);
 
 [JSExport("SyntaxError")]
 public class SyntaxError(JSValue[] args) : Error("SyntaxError", args);
+
+[JSExport("URIError")]
+public class URIError(JSValue[] args) : Error("URIError", args);
+
+[JSExport("EvalError")]
+public class EvalError(JSValue[] args) : Error("EvalError", args);
