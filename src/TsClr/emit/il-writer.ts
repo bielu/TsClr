@@ -70,6 +70,8 @@ const CIL_RESERVED = new Set([
   "synchronized", "transient", "volatile", "type", "enum",
   "handler", "blob", "stream", "request", "response", "error",
   "fault", "record", "extern", "import", "export", "namespace",
+  "assert", "literal", "flag", "label", "at", "on", "in", "out",
+  "is", "as", "to", "from", "with", "this", "base", "ref",
 ]);
 
 /** Sanitize a name for use as a CIL identifier */

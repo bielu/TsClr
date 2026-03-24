@@ -233,7 +233,11 @@ function runSingleTest(testFile: string): TestResult {
       }
     }
 
-    return { file: rel, passed: false, error: msg.substring(0, 200) };
+    // Include stderr/stdout from execSync for build/run errors
+    const stderr = err.stderr?.toString?.() || "";
+    const stdout = err.stdout?.toString?.() || "";
+    const detail = stderr || stdout || msg;
+    return { file: rel, passed: false, error: detail.substring(0, 400) };
   }
 }
 
