@@ -455,18 +455,87 @@ export const expressionStatementLowerer: StatementLowerer = {
       for (let i = 0; i < elements.length; i++) {
         const el = elements[i];
         if (ts.isOmittedExpression(el)) continue;
-        stmts.push({
-          kind: "ExpressionStmt",
-          expression: {
-            kind: "Assignment", op: "=", strategy: DYNAMIC,
-            target: ctx.lowerExpression(el),
-            value: {
-              kind: "ElementAccess", strategy: DYNAMIC,
-              object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
-              index: { kind: "Literal", value: i, strategy: DYNAMIC },
+
+        const elemAccess: IRExpression = {
+          kind: "ElementAccess", strategy: DYNAMIC,
+          object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
+          index: { kind: "Literal", value: i, strategy: DYNAMIC },
+        };
+
+        if (ts.isSpreadElement(el)) {
+          // ...rest = $tmp.slice(i)
+          stmts.push({
+            kind: "ExpressionStmt",
+            expression: {
+              kind: "Assignment", op: "=", strategy: DYNAMIC,
+              target: ctx.lowerExpression(el.expression),
+              value: {
+                kind: "Call", strategy: DYNAMIC, thisArg: null,
+                callee: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: "slice", strategy: DYNAMIC },
+                args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
+              },
             },
-          },
-        });
+          });
+        } else if (ts.isBinaryExpression(el) && el.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          // x = defaultVal → x = ($tmp[i] === undefined ? defaultVal : $tmp[i])
+          const target = ctx.lowerExpression(el.left);
+          const defaultVal = ctx.lowerExpression(el.right);
+          stmts.push({
+            kind: "ExpressionStmt",
+            expression: {
+              kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+              value: {
+                kind: "Conditional", strategy: DYNAMIC,
+                condition: { kind: "BinaryOp", op: "===", strategy: DYNAMIC, left: elemAccess, right: { kind: "Literal", value: undefined, strategy: DYNAMIC } },
+                consequent: defaultVal,
+                alternate: { ...elemAccess },
+              },
+            },
+          });
+        } else {
+          stmts.push({
+            kind: "ExpressionStmt",
+            expression: {
+              kind: "Assignment", op: "=", strategy: DYNAMIC,
+              target: ctx.lowerExpression(el),
+              value: elemAccess,
+            },
+          });
+        }
+      }
+      return { kind: "Block", body: stmts };
+    }
+
+    // Object destructuring assignment: ({x, y} = obj)
+    if (ts.isBinaryExpression(expr)
+        && expr.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        && ts.isObjectLiteralExpression(expr.left)) {
+      const stmts: IRStatement[] = [];
+      const tmp = ctx.tmpName("do");
+      stmts.push({
+        kind: "VarDecl", name: tmp, declKind: "const", strategy: DYNAMIC,
+        init: ctx.lowerExpression(expr.right),
+      });
+      for (const prop of expr.left.properties) {
+        if (ts.isShorthandPropertyAssignment(prop)) {
+          const name = prop.name.getText();
+          const propAccess: IRExpression = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC };
+          const target: IRExpression = { kind: "Identifier", name, binding: "local", strategy: DYNAMIC };
+          if (prop.objectAssignmentInitializer) {
+            const defaultVal = ctx.lowerExpression(prop.objectAssignmentInitializer);
+            stmts.push({ kind: "ExpressionStmt", expression: { kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+              value: { kind: "Conditional", strategy: DYNAMIC,
+                condition: { kind: "BinaryOp", op: "===", strategy: DYNAMIC, left: propAccess, right: { kind: "Literal", value: undefined, strategy: DYNAMIC } },
+                consequent: defaultVal, alternate: { ...propAccess } } } });
+          } else {
+            stmts.push({ kind: "ExpressionStmt", expression: { kind: "Assignment", op: "=", strategy: DYNAMIC, target, value: propAccess } });
+          }
+        } else if (ts.isPropertyAssignment(prop)) {
+          const key = prop.name.getText();
+          const propAccess: IRExpression = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: key, strategy: DYNAMIC };
+          const target = ctx.lowerExpression(prop.initializer);
+          stmts.push({ kind: "ExpressionStmt", expression: { kind: "Assignment", op: "=", strategy: DYNAMIC, target, value: propAccess } });
+        }
       }
       return { kind: "Block", body: stmts };
     }

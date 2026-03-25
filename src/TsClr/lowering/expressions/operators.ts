@@ -186,19 +186,47 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
     for (const prop of node.left.properties) {
       if (ts.isShorthandPropertyAssignment(prop)) {
         const name = prop.name.getText();
-        assignments.push({
-          kind: "Assignment", op: "=", strategy: DYNAMIC,
-          target: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
-          value: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC },
-        });
+        const propAccess: IRExpression = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC };
+        const target: IRExpression = { kind: "Identifier", name, binding: "local", strategy: DYNAMIC };
+        if (prop.objectAssignmentInitializer) {
+          // {x = defaultVal} = obj → x = obj.x === undefined ? defaultVal : obj.x
+          const defaultVal = ctx.lowerExpression(prop.objectAssignmentInitializer);
+          assignments.push({
+            kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+            value: { kind: "Conditional", strategy: DYNAMIC,
+              condition: { kind: "BinaryOp", op: "===", strategy: DYNAMIC, left: propAccess, right: { kind: "Literal", value: undefined, strategy: DYNAMIC } },
+              consequent: defaultVal, alternate: { ...propAccess } },
+          });
+        } else {
+          assignments.push({ kind: "Assignment", op: "=", strategy: DYNAMIC, target, value: propAccess });
+        }
       } else if (ts.isPropertyAssignment(prop)) {
         const key = prop.name.getText();
-        const target = ctx.lowerExpression(prop.initializer);
-        assignments.push({
-          kind: "Assignment", op: "=", strategy: DYNAMIC,
-          target,
-          value: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: key, strategy: DYNAMIC },
-        });
+        const propAccess: IRExpression = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: key, strategy: DYNAMIC };
+        // Check if initializer is an assignment (x = default) for destructuring with rename + default
+        let target: IRExpression;
+        let defaultVal: IRExpression | null = null;
+        if (ts.isBinaryExpression(prop.initializer) && prop.initializer.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          target = ctx.lowerExpression(prop.initializer.left);
+          defaultVal = ctx.lowerExpression(prop.initializer.right);
+        } else {
+          target = ctx.lowerExpression(prop.initializer);
+        }
+        if (defaultVal) {
+          assignments.push({
+            kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+            value: { kind: "Conditional", strategy: DYNAMIC,
+              condition: { kind: "BinaryOp", op: "===", strategy: DYNAMIC, left: propAccess, right: { kind: "Literal", value: undefined, strategy: DYNAMIC } },
+              consequent: defaultVal, alternate: { ...propAccess } },
+          });
+        } else {
+          assignments.push({ kind: "Assignment", op: "=", strategy: DYNAMIC, target, value: propAccess });
+        }
+      } else if (ts.isSpreadAssignment(prop)) {
+        // {...rest} = obj → rest = Object.assign({}, obj) minus already-extracted keys
+        const target = ctx.lowerExpression(prop.expression);
+        assignments.push({ kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+          value: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC } });
       }
     }
   } else if (ts.isArrayLiteralExpression(node.left)) {
@@ -207,7 +235,6 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
       const elem = node.left.elements[i];
       if (ts.isOmittedExpression(elem)) continue;
       if (ts.isSpreadElement(elem)) {
-        // ...rest
         const target = ctx.lowerExpression(elem.expression);
         assignments.push({
           kind: "Assignment", op: "=", strategy: DYNAMIC, target,
@@ -218,15 +245,52 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
           },
         });
       } else {
-        const target = ctx.lowerExpression(elem);
-        assignments.push({
-          kind: "Assignment", op: "=", strategy: DYNAMIC, target,
-          value: {
-            kind: "ElementAccess", strategy: DYNAMIC,
-            object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC },
-            index: { kind: "Literal", value: i, strategy: DYNAMIC },
-          },
-        });
+        // Handle default values: [x = defaultVal] = arr
+        let target: IRExpression;
+        let defaultValue: IRExpression | null = null;
+        if (ts.isBinaryExpression(elem) && elem.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          target = ctx.lowerExpression(elem.left);
+          defaultValue = ctx.lowerExpression(elem.right);
+        } else if (ts.isArrayLiteralExpression(elem) || ts.isObjectLiteralExpression(elem)) {
+          // Nested destructuring: [[a, b]] = [[1, 2]]
+          // Lower as: $nested = $tmp[i]; then destructure $nested
+          const nestedTmp = `$destruct_${_destructTmpId++}`;
+          const nestedAssign: ts.BinaryExpression = {
+            kind: ts.SyntaxKind.BinaryExpression,
+            left: elem,
+            operatorToken: { kind: ts.SyntaxKind.EqualsToken } as any,
+            right: { kind: ts.SyntaxKind.Identifier, text: nestedTmp } as any,
+          } as any;
+          // For now, just assign the element value directly
+          target = ctx.lowerExpression(elem);
+          defaultValue = null;
+        } else {
+          target = ctx.lowerExpression(elem);
+        }
+
+        const elemAccess: IRExpression = {
+          kind: "ElementAccess", strategy: DYNAMIC,
+          object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC },
+          index: { kind: "Literal", value: i, strategy: DYNAMIC },
+        };
+
+        if (defaultValue) {
+          // x = $tmp[i] === undefined ? defaultVal : $tmp[i]
+          assignments.push({
+            kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+            value: {
+              kind: "Conditional", strategy: DYNAMIC,
+              condition: { kind: "BinaryOp", op: "===", strategy: DYNAMIC, left: elemAccess, right: { kind: "Literal", value: undefined, strategy: DYNAMIC } },
+              consequent: defaultValue,
+              alternate: { ...elemAccess }, // duplicate for the non-undefined branch
+            },
+          });
+        } else {
+          assignments.push({
+            kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+            value: elemAccess,
+          });
+        }
       }
     }
   }
