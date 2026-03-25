@@ -115,6 +115,14 @@ function lowerBinaryExpression(node: ts.BinaryExpression, ctx: LoweringContext):
   if (op.kind === ts.SyntaxKind.EqualsToken || op.kind === ts.SyntaxKind.PlusEqualsToken ||
       op.kind === ts.SyntaxKind.MinusEqualsToken || op.kind === ts.SyntaxKind.AsteriskEqualsToken ||
       op.kind === ts.SyntaxKind.SlashEqualsToken || op.kind === ts.SyntaxKind.PercentEqualsToken) {
+
+    // Destructuring assignment: ({x, y} = ...) or ([a, b] = ...)
+    if (op.kind === ts.SyntaxKind.EqualsToken) {
+      if (ts.isObjectLiteralExpression(node.left) || ts.isArrayLiteralExpression(node.left)) {
+        return lowerDestructuringAssignment(node, ctx);
+      }
+    }
+
     const opMap: Record<number, string> = {
       [ts.SyntaxKind.EqualsToken]: "=", [ts.SyntaxKind.PlusEqualsToken]: "+=",
       [ts.SyntaxKind.MinusEqualsToken]: "-=", [ts.SyntaxKind.AsteriskEqualsToken]: "*=",
@@ -161,4 +169,81 @@ function lowerBinaryExpression(node: ts.BinaryExpression, ctx: LoweringContext):
   const right = ctx.lowerExpression(node.right);
   const opStr = binaryOps[op.kind] ?? op.getText();
   return { kind: "BinaryOp", op: opStr, left, right, strategy: binaryStrategy(opStr, left.strategy, right.strategy) };
+}
+
+let _destructTmpId = 0;
+
+/** Lower destructuring assignment: ({x, y} = expr) or ([a, b] = expr) */
+function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringContext): IRExpression {
+  const tmpName = `$destruct_${_destructTmpId++}`;
+  const rhs = ctx.lowerExpression(node.right);
+
+  // Build a sequence: $tmp = rhs, extract properties, return $tmp
+  const assignments: IRExpression[] = [];
+
+  if (ts.isObjectLiteralExpression(node.left)) {
+    // Object destructuring: ({x, y} = obj) → $tmp = obj; x = $tmp.x; y = $tmp.y
+    for (const prop of node.left.properties) {
+      if (ts.isShorthandPropertyAssignment(prop)) {
+        const name = prop.name.getText();
+        assignments.push({
+          kind: "Assignment", op: "=", strategy: DYNAMIC,
+          target: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
+          value: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC },
+        });
+      } else if (ts.isPropertyAssignment(prop)) {
+        const key = prop.name.getText();
+        const target = ctx.lowerExpression(prop.initializer);
+        assignments.push({
+          kind: "Assignment", op: "=", strategy: DYNAMIC,
+          target,
+          value: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: key, strategy: DYNAMIC },
+        });
+      }
+    }
+  } else if (ts.isArrayLiteralExpression(node.left)) {
+    // Array destructuring: ([a, b] = arr) → $tmp = arr; a = $tmp[0]; b = $tmp[1]
+    for (let i = 0; i < node.left.elements.length; i++) {
+      const elem = node.left.elements[i];
+      if (ts.isOmittedExpression(elem)) continue;
+      if (ts.isSpreadElement(elem)) {
+        // ...rest
+        const target = ctx.lowerExpression(elem.expression);
+        assignments.push({
+          kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+          value: {
+            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            callee: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: "slice", strategy: DYNAMIC },
+            args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
+          },
+        });
+      } else {
+        const target = ctx.lowerExpression(elem);
+        assignments.push({
+          kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+          value: {
+            kind: "ElementAccess", strategy: DYNAMIC,
+            object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC },
+            index: { kind: "Literal", value: i, strategy: DYNAMIC },
+          },
+        });
+      }
+    }
+  }
+
+  // Wrap in a Call to an IIFE that performs the destructuring
+  // ($tmp => { x = $tmp.x; y = $tmp.y; return $tmp; })(rhs)
+  const body: any[] = [
+    ...assignments.map(a => ({ kind: "ExpressionStmt", expression: a })),
+    { kind: "Return", value: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC } },
+  ];
+
+  return {
+    kind: "Call", strategy: DYNAMIC, thisArg: null,
+    callee: {
+      kind: "Function", name: null, params: [{ name: tmpName, defaultValue: null, isRest: false, strategy: DYNAMIC }],
+      body, isArrow: true, isGenerator: false, isAsync: false, closureCaptures: [], strategy: DYNAMIC,
+    },
+    args: [rhs],
+  };
 }

@@ -177,6 +177,11 @@ export class ExpressionWriter implements ExpressionHandler {
         this.emitClosureRead("this");
       } else if (this.s.locals.has("this")) {
         this.s.loadLocal("this");
+      } else if (this.s.isInModuleInit) {
+        // In module-level code, 'this' is globalThis (or undefined in strict mode)
+        this.s.emitRealmCurrent();
+        this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
+        this.s.emitWrapObject();
       } else {
         this.s.w.emit(`ldarg.0`); // thisArg
       }

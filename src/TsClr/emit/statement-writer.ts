@@ -156,20 +156,19 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emitComment(`${loc.file}:${loc.line}`);
     }
 
+    // Generic labeled statement support: any statement with a .label property
+    // gets a break target label (loops handle their own labels separately)
+    const stmtLabel = (stmt as any).label as string | undefined;
+    const isLoop = stmt.kind === "For" || stmt.kind === "ForOf" || stmt.kind === "While" || stmt.kind === "DoWhile";
+    let genericLabelEnd: string | null = null;
+    if (stmtLabel && !isLoop && !this.s.labeledLoops.has(stmtLabel)) {
+      genericLabelEnd = `LABEL_END_${stmtLabel}_${this.s.functionCounter++}`;
+      this.s.labeledLoops.set(stmtLabel, { breakLabel: genericLabelEnd, continueLabel: genericLabelEnd });
+    }
+
     switch (stmt.kind) {
       case "Block":
-        {
-          const blockLabel = (stmt as any).label as string | undefined;
-          const endLabel = blockLabel ? `LABEL_END_${blockLabel}_${this.s.functionCounter++}` : null;
-          if (blockLabel && endLabel) {
-            this.s.labeledLoops.set(blockLabel, { breakLabel: endLabel, continueLabel: endLabel });
-          }
-          for (const s of stmt.body) this.emit(s);
-          if (blockLabel && endLabel) {
-            this.s.w.emit(`${endLabel}:`);
-            this.s.labeledLoops.delete(blockLabel);
-          }
-        }
+        for (const s of stmt.body) this.emit(s);
         break;
       case "VarDecl":
         this.emitVarDecl(stmt);
@@ -266,6 +265,12 @@ export class StatementWriter implements StatementHandler {
         break;
       default:
         this.s.w.emit(`// TODO: ${(stmt as any).kind}`);
+    }
+
+    // Emit generic label end target
+    if (genericLabelEnd) {
+      this.s.w.emit(`${genericLabelEnd}:`);
+      if (stmtLabel) this.s.labeledLoops.delete(stmtLabel);
     }
   }
 

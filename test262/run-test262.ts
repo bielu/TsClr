@@ -146,6 +146,8 @@ function shouldSkip(meta: TestMeta, source: string): string | null {
   if (meta.negative?.phase === "parse") return "parse-phase negative test";
   // Skip tests that directly use eval() — TsClr is AOT, no eval support
   if (/\beval\s*\(/.test(source)) return "uses eval()";
+  // Skip tests that use with statement — not supported in strict mode or AOT
+  if (/\bwith\s*\(/.test(source)) return "uses with()";
   return null;
 }
 

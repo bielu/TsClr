@@ -9,6 +9,7 @@ public class JSRegExp : JSObject
 {
     public Regex DotNetRegex { get; }
     public string Pattern { get; }
+    public string Source => Pattern;
     public string Flags { get; }
     private int _lastIndex;
     private bool _global;
@@ -20,6 +21,18 @@ public class JSRegExp : JSObject
         Flags = flags;
         _global = flags.Contains('g');
         _sticky = flags.Contains('y');
+
+        // Set prototype chain to RegExp.prototype
+        var realm = Environment.Realm.Current;
+        if (realm != null)
+        {
+            var regExpCtor = realm.GlobalObject.TsClrGet("RegExp");
+            if (regExpCtor.IsCallable)
+            {
+                var proto = regExpCtor.TsClrGet("prototype");
+                if (proto.IsObject) Prototype = proto.AsObject();
+            }
+        }
 
         var options = RegexOptions.None;
         if (flags.Contains('i')) options |= RegexOptions.IgnoreCase;
@@ -111,6 +124,31 @@ public class JSRegExp : JSObject
         TsClrSet(new JSString("ignoreCase"), JSValue.FromBool(flags.Contains('i')));
         TsClrSet(new JSString("multiline"), JSValue.FromBool(flags.Contains('m')));
         TsClrSet(new JSString("sticky"), JSValue.FromBool(_sticky));
+    }
+
+    public bool Test(string input)
+    {
+        if (_global || _sticky)
+        {
+            var match = DotNetRegex.Match(input, Math.Min(_lastIndex, input.Length));
+            if (match.Success && (!_sticky || match.Index == _lastIndex))
+            {
+                _lastIndex = match.Index + match.Length;
+                return true;
+            }
+            _lastIndex = 0;
+            return false;
+        }
+        return DotNetRegex.IsMatch(input);
+    }
+
+    public JSValue Exec(string input)
+    {
+        // Delegate to the instance "exec" method
+        var execFn = TsClrGet("exec");
+        if (execFn.IsCallable)
+            return execFn.Call(this, [JSValue.FromString(input)]);
+        return JSValue.Null;
     }
 
     public override string ToStringJS() => $"/{Pattern}/{Flags}";
