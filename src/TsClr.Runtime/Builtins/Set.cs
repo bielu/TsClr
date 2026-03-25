@@ -4,7 +4,7 @@ using TsClr.Runtime.Environment;
 namespace TsClr.Runtime.Builtins;
 
 /// <summary>
-///   const s = new Set();
+///   const s = new Set([]);
 ///   s.add("value");
 ///   s.has("value")  // true
 /// </summary>
@@ -12,6 +12,34 @@ namespace TsClr.Runtime.Builtins;
 public class Set : JSObject
 {
     private readonly HashSet<JSValue> _store = new(JSValueEqualityComparer.Instance);
+
+    public Set(JSValue[] args)
+    {
+        // new Set(iterable) — add all elements from the iterable
+        if (args.Length > 0 && !args[0].IsNullOrUndefined)
+        {
+            if (args[0].AsArray() is { } arr)
+            {
+                for (int i = 0; i < arr.ArrayLength; i++)
+                    _store.Add(arr.GetIndex(i));
+            }
+            else if (args[0].Type == JSType.Object)
+            {
+                // Try iterator protocol
+                try
+                {
+                    var iter = Operations.JSRuntime.GetIterator(args[0]);
+                    while (true)
+                    {
+                        var next = iter.Call(JSValue.Undefined, []);
+                        if (CilBinding.JSValue.ToBool(next.TsClrGet("done"))) break;
+                        _store.Add(next.TsClrGet("value"));
+                    }
+                }
+                catch { }
+            }
+        }
+    }
 
     public int Size => _store.Count;
 
@@ -80,7 +108,7 @@ public class Set : JSObject
     public Set Union(JSValue[] args)
     {
         var other = GetOtherStore(args);
-        var result = new Set();
+        var result = new Set([]);
         foreach (var v in _store) result._store.Add(v);
         foreach (var v in other) result._store.Add(v);
         return result;
@@ -89,7 +117,7 @@ public class Set : JSObject
     public Set Intersection(JSValue[] args)
     {
         var other = GetOtherStore(args);
-        var result = new Set();
+        var result = new Set([]);
         foreach (var v in _store)
             if (other.Contains(v)) result._store.Add(v);
         return result;
@@ -98,7 +126,7 @@ public class Set : JSObject
     public Set Difference(JSValue[] args)
     {
         var other = GetOtherStore(args);
-        var result = new Set();
+        var result = new Set([]);
         foreach (var v in _store)
             if (!other.Contains(v)) result._store.Add(v);
         return result;
@@ -107,7 +135,7 @@ public class Set : JSObject
     public Set SymmetricDifference(JSValue[] args)
     {
         var other = GetOtherStore(args);
-        var result = new Set();
+        var result = new Set([]);
         foreach (var v in _store)
             if (!other.Contains(v)) result._store.Add(v);
         foreach (var v in other)

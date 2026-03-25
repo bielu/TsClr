@@ -58,6 +58,17 @@ public class ArrayPrototype : ICreatePrototype
     }
 
     [JSExport(ExpectedArgsLength =1)]
+    public static JSValue LastIndexOf(JSValue thisArg, JSValue[] args)
+    {
+        var arr = AsArray(thisArg);
+        var search = args.Length > 0 ? args[0] : JSValue.Undefined;
+        for (int i = arr.ArrayLength - 1; i >= 0; i--)
+            if (Operations.JSRuntime.StrictEquals(arr.GetIndex(i), search))
+                return JSValue.FromDouble(i);
+        return JSValue.FromDouble(-1);
+    }
+
+    [JSExport(ExpectedArgsLength =1)]
     public static JSValue Includes(JSValue thisArg, JSValue[] args)
     {
         var arr = AsArray(thisArg);
@@ -409,9 +420,9 @@ public class ArrayPrototype : ICreatePrototype
             newElements.Add(arr.GetIndex(i));
 
         // Replace all elements in-place
-        arr.TsClrSet("length", 0);
+        arr.ClearElements();
         for (int i = 0; i < newElements.Count; i++)
-            arr.SetIndex(i, newElements[i]);
+            arr.Push(newElements[i]);
 
         return deleted;
     }
@@ -602,25 +613,68 @@ public class ArrayPrototype : ICreatePrototype
         var source = args[0];
         JSValue? mapFn = args.Length > 1 && args[1].IsCallable ? (JSValue?)args[1] : null;
 
+        // 1. Try iterable protocol (Symbol.iterator)
+        var iterMethod = source.TsClrGet(JSValue.FromSymbol(JSSymbol.Iterator));
+        if (iterMethod.IsCallable)
+        {
+            var iter = iterMethod.Call(source, []);
+            int i = 0;
+            while (true)
+            {
+                var next = iter.TsClrGet("next");
+                if (!next.IsCallable) break;
+                var stepResult = next.Call(iter, []);
+                if (JSValue.ToBool(stepResult.TsClrGet("done"))) break;
+                var elem = stepResult.TsClrGet("value");
+                if (mapFn != null)
+                    elem = mapFn.Value.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]);
+                result.Push(elem);
+                i++;
+            }
+            return result;
+        }
+
+        // 2. Array fast path
         if (source.AsArray() is { } srcArr)
         {
             for (int i = 0; i < srcArr.ArrayLength; i++)
             {
                 var elem = srcArr.GetIndex(i);
                 if (mapFn != null)
-                    elem = mapFn.Value.Call(JSValue.Undefined, elem, JSValue.FromDouble(i));
+                    elem = mapFn.Value.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]);
                 result.Push(elem);
             }
+            return result;
         }
-        else if (source.IsString)
+
+        // 3. String
+        if (source.IsString)
         {
             var s = source.AsString();
             for (int i = 0; i < s.Length; i++)
             {
                 JSValue elem = JSValue.FromString(s[i].ToString());
                 if (mapFn != null)
-                    elem = mapFn.Value.Call(JSValue.Undefined, elem, JSValue.FromDouble(i));
+                    elem = mapFn.Value.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]);
                 result.Push(elem);
+            }
+            return result;
+        }
+
+        // 4. Array-like objects (objects with length property)
+        if (source.IsObject)
+        {
+            var lenVal = source.TsClrGet("length");
+            if (!lenVal.IsNullOrUndefined)
+            {
+                var len = (int)lenVal.ToNumber();
+                for (int i = 0; i < len; i++)
+                {
+                    var elem = source.TsClrGet(i.ToString());
+                    if (mapFn != null)
+                        elem = mapFn.Value.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]);
+                    result.Push(elem);
+                }
             }
         }
         return result;

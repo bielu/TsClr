@@ -127,6 +127,8 @@ export interface IRClassMethod {
   body: IRStatement[];
   isComputed: boolean;
   computedKey?: IRExpression | null;
+  isGenerator?: boolean;
+  isAsync?: boolean;
 }
 
 export interface IRClassProperty {

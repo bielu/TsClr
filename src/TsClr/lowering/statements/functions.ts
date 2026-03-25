@@ -36,7 +36,7 @@ export const functionDeclarationLowerer: StatementLowerer = {
  *             return $runtime_createIterator($collector);
  *           }
  */
-function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
+export function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
   // Convert return statements to just execute the expression (for yield side effects)
   // without actually returning — let execution fall through to createIterator
   const rewrittenBody = rewriteGeneratorReturns(body);

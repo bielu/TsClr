@@ -3,6 +3,7 @@ import type { IRStatement, IRClassMethod, IRClassProperty, IRFunctionDecl, IRExp
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 import { manglePropertyName } from "../expressions/access";
+import { wrapGeneratorBody } from "./functions";
 
 export const classDeclarationLowerer: StatementLowerer = {
   isMatch: (node) => ts.isClassDeclaration(node),
@@ -63,12 +64,18 @@ export const classDeclarationLowerer: StatementLowerer = {
         const memberName = ts.isPrivateIdentifier(member.name)
           ? manglePropertyName(member.name)
           : member.name.getText();
+        const isGen = !!member.asteriskToken;
+        const isAsyncMethod = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
+        let methodBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
+        if (isGen) methodBody = wrapGeneratorBody(methodBody);
         const method: IRClassMethod = {
           name: memberName,
           params: ctx.lowerParams(member.parameters),
-          body: member.body ? ctx.lowerStatements(member.body.statements) : [],
+          body: methodBody,
           isComputed: isComp,
           computedKey: isComp ? ctx.lowerExpression((member.name as ts.ComputedPropertyName).expression) : null,
+          isGenerator: isGen,
+          isAsync: isAsyncMethod,
         };
         if (isStatic) staticMethods.push(method); else methods.push(method);
       } else if (ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)) {

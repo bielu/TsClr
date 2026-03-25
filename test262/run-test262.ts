@@ -136,7 +136,7 @@ const UNSUPPORTED_FEATURES = new Set([
 // We now support module tests (treated same as script) and async tests (via $DONE)
 const UNSUPPORTED_FLAGS = new Set(["raw"]);
 
-function shouldSkip(meta: TestMeta): string | null {
+function shouldSkip(meta: TestMeta, source: string): string | null {
   for (const f of meta.flags) {
     if (UNSUPPORTED_FLAGS.has(f)) return `unsupported flag: ${f}`;
   }
@@ -144,6 +144,8 @@ function shouldSkip(meta: TestMeta): string | null {
     if (UNSUPPORTED_FEATURES.has(f)) return `unsupported feature: ${f}`;
   }
   if (meta.negative?.phase === "parse") return "parse-phase negative test";
+  // Skip tests that directly use eval() — TsClr is AOT, no eval support
+  if (/\beval\s*\(/.test(source)) return "uses eval()";
   return null;
 }
 
@@ -152,7 +154,7 @@ function runSingleTest(testFile: string): TestResult {
   const meta = parseMeta(source);
   const rel = path.relative(TEST262_DIR, testFile);
 
-  const skipReason = shouldSkip(meta);
+  const skipReason = shouldSkip(meta, source);
   if (skipReason) {
     return { file: rel, passed: false, skipped: true, skipReason };
   }
@@ -289,7 +291,7 @@ async function main(): Promise<void> {
   // Collect from both language/ and built-in/ directories
   const testDirs = [
     path.join(TEST262_DIR, "test", "language"),
-    path.join(TEST262_DIR, "test", "built-in"),
+    path.join(TEST262_DIR, "test", "built-ins"),
   ];
   console.log(`[test262] Collecting tests (limit: ${limit})...`);
   let tests: string[] = [];
@@ -343,11 +345,19 @@ async function main(): Promise<void> {
       console.log(`  ${count}x: ${pattern}`);
     }
 
-    if (failures.length <= 30) {
-      console.log(`\nAll failures:`);
-      for (const f of failures) {
-        console.log(`  ${f.file}: ${f.error?.substring(0, 100)}`);
-      }
+    // Show first 5 files for each top error pattern
+    const errorFileGroups = new Map<string, string[]>();
+    for (const f of failures) {
+      const key = (f.error || "unknown").substring(0, 80).replace(/\/.*?\//, "").trim();
+      if (!errorFileGroups.has(key)) errorFileGroups.set(key, []);
+      if (errorFileGroups.get(key)!.length < 3)
+        errorFileGroups.get(key)!.push(f.file);
+    }
+    console.log(`\nExample files per pattern:`);
+    for (const [pattern] of sorted.slice(0, 8)) {
+      const files = errorFileGroups.get(pattern) || [];
+      console.log(`  "${pattern.substring(0, 60)}"`);
+      for (const f of files) console.log(`    - ${f}`);
     }
   }
 }

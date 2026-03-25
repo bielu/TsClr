@@ -34,11 +34,18 @@ export const elementAccessLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isElementAccessExpression(node),
   lower: (node, ctx) => {
     const n = node as ts.ElementAccessExpression;
-    return {
-      kind: "ElementAccess", strategy: DYNAMIC,
-      object: ctx.lowerExpression(n.expression),
-      index: ctx.lowerExpression(n.argumentExpression),
-    };
+    const obj = ctx.lowerExpression(n.expression);
+    const index = ctx.lowerExpression(n.argumentExpression);
+    if (n.questionDotToken) {
+      // a?.[b] → a == null ? undefined : a[b]
+      return {
+        kind: "Conditional", strategy: DYNAMIC,
+        condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: obj, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
+        consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+        alternate: { kind: "ElementAccess", object: obj, index, strategy: DYNAMIC },
+      };
+    }
+    return { kind: "ElementAccess", object: obj, index, strategy: DYNAMIC };
   },
 };
 

@@ -10,10 +10,49 @@ public static partial class JSRuntime
     // === Spread helpers ===
     public static void SpreadIntoArray(JSArray target, JSValue source)
     {
+        // Fast path: JSArray
         if (source.AsArray() is { } srcArr)
         {
             for (int i = 0; i < srcArr.ArrayLength; i++)
                 target.Push(srcArr.GetIndex(i));
+            return;
+        }
+
+        // String spread: each character
+        if (source.Type == CilBinding.JSType.String)
+        {
+            var str = source.AsString();
+            for (int i = 0; i < str.Length; i++)
+                target.Push(CilBinding.JSValue.FromString(str[i].ToString()));
+            return;
+        }
+
+        // Iterator protocol
+        try
+        {
+            var iter = GetIterator(source);
+            var nextFn = iter.TsClrGet("next");
+            if (!nextFn.IsCallable) return;
+            while (true)
+            {
+                var result = nextFn.Call(iter, []);
+                if (CilBinding.JSValue.ToBool(result.TsClrGet("done"))) break;
+                target.Push(result.TsClrGet("value"));
+            }
+        }
+        catch
+        {
+            // Fallback: array-like with length
+            if (source.IsObject)
+            {
+                var lenVal = source.TsClrGet("length");
+                if (!lenVal.IsNullOrUndefined)
+                {
+                    var len = (int)lenVal.ToNumber();
+                    for (int i = 0; i < len; i++)
+                        target.Push(source.TsClrGet(i.ToString()));
+                }
+            }
         }
     }
 
@@ -135,6 +174,56 @@ public static partial class JSRuntime
         var nextMethod = iterable.TsClrGet("next");
         if (nextMethod.IsCallable) return iterable;
 
+        // String iteration: iterate over code points
+        if (iterable.Type == JSType.String)
+        {
+            var str = iterable.AsString();
+            var realm = Environment.Realm.Current;
+            int charIndex = 0;
+            var iter = realm.CreateObject();
+            iter.DefineMethod("next", (_, __) =>
+            {
+                var result = realm.CreateObject();
+                if (charIndex < str.Length)
+                {
+                    // Handle surrogate pairs for full Unicode code points
+                    string ch;
+                    if (char.IsHighSurrogate(str[charIndex]) && charIndex + 1 < str.Length && char.IsLowSurrogate(str[charIndex + 1]))
+                    {
+                        ch = str.Substring(charIndex, 2);
+                        charIndex += 2;
+                    }
+                    else
+                    {
+                        ch = str[charIndex].ToString();
+                        charIndex++;
+                    }
+                    result.TsClrSet("value", JSValue.FromString(ch));
+                    result.TsClrSet("done", JSValue.False);
+                }
+                else
+                {
+                    result.TsClrSet("value", JSValue.Undefined);
+                    result.TsClrSet("done", JSValue.True);
+                }
+                return result;
+            });
+            return iter;
+        }
+
+        // Map iteration: returns [key, value] pairs
+        if (iterable.Type == JSType.Object && iterable.AsObject() is Builtins.Map map)
+        {
+            return map.Entries([]); // Entries() returns an iterator
+        }
+
+        // Set iteration: returns values
+        if (iterable.Type == JSType.Object && iterable.AsObject() is Builtins.Set set)
+        {
+            return set.Values([]); // Values() returns an iterator
+        }
+
+        // Array fallback (for arrays without Symbol.iterator)
         if (iterable.AsArray() is { } arr)
         {
             var realm = Environment.Realm.Current;

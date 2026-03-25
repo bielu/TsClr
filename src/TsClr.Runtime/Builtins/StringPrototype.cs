@@ -15,6 +15,7 @@ public class StringPrototype : ICreatePrototype
         stringCtor.TsClrSet("prototype", realm.StringPrototype);
         stringCtor.DefineMethod("fromCharCode", FromCharCode, 1);
         stringCtor.DefineMethod("fromCodePoint", FromCodePoint, 1);
+        stringCtor.DefineMethod("raw", Raw, 1);
         realm.GlobalObject.TsClrSet("String", stringCtor);
     }
 
@@ -31,6 +32,24 @@ public class StringPrototype : ICreatePrototype
         for (int i = 0; i < args.Length; i++)
             chars[i] = (char)(int)args[i].ToNumber();
         return new JSString(new string(chars));
+    }
+
+    [JSIgnore]
+    public static JSValue Raw(JSValue thisArg, JSValue[] args)
+    {
+        if (args.Length == 0) return JSString.Empty;
+        var template = args[0];
+        var raw = template.TsClrGet("raw");
+        var rawArr = raw.AsArray();
+        if (rawArr == null) return JSString.Empty;
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < rawArr.ArrayLength; i++)
+        {
+            sb.Append(rawArr.GetIndex(i).ToStringJS());
+            if (i < args.Length - 1)
+                sb.Append(args[i + 1].ToStringJS());
+        }
+        return new JSString(sb.ToString());
     }
 
     [JSIgnore]
@@ -290,6 +309,15 @@ public class StringPrototype : ICreatePrototype
     public static JSValue ValueOf(JSValue thisArg, JSValue[] args)
     {
         return thisArg;
+    }
+
+    [JSExport(ExpectedArgsLength =1)]
+    public static JSValue LocaleCompare(JSValue thisArg, JSValue[] args)
+    {
+        var thisStr = thisArg.ToStringJS();
+        var otherStr = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        var cmp = string.Compare(thisStr, otherStr, StringComparison.CurrentCulture);
+        return JSNumber.Create(cmp < 0 ? -1 : cmp > 0 ? 1 : 0);
     }
 
     [JSExport(ExpectedArgsLength =1)]

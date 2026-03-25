@@ -293,7 +293,7 @@ export class AssemblyWriter {
               name: smLambda,
               params: sm.params,
               body: sm.body,
-              isArrow: false, isGenerator: false, isAsync: false,
+              isArrow: false, isGenerator: sm.isGenerator ?? false, isAsync: sm.isAsync ?? false,
               closureCaptures: [],
               strategy: DYNAMIC,
             }

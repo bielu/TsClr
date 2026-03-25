@@ -483,6 +483,10 @@ export const labeledStatementLowerer: StatementLowerer = {
     const inner = ctx.lowerStatement(s.statement);
     if (inner && (inner.kind === "For" || inner.kind === "ForOf" || inner.kind === "While" || inner.kind === "DoWhile")) {
       (inner as any).label = label;
+    } else if (inner) {
+      // For non-loop labeled statements (blocks, if, etc.), attach the label
+      // so the emitter can create a break target
+      (inner as any).label = label;
     }
     return inner;
   },

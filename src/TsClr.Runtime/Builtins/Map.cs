@@ -13,6 +13,20 @@ public class Map : JSObject
 {
     private readonly Dictionary<JSValue, JSValue> _store = new(JSValueEqualityComparer.Instance);
 
+    public Map(JSValue[] args)
+    {
+        // new Map(iterable) — iterable of [key, value] pairs
+        if (args.Length > 0 && !args[0].IsNullOrUndefined && args[0].AsArray() is { } arr)
+        {
+            for (int i = 0; i < arr.ArrayLength; i++)
+            {
+                var pair = arr.GetIndex(i);
+                if (pair.AsArray() is { } pairArr && pairArr.ArrayLength >= 2)
+                    _store[pairArr.GetIndex(0)] = pairArr.GetIndex(1);
+            }
+        }
+    }
+
     public int Size => _store.Count;
 
     public JSValue Get(JSValue[] args)
@@ -109,7 +123,7 @@ public class Map : JSObject
     {
         var iterable = args.Length > 0 ? args[0] : JSValue.Undefined;
         var keyFn = args.Length > 1 ? args[1] : JSValue.Undefined;
-        var mapBinding = new Map();
+        var mapBinding = new Map([]);
 
         if (iterable.AsArray() is { } arr)
         {

@@ -112,6 +112,7 @@ public class JSArray : JSObject
         return JSValue.Undefined;
     }
 
+    public void ClearElements() => _elements.Clear();
     public void Push(JSValue value) => _elements.Add(value);
 
     public JSValue Pop()

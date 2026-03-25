@@ -158,7 +158,18 @@ export class StatementWriter implements StatementHandler {
 
     switch (stmt.kind) {
       case "Block":
-        for (const s of stmt.body) this.emit(s);
+        {
+          const blockLabel = (stmt as any).label as string | undefined;
+          const endLabel = blockLabel ? `LABEL_END_${blockLabel}_${this.s.functionCounter++}` : null;
+          if (blockLabel && endLabel) {
+            this.s.labeledLoops.set(blockLabel, { breakLabel: endLabel, continueLabel: endLabel });
+          }
+          for (const s of stmt.body) this.emit(s);
+          if (blockLabel && endLabel) {
+            this.s.w.emit(`${endLabel}:`);
+            this.s.labeledLoops.delete(blockLabel);
+          }
+        }
         break;
       case "VarDecl":
         this.emitVarDecl(stmt);
@@ -871,7 +882,7 @@ export class StatementWriter implements StatementHandler {
             name: method.name,
             params: method.params,
             body: methodBody,
-            isArrow: false, isGenerator: false, isAsync: false,
+            isArrow: false, isGenerator: method.isGenerator ?? false, isAsync: method.isAsync ?? false,
             closureCaptures: methodCaptures,
             strategy: DYNAMIC,
           });
@@ -883,7 +894,7 @@ export class StatementWriter implements StatementHandler {
             name: method.name,
             params: method.params,
             body: methodBody,
-            isArrow: false, isGenerator: false, isAsync: false,
+            isArrow: false, isGenerator: method.isGenerator ?? false, isAsync: method.isAsync ?? false,
             closureCaptures: methodCaptures,
             strategy: DYNAMIC,
           });

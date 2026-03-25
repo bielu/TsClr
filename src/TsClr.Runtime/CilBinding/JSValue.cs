@@ -254,6 +254,9 @@ public readonly struct JSValue
         JSType.Object => ((JSObject)self._ref!).TsClrGet(key),
         JSType.String => GetStringProp((string)self._ref!, key),
         JSType.Number => GetNumberProp((double)self._ref!, key),
+        JSType.Boolean => GetBooleanProp((double)self._ref!, key),
+        JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{key}')"),
+        JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{key}')"),
         _ => Undefined
     };
 
@@ -281,6 +284,9 @@ public readonly struct JSValue
         JSType.Object => ((JSObject)self._ref!).TsClrGet(key),
         JSType.String => GetStringProp((string)self._ref!, key.ToStringJS()),
         JSType.Number => GetNumberProp((double)self._ref!, key.ToStringJS()),
+        JSType.Boolean => GetBooleanProp((double)self._ref!, key.ToStringJS()),
+        JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{key.ToStringJS()}')"),
+        JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{key.ToStringJS()}')"),
         _ => Undefined
     };
 
@@ -464,6 +470,20 @@ public readonly struct JSValue
             var thisNum = FromDouble(num);
             return FromObject(new JSFunction((_, args) => protoMethod.Call(thisNum, args),
                 key, protoMethod.Type == JSType.Object && protoMethod._ref is JSFunction fn ? fn.Length : 0));
+        }
+        return Undefined;
+    }
+
+    private static JSValue GetBooleanProp(double numVal, string key)
+    {
+        if (key == "constructor") return Environment.Realm.Current.GlobalObject.TsClrGet("Boolean");
+        var realm = Environment.Realm.Current;
+        var proto = realm.ObjectPrototype;
+        var protoMethod = proto.TsClrGet(key);
+        if (!protoMethod.IsNullOrUndefined && protoMethod.IsCallable)
+        {
+            var thisBool = FromBool(numVal != 0);
+            return FromObject(new JSFunction((_, args) => protoMethod.Call(thisBool, args), key, 0));
         }
         return Undefined;
     }

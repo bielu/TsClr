@@ -146,7 +146,7 @@ export class ClassWriter {
             kind: "FunctionDecl", name: lambdaName,
             params: method.params,
             body: method.body,
-            isArrow: false, isGenerator: false, isAsync: false,
+            isArrow: false, isGenerator: method.isGenerator ?? false, isAsync: method.isAsync ?? false,
             closureCaptures: [], strategy: DYNAMIC,
           }
         });
