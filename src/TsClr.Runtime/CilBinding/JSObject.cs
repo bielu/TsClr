@@ -47,6 +47,19 @@ public class JSObject
 
     public virtual JSValue ToPrimitive(string hint = "default")
     {
+        // 1. Check @@toPrimitive first (ES §7.1.1)
+        var toPrimKey = "@@sym:" + JSSymbol.ToPrimitive.SymbolId;
+        var exoticToPrim = GetOwnPropertyDescriptor(toPrimKey)?.Value ?? JSValue.Undefined;
+        if (exoticToPrim.IsNullOrUndefined && Prototype != null)
+            exoticToPrim = Prototype.TsClrGet(toPrimKey);
+        if (exoticToPrim.IsCallable)
+        {
+            var result = exoticToPrim.Call(JSValue.FromObject(this), [JSValue.FromString(hint)]);
+            if (result.Type != JSType.Object) return result;
+            throw new JSTypeError("Cannot convert object to primitive value");
+        }
+
+        // 2. OrdinaryToPrimitive: try valueOf/toString based on hint
         var methodNames = hint == "number"
             ? new[] { "valueOf", "toString" }
             : new[] { "toString", "valueOf" };
