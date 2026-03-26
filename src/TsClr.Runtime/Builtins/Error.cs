@@ -31,6 +31,9 @@ public class Error : JSObject
             var cause = args[1].AsObject().TsClrGet("cause");
             if (!cause.IsNullOrUndefined) Cause = cause;
         }
+
+        // Store as own properties so CopyProperties works for subclass super() calls
+        SyncOwnProperties();
     }
 
     protected Error(string name, JSValue[] args)
@@ -44,6 +47,20 @@ public class Error : JSObject
             var cause = args[1].AsObject().TsClrGet("cause");
             if (!cause.IsNullOrUndefined) Cause = cause;
         }
+
+        SyncOwnProperties();
+    }
+
+    /// <summary>
+    /// Store name, message, stack as own JS properties so CopyProperties works
+    /// when a user-defined class extends Error and calls super().
+    /// </summary>
+    [JSIgnore]
+    private void SyncOwnProperties()
+    {
+        TsClrSet("name", Name);
+        TsClrSet("message", Message);
+        TsClrSet("stack", Stack);
     }
 
     [JSExport("toString")]

@@ -104,6 +104,32 @@ public class Date : JSObject
     [JSExport("getTimezoneOffset")]
     public JSValue GetTimezoneOffset() => JSNumber.Create(-_dto.Offset.TotalMinutes);
 
+    // --- UTC getters ---
+
+    [JSExport("getUTCFullYear")]
+    public JSValue GetUTCFullYear() => JSNumber.Create(_dto.UtcDateTime.Year);
+
+    [JSExport("getUTCMonth")]
+    public JSValue GetUTCMonth() => JSNumber.Create(_dto.UtcDateTime.Month - 1); // 0-indexed
+
+    [JSExport("getUTCDate")]
+    public JSValue GetUTCDate() => JSNumber.Create(_dto.UtcDateTime.Day);
+
+    [JSExport("getUTCDay")]
+    public JSValue GetUTCDay() => JSNumber.Create((int)_dto.UtcDateTime.DayOfWeek);
+
+    [JSExport("getUTCHours")]
+    public JSValue GetUTCHours() => JSNumber.Create(_dto.UtcDateTime.Hour);
+
+    [JSExport("getUTCMinutes")]
+    public JSValue GetUTCMinutes() => JSNumber.Create(_dto.UtcDateTime.Minute);
+
+    [JSExport("getUTCSeconds")]
+    public JSValue GetUTCSeconds() => JSNumber.Create(_dto.UtcDateTime.Second);
+
+    [JSExport("getUTCMilliseconds")]
+    public JSValue GetUTCMilliseconds() => JSNumber.Create(_dto.UtcDateTime.Millisecond);
+
     [JSExport("setFullYear")]
     public JSValue SetFullYear(JSValue[] args)
     {

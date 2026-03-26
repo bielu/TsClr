@@ -8,7 +8,7 @@ import { DYNAMIC } from "../ir/nodes";
 
 /** Rewrite super(args) calls to $superVar.call(this, ...args) and
  *  super.method(args) to $superVar.prototype.method.call(this, ...args) */
-function rewriteSuperCalls(stmts: IRStatement[], superVarName: string): IRStatement[] {
+export function rewriteSuperCalls(stmts: IRStatement[], superVarName: string): IRStatement[] {
   return stmts.map(s => rewriteSuperInStmt(s, superVarName));
 }
 
@@ -879,7 +879,9 @@ export class StatementWriter implements StatementHandler {
         this.s.w.emit(`dup`);
         const methodBody = hasSuperClass ? rewriteSuperCalls(method.body, superVarName) : method.body;
         const methodRefs = allLocalCaptures.length > 0 ? collectRefs(methodBody) : new Set<string>();
-        const methodCaptures = allLocalCaptures.filter(n => methodRefs.has(n));
+        // Exclude superVarName from closure captures — it's a module-level static field
+        // and will be resolved via moduleVarNames, not through the closure environment.
+        const methodCaptures = allLocalCaptures.filter(n => methodRefs.has(n) && n !== superVarName);
         if (method.isComputed && method.computedKey) {
           this.s.expressions.emit(method.computedKey);
           this.s.expressions.emit({
@@ -917,7 +919,7 @@ export class StatementWriter implements StatementHandler {
         if (acc.getter) {
           const body = hasSuperClass ? rewriteSuperCalls(acc.getter.body, superVarName) : acc.getter.body;
           const getterRefs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
-          const getterCaptures = allLocalCaptures.filter(n => getterRefs.has(n));
+          const getterCaptures = allLocalCaptures.filter(n => getterRefs.has(n) && n !== superVarName);
           this.s.expressions.emit({
             kind: "Function", name: `get ${name}`,
             params: acc.getter.params, body,
@@ -931,7 +933,7 @@ export class StatementWriter implements StatementHandler {
         if (acc.setter) {
           const body = hasSuperClass ? rewriteSuperCalls(acc.setter.body, superVarName) : acc.setter.body;
           const setterRefs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
-          const setterCaptures = allLocalCaptures.filter(n => setterRefs.has(n));
+          const setterCaptures = allLocalCaptures.filter(n => setterRefs.has(n) && n !== superVarName);
           this.s.expressions.emit({
             kind: "Function", name: `set ${name}`,
             params: acc.setter.params, body,

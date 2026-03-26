@@ -595,9 +595,28 @@ export class ExpressionWriter implements ExpressionHandler {
     // Special: super(args) in a class constructor
     if (call.callee.kind === "Identifier" && call.callee.name === "super" && this.s.currentSuperClassName) {
       this.s.loadLocal("$obj");
-      this.s.emitLoadUndefined();
-      this.emitJSValueArray(call.args);
-      this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName("$new_" + this.s.currentSuperClassName)}(${JSV}, ${JSV}[])`);
+      if (GLOBAL_NAMES.has(this.s.currentSuperClassName)) {
+        // Builtin superclass — resolve from global object and call ConstructFunc
+        this.s.emitRealmCurrent();
+        this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
+        this.s.emitWrapObject();
+        this.s.w.emit(`ldstr "${escapeILString(this.s.currentSuperClassName)}"`);
+        this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+        this.emitJSValueArray(call.args);
+        this.s.emitLoadUndefined();
+        this.s.w.emit(`call ${JSV} ${JSV}::ConstructFunc(${JSV}, ${JSV}[], ${JSV})`);
+      } else {
+        this.s.emitLoadUndefined();
+        // Handle super(...args) — if single spread arg of the raw args param, forward directly
+        if (call.args.length === 1 && call.args[0].kind === "Spread"
+            && call.args[0].argument.kind === "Identifier" && call.args[0].argument.name === "$passthrough_args") {
+          // Forward raw args array from the constructor
+          this.s.w.emit(`ldarg.1`); // args parameter
+        } else {
+          this.emitJSValueArray(call.args);
+        }
+        this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName("$new_" + this.s.currentSuperClassName)}(${JSV}, ${JSV}[])`);
+      }
       this.s.w.emit(`call void ${JSRT}::CopyProperties(${JSOBJ}, ${JSV})`);
       this.s.loadLocal("$obj");
       this.s.emitWrapObject();

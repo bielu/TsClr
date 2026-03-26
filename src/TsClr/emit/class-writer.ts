@@ -9,6 +9,7 @@ import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, FUNC3, CLOSURE_ENV } from "./constants";
 import { EmitState } from "./emit-state";
 import { findCapturedVars } from "./closure-analysis";
+import { rewriteSuperCalls } from "./statement-writer";
 
 export class ClassWriter {
   constructor(private s: EmitState) {}
@@ -140,12 +141,16 @@ export class ClassWriter {
       for (const method of normalMethods) {
         const safeName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
         const lambdaName = `$method_${cls.name}_${safeName}_${this.s.functionCounter++}`;
+        // Rewrite super.method() calls to use the superclass name (a module-level static field)
+        const methodBody = cls.superClass && cls.superClass.kind === "Identifier"
+          ? rewriteSuperCalls(method.body, cls.superClass.name)
+          : method.body;
         this.s.pendingFunctions.push({
           name: lambdaName,
           decl: {
             kind: "FunctionDecl", name: lambdaName,
             params: method.params,
-            body: method.body,
+            body: methodBody,
             isArrow: false, isGenerator: method.isGenerator ?? false, isAsync: method.isAsync ?? false,
             closureCaptures: [], strategy: DYNAMIC,
           }

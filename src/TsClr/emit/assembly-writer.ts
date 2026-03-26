@@ -11,6 +11,16 @@ import { EmitState } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
 import { ClassWriter } from "./class-writer";
 import { findCapturedVars } from "./closure-analysis";
+import { rewriteSuperCalls } from "./statement-writer";
+
+const GLOBAL_NAMES = new Set([
+  "console", "Math", "globalThis", "undefined", "NaN", "Infinity",
+  "isNaN", "isFinite", "parseInt", "parseFloat",
+  "Object", "Array", "Function", "String", "Number", "Boolean",
+  "Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError",
+  "JSON", "Date", "RegExp", "Map", "Set", "WeakMap", "WeakSet",
+  "Promise", "Symbol", "Proxy", "Reflect", "WeakRef",
+]);
 
 const NODE_BUILTINS = new Set([
   "fs", "path", "os", "http", "http2", "https", "net", "url", "crypto",
@@ -321,7 +331,16 @@ export class AssemblyWriter {
 
         if (stmt.superClass && stmt.superClass.kind === "Identifier") {
           this.s.w.emit(`dup`);
-          this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
+          // Check if superclass is a global name (e.g. Error, TypeError) — resolve from global object
+          if (GLOBAL_NAMES.has(stmt.superClass.name)) {
+            this.s.emitRealmCurrent();
+            this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
+            this.s.emitWrapObject();
+            this.s.w.emit(`ldstr "${escapeILString(stmt.superClass.name)}"`);
+            this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+          } else {
+            this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
+          }
           this.s.w.emit(`ldstr "prototype"`);
           this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
           this.s.emitSetPrototype();
@@ -332,6 +351,47 @@ export class AssemblyWriter {
 
         this.s.emitWrapObject();
         this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+
+        // Install instance methods on the prototype (needed for super.method() and prototype chain)
+        if (stmt.methods.length > 0) {
+          // Load prototype: ClassName.prototype
+          this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+          this.s.w.emit(`ldstr "prototype"`);
+          this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+
+          for (const method of stmt.methods) {
+            if (method.name.startsWith("$getter$") || method.name.startsWith("$setter$")) continue;
+            const safeName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
+            const protoLambda = `$proto_${stmt.name}_${safeName}_${this.s.functionCounter++}`;
+            const methodBody = stmt.superClass && stmt.superClass.kind === "Identifier"
+              ? rewriteSuperCalls(method.body, stmt.superClass.name)
+              : method.body;
+            this.s.pendingFunctions.push({
+              name: protoLambda,
+              decl: {
+                kind: "FunctionDecl",
+                name: protoLambda,
+                params: method.params,
+                body: methodBody,
+                isArrow: false, isGenerator: method.isGenerator ?? false, isAsync: method.isAsync ?? false,
+                closureCaptures: [],
+                strategy: DYNAMIC,
+              }
+            });
+
+            this.s.w.emit(`dup`);
+            this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+            this.s.w.emit(`ldnull`);
+            this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(protoLambda)}(${JSV}, ${JSV}[])`);
+            this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+            this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+            this.s.w.emit(`ldc.i4 ${method.params.length}`);
+            this.s.emitNewJSFunctionFromStack();
+            this.s.emitWrapObject();
+            this.s.emitSetPropAndPop();
+          }
+          this.s.w.emit(`pop`); // pop prototype
+        }
 
         // Initialize static properties on the constructor
         if (stmt.staticProperties && stmt.staticProperties.length > 0) {

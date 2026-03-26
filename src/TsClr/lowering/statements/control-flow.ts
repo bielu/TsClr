@@ -122,17 +122,43 @@ export const switchStatementLowerer: StatementLowerer = {
 
     stmts.push({ kind: "VarDecl", name: tmpName, declKind: "const", init: discriminant, strategy: DYNAMIC });
 
-    let defaultBody: IRStatement[] | null = null;
-    const cases: { test: IRExpression | null; body: IRStatement[] }[] = [];
+    // Build raw case list preserving fall-through info
+    const rawCases: { test: IRExpression | null; body: IRStatement[]; hasBreak: boolean }[] = [];
 
     for (const clause of s.caseBlock.clauses) {
-      // Filter out break statements — the if-else chain doesn't need them
-      const body = ctx.lowerStatements(clause.statements)
-        .filter((s): s is IRStatement => s !== null && s.kind !== "Break");
-      if (ts.isDefaultClause(clause)) {
-        defaultBody = body;
+      const allStmts = ctx.lowerStatements(clause.statements)
+        .filter((s): s is IRStatement => s !== null);
+      const hasBreak = allStmts.some(s => s.kind === "Break");
+      const body = allStmts.filter(s => s.kind !== "Break");
+      rawCases.push({
+        test: ts.isDefaultClause(clause) ? null : ctx.lowerExpression(clause.expression),
+        body,
+        hasBreak,
+      });
+    }
+
+    // Build effective bodies with fall-through support.
+    // Work backwards: if a case has no break, its effective body = own body + next case's effective body.
+    // tailBody always holds the current case's effective body, because the previous case may fall through.
+    const effectiveBodies: IRStatement[][] = new Array(rawCases.length);
+    let tailBody: IRStatement[] = [];
+    for (let i = rawCases.length - 1; i >= 0; i--) {
+      if (rawCases[i].hasBreak) {
+        effectiveBodies[i] = [...rawCases[i].body];
       } else {
-        cases.push({ test: ctx.lowerExpression(clause.expression), body });
+        effectiveBodies[i] = [...rawCases[i].body, ...tailBody];
+      }
+      tailBody = effectiveBodies[i];
+    }
+
+    // Separate cases and default
+    let defaultBody: IRStatement[] | null = null;
+    const cases: { test: IRExpression; body: IRStatement[] }[] = [];
+    for (let i = 0; i < rawCases.length; i++) {
+      if (rawCases[i].test === null) {
+        defaultBody = effectiveBodies[i];
+      } else {
+        cases.push({ test: rawCases[i].test!, body: effectiveBodies[i] });
       }
     }
 
@@ -145,7 +171,7 @@ export const switchStatementLowerer: StatementLowerer = {
         condition: {
           kind: "BinaryOp" as const, op: "===", strategy: DYNAMIC,
           left: { kind: "Identifier" as const, name: tmpName, binding: "local" as const, strategy: DYNAMIC },
-          right: c.test!,
+          right: c.test,
         },
         then: { kind: "Block" as const, body: c.body },
         else_: current,
