@@ -37,38 +37,50 @@ export const functionDeclarationLowerer: StatementLowerer = {
  *           }
  */
 export function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
-  // Convert return statements to just execute the expression (for yield side effects)
-  // without actually returning — let execution fall through to createIterator
+  // Wrap the generator body in a function that receives $yield as a parameter.
+  // The body is NOT executed immediately — it's passed to createLazyIterator
+  // which runs it lazily, pausing at each yield.
+
+  // Rewrite yield expressions: yield X → $yield(X)
+  // $yield will be provided as a parameter to the body function
   const rewrittenBody = rewriteGeneratorReturns(body);
 
-  return [
-    // const $collector = $runtime_createYieldCollector()
+  // Save the original arguments object before wrapping in the body function,
+  // then restore it inside the body so the generator sees the right arguments.
+  const bodyWithArgs: IRStatement[] = [
+    // var arguments = $savedArgs;
     {
-      kind: "VarDecl", name: "$collector", declKind: "const" as const, strategy: DYNAMIC,
-      init: {
-        kind: "Call", strategy: DYNAMIC, thisArg: null,
-        callee: { kind: "Identifier", name: "$runtime_createYieldCollector", binding: "global", strategy: DYNAMIC },
-        args: [],
-      },
+      kind: "VarDecl", name: "arguments", declKind: "var" as const, strategy: DYNAMIC,
+      init: { kind: "Identifier", name: "$savedArgs", binding: "local", strategy: DYNAMIC },
     },
-    // $yield = $runtime_getYieldFn($collector)
-    {
-      kind: "VarDecl", name: "$yield", declKind: "const" as const, strategy: DYNAMIC,
-      init: {
-        kind: "Call", strategy: DYNAMIC, thisArg: null,
-        callee: { kind: "Identifier", name: "$runtime_getYieldFn", binding: "global", strategy: DYNAMIC },
-        args: [{ kind: "Identifier", name: "$collector", binding: "local", strategy: DYNAMIC }],
-      },
-    },
-    // Execute the original body (yield expressions are now $yield() calls)
     ...rewrittenBody,
-    // Return the iterator created from collected values
+  ];
+
+  return [
+    // const $savedArgs = arguments;
+    {
+      kind: "VarDecl", name: "$savedArgs", declKind: "const" as const, strategy: DYNAMIC,
+      init: { kind: "Identifier", name: "arguments", binding: "local", strategy: DYNAMIC },
+    },
+    // return $runtime_createLazyIterator(($yield) => { var arguments = $savedArgs; ...body... }, this)
     {
       kind: "Return",
       value: {
         kind: "Call", strategy: DYNAMIC, thisArg: null,
-        callee: { kind: "Identifier", name: "$runtime_createIterator", binding: "global", strategy: DYNAMIC },
-        args: [{ kind: "Identifier", name: "$collector", binding: "local", strategy: DYNAMIC }],
+        callee: { kind: "Identifier", name: "$runtime_createLazyIterator", binding: "global", strategy: DYNAMIC },
+        args: [
+          // Body function: receives $yield as first arg
+          {
+            kind: "Function", name: "$generatorBody",
+            params: [{ name: "$yield", defaultValue: null, isRest: false }],
+            body: bodyWithArgs,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: [],
+            strategy: DYNAMIC,
+          },
+          // thisArg
+          { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC },
+        ],
       },
     },
   ];

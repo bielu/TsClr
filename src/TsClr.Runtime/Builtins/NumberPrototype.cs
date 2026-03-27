@@ -18,9 +18,16 @@ public class NumberPrototype : ICreatePrototype
         var proto = realm.NumberPrototype;
         JSBindingRegistry.InstallPrototypeMethods(proto, typeof(NumberPrototype));
 
-        // Number constructor — Number(x) converts to number
+        // Number constructor — Number(x) converts to number, new Number(x) creates wrapper
         var numberCtor = new JSFunction(
             (_, args) => args.Length > 0 ? JSValue.FromDouble(args[0].ToNumber()) : JSValue.FromDouble(0),
+            (args, _) =>
+            {
+                var val = args.Length > 0 ? args[0].ToNumber() : 0.0;
+                var obj = new JSObject { Prototype = proto };
+                obj.SetInternalSlot("[[PrimitiveValue]]", (object)JSValue.FromDouble(val));
+                return JSValue.FromObject(obj);
+            },
             "Number", 1);
         numberCtor.TsClrSet("prototype", JSValue.FromObject(proto));
 

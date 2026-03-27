@@ -47,6 +47,10 @@ public class JSObject
 
     public virtual JSValue ToPrimitive(string hint = "default")
     {
+        // 0. Check for [[PrimitiveValue]] internal slot (wrapper objects: new Boolean/Number/String)
+        if (_internalSlots != null && _internalSlots.TryGetValue("[[PrimitiveValue]]", out var pv))
+            return (JSValue)pv;
+
         // 1. Check @@toPrimitive first (ES §7.1.1)
         var toPrimKey = "@@sym:" + JSSymbol.ToPrimitive.SymbolId;
         var exoticToPrim = GetOwnPropertyDescriptor(toPrimKey)?.Value ?? JSValue.Undefined;
@@ -60,9 +64,10 @@ public class JSObject
         }
 
         // 2. OrdinaryToPrimitive: try valueOf/toString based on hint
-        var methodNames = hint == "number"
-            ? new[] { "valueOf", "toString" }
-            : new[] { "toString", "valueOf" };
+        // Per ES spec §7.1.1: "default" and "number" → valueOf first; "string" → toString first
+        var methodNames = hint == "string"
+            ? new[] { "toString", "valueOf" }
+            : new[] { "valueOf", "toString" };
 
         foreach (var name in methodNames)
         {

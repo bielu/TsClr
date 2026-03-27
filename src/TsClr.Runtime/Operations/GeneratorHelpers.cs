@@ -3,16 +3,14 @@ using TsClr.Runtime.CilBinding;
 namespace TsClr.Runtime.Operations;
 
 /// <summary>
-/// Generator support: provides a JSObject that implements the iterator protocol
-/// using a list of yielded values collected from a generator body.
-///
-/// For MVP: generators eagerly collect all yield values by running the body
-/// with a special $yield callback. Full lazy generators need C# state machines.
+/// Generator support: provides a JSObject that implements the iterator protocol.
+/// Uses thread-based coroutines to lazily execute the generator body.
+/// The body only runs when .next() is called, pausing at each yield.
 /// </summary>
 public static class GeneratorHelpers
 {
     /// <summary>
-    /// Create an iterator object from a list of yielded values.
+    /// Create an iterator object from a list of yielded values (eager mode — legacy).
     /// </summary>
     public static JSValue CreateIterator(JSValue yieldedValues)
     {
@@ -39,6 +37,105 @@ public static class GeneratorHelpers
 
         // Also make it iterable (for for-of support) via Symbol.iterator
         var selfFn = new JSNativeFunction((thisArg, __) => thisArg, "[Symbol.iterator]");
+        iterator.TsClrSet(JSValue.FromSymbol(JSSymbol.Iterator), JSValue.FromObject(selfFn));
+
+        return iterator;
+    }
+
+    /// <summary>
+    /// Create a lazy iterator from a generator body function.
+    /// The body function receives a $yield callback. Execution is paused at each
+    /// yield point and resumed on the next .next() call using thread synchronization.
+    /// </summary>
+    public static JSValue CreateLazyIterator(JSValue bodyFn, JSValue thisArg)
+    {
+        var realm = Environment.Realm.Current;
+        var iterator = realm.CreateObject();
+
+        // Synchronization: bodyReady = body can run, nextReady = .next() can return
+        var bodyReady = new System.Threading.SemaphoreSlim(0, 1);
+        var nextReady = new System.Threading.SemaphoreSlim(0, 1);
+
+        JSValue yieldedValue = JSValue.Undefined;
+        bool done = false;
+        bool started = false;
+
+        // The yield function: called from the body to yield a value
+        var yieldFn = new JSNativeFunction((_, args) =>
+        {
+            yieldedValue = args.Length > 0 ? args[0] : JSValue.Undefined;
+            nextReady.Release();    // Signal that a value is ready
+            bodyReady.Wait();       // Wait for next .next() call
+            return JSValue.Undefined;
+        }, "$yield");
+
+        void StartBody()
+        {
+            // Capture the current closure environment so the generator
+            // body thread can access the same closures
+            var capturedEnv = CilBinding.ClosureEnv.Current;
+
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                // Restore closure environment on this thread
+                if (capturedEnv != null) CilBinding.ClosureEnv.Push(capturedEnv);
+                try
+                {
+                    bodyReady.Wait(); // Wait for first .next()
+                    bodyFn.Call(thisArg, [JSValue.FromObject(yieldFn)]);
+                }
+                catch { /* generator body threw — treat as done */ }
+                finally
+                {
+                    done = true;
+                    if (capturedEnv != null) CilBinding.ClosureEnv.Pop();
+                    nextReady.Release(); // Signal completion
+                }
+            });
+            started = true;
+        }
+
+        iterator.DefineMethod("next", (_, __) =>
+        {
+            var result = realm.CreateObject();
+            if (done)
+            {
+                result.TsClrSet("value", JSValue.Undefined);
+                result.TsClrSet("done", JSValue.True);
+                return result;
+            }
+
+            if (!started) StartBody();
+
+            bodyReady.Release();    // Resume or start the body
+            nextReady.Wait();       // Wait for yield or completion
+
+            if (done)
+            {
+                result.TsClrSet("value", JSValue.Undefined);
+                result.TsClrSet("done", JSValue.True);
+            }
+            else
+            {
+                result.TsClrSet("value", yieldedValue);
+                result.TsClrSet("done", JSValue.False);
+            }
+            return result;
+        });
+
+        iterator.DefineMethod("return", (_, args) =>
+        {
+            done = true;
+            var result = realm.CreateObject();
+            result.TsClrSet("value", args.Length > 0 ? args[0] : JSValue.Undefined);
+            result.TsClrSet("done", JSValue.True);
+            // Unblock body thread if waiting
+            try { bodyReady.Release(); } catch { }
+            return result;
+        });
+
+        // Make it iterable via Symbol.iterator
+        var selfFn = new JSNativeFunction((self, __) => self, "[Symbol.iterator]");
         iterator.TsClrSet(JSValue.FromSymbol(JSSymbol.Iterator), JSValue.FromObject(selfFn));
 
         return iterator;

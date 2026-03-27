@@ -72,6 +72,10 @@ const CIL_RESERVED = new Set([
   "fault", "record", "extern", "import", "export", "namespace",
   "assert", "literal", "flag", "label", "at", "on", "in", "out",
   "is", "as", "to", "from", "with", "this", "base", "ref",
+  "array", "by", "cil", "managed", "unmanaged", "runtime",
+  "vararg", "unsigned", "signed", "char", "int8", "int16", "int32", "int64",
+  "float32", "float64", "uint8", "uint16", "uint32", "uint64",
+  "extends", "implements", "family", "famandassem", "famorassem",
 ]);
 
 /** Sanitize a name for use as a CIL identifier */

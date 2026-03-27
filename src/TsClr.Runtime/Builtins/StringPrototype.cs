@@ -11,7 +11,15 @@ public class StringPrototype : ICreatePrototype
 {
     public static void Register(Environment.Realm realm)
     {
-        var stringCtor = new JSFunction(StringConstructor, "String", 1);
+        var stringCtor = new JSFunction(StringConstructor, (args, _) =>
+        {
+            var val = args.Length > 0 ? args[0].ToStringJS() : "";
+            var obj = new JSObject { Prototype = realm.StringPrototype };
+            obj.SetInternalSlot("[[PrimitiveValue]]", (object)JSValue.FromString(val));
+            // Set length property like native String wrapper
+            obj.TsClrSet("length", (double)val.Length);
+            return JSValue.FromObject(obj);
+        }, "String", 1);
         stringCtor.TsClrSet("prototype", realm.StringPrototype);
         stringCtor.DefineMethod("fromCharCode", FromCharCode, 1);
         stringCtor.DefineMethod("fromCodePoint", FromCodePoint, 1);
@@ -240,10 +248,16 @@ public class StringPrototype : ICreatePrototype
 
         // String search — replace first occurrence only
         var search = searchArg.ToStringJS();
-        var repl = replArg.ToStringJS();
         var idx = s.IndexOf(search, StringComparison.Ordinal);
         if (idx < 0) return JSValue.FromString(s);
-        return JSValue.FromString(s[..idx] + repl + s[(idx + search.Length)..]);
+        if (replArg.IsCallable)
+        {
+            var matchArgs = new JSValue[] { JSValue.FromString(search), JSValue.FromDouble(idx), JSValue.FromString(s) };
+            var repl = replArg.Call(JSValue.Undefined, matchArgs).ToStringJS();
+            return JSValue.FromString(s[..idx] + repl + s[(idx + search.Length)..]);
+        }
+        var replStr = replArg.ToStringJS();
+        return JSValue.FromString(s[..idx] + replStr + s[(idx + search.Length)..]);
     }
 
     [JSExport(ExpectedArgsLength =2)]
