@@ -25,11 +25,20 @@ export const variableStatementLowerer: StatementLowerer = {
       }
       if (!ts.isIdentifier(decl.name)) continue;
 
+      let init = decl.initializer ? ctx.lowerExpression(decl.initializer) : null;
+      // Infer function name from variable name: const foo = function() {} → foo.name === "foo"
+      if (init && init.kind === "Function" && !init.name) {
+        init = { ...init, name: decl.name.text };
+      }
+      // Also infer for arrow functions
+      if (init && init.kind === "Function" && init.isArrow && (init.name === null || init.name === "")) {
+        init = { ...init, name: decl.name.text };
+      }
       stmts.push({
         kind: "VarDecl",
         name: decl.name.text,
         declKind,
-        init: decl.initializer ? ctx.lowerExpression(decl.initializer) : null,
+        init,
         strategy: ctx.getStrategy(decl.name),
       });
     }

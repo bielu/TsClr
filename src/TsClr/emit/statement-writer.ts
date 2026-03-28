@@ -905,7 +905,7 @@ export class StatementWriter implements StatementHandler {
             closureCaptures: methodCaptures,
             strategy: DYNAMIC,
           });
-          this.s.emitSetPropAndPop();
+          this.s.emitSetPropNonEnum(); // class methods are non-enumerable per ES spec
         }
       }
 

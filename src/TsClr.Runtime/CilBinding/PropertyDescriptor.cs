@@ -14,6 +14,12 @@ public class PropertyDescriptor
     public JSFunction? Getter { get; set; }
     public JSFunction? Setter { get; set; }
 
+    // Track which fields were explicitly set (for merge behavior in DefineOwnProperty)
+    public bool HasWritable { get; set; } = true;
+    public bool HasEnumerable { get; set; } = true;
+    public bool HasConfigurable { get; set; } = true;
+    public bool IsPartial => !HasWritable || !HasEnumerable || !HasConfigurable;
+
     public bool IsDataDescriptor => Value != null || Getter == null && Setter == null;
     public bool IsAccessorDescriptor => Getter != null || Setter != null;
 

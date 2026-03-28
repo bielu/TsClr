@@ -461,23 +461,20 @@ public class ObjectStatics : ICreatePrototype
         if (valueVal.Type != JSType.Undefined || obj.TsClrHas("value"))
             desc.Value = valueVal;
 
-        var writableVal = obj.TsClrGet("writable");
-        if (writableVal.Type != JSType.Undefined || obj.TsClrHas("writable"))
-            desc.Writable = writableVal.ToBoolean();
-        else
-            desc.Writable = false;
+        var hasWritable = obj.TsClrHas("writable");
+        if (hasWritable)
+            desc.Writable = obj.TsClrGet("writable").ToBoolean();
+        desc.HasWritable = hasWritable;
 
-        var enumerableVal = obj.TsClrGet("enumerable");
-        if (enumerableVal.Type != JSType.Undefined || obj.TsClrHas("enumerable"))
-            desc.Enumerable = enumerableVal.ToBoolean();
-        else
-            desc.Enumerable = false;
+        var hasEnumerable = obj.TsClrHas("enumerable");
+        if (hasEnumerable)
+            desc.Enumerable = obj.TsClrGet("enumerable").ToBoolean();
+        desc.HasEnumerable = hasEnumerable;
 
-        var configurableVal = obj.TsClrGet("configurable");
-        if (configurableVal.Type != JSType.Undefined || obj.TsClrHas("configurable"))
-            desc.Configurable = configurableVal.ToBoolean();
-        else
-            desc.Configurable = false;
+        var hasConfigurable = obj.TsClrHas("configurable");
+        if (hasConfigurable)
+            desc.Configurable = obj.TsClrGet("configurable").ToBoolean();
+        desc.HasConfigurable = hasConfigurable;
 
         var getVal = obj.TsClrGet("get");
         if (getVal.AsFunction() is { } getter)

@@ -388,7 +388,7 @@ export class AssemblyWriter {
             this.s.w.emit(`ldc.i4 ${method.params.length}`);
             this.s.emitNewJSFunctionFromStack();
             this.s.emitWrapObject();
-            this.s.emitSetPropAndPop();
+            this.s.emitSetPropNonEnum(); // class prototype methods are non-enumerable per ES spec
           }
           this.s.w.emit(`pop`); // pop prototype
         }

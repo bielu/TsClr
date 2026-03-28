@@ -303,6 +303,13 @@ public readonly struct JSValue
         return false;
     }
 
+    /// <summary>Set a property as non-enumerable (for class prototype methods per ES spec)</summary>
+    public static void SetPropNonEnum(JSValue self, string key, JSValue value)
+    {
+        if (self.Type == JSType.Object && self._ref is JSObject obj)
+            obj.DefineOwnProperty(key, PropertyDescriptor.Data(value, writable: true, enumerable: false, configurable: true));
+    }
+
     public static bool HasPropStr(JSValue self, string key)
     {
         if (self.Type == JSType.Object) return ((JSObject)self._ref!).TsClrHas(key);

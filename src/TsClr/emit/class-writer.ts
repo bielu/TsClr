@@ -167,7 +167,7 @@ export class ClassWriter {
           this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
           this.s.emitCreateJSFunction(this.s.currentModuleClass, lambdaName, method.name, method.params.length);
           this.s.emitWrapObject();
-          this.s.emitSetPropAndPop();
+          this.s.emitSetPropNonEnum(); // class methods are non-enumerable per ES spec
         }
       }
 

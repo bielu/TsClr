@@ -3,6 +3,7 @@ import type { IRExpression, IRObjectProperty, IRParam, IRStatement } from "../..
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 import { wrapReturnsInPromise } from "../async-helpers";
+import { wrapGeneratorBody } from "../statements/functions";
 
 export const objectLiteralLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isObjectLiteralExpression(node),
@@ -25,13 +26,17 @@ export const objectLiteralLowerer: ExpressionLowerer = {
           ? ctx.lowerExpression((prop.name as ts.ComputedPropertyName).expression) : name;
         let body = prop.body ? ctx.lowerStatements(prop.body.statements) : [];
         body = ctx.injectParamDestructuring(prop.parameters, body);
+        const methodIsGenerator = !!prop.asteriskToken;
+        const methodIsAsync = !!prop.modifiers?.some((m: ts.ModifierLike) => m.kind === ts.SyntaxKind.AsyncKeyword);
+        if (methodIsAsync) body = wrapReturnsInPromise(body);
+        if (methodIsGenerator) body = wrapGeneratorBody(body);
         properties.push({
           key,
           value: {
             kind: "Function", name: isComputed ? "<computed>" : name,
             params: ctx.lowerParams(prop.parameters), body,
-            isArrow: false, isGenerator: !!prop.asteriskToken,
-            isAsync: !!prop.modifiers?.some((m: ts.ModifierLike) => m.kind === ts.SyntaxKind.AsyncKeyword),
+            isArrow: false, isGenerator: methodIsGenerator,
+            isAsync: methodIsAsync,
             closureCaptures: [], strategy: DYNAMIC,
           },
           isComputed, isSpread: false,
@@ -80,14 +85,16 @@ export const functionExpressionLowerer: ExpressionLowerer = {
     }
     body = ctx.injectParamDestructuring(n.parameters, body);
     const isAsync = !!n.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
+    const isGenerator = !!n.asteriskToken;
     if (isAsync) body = wrapReturnsInPromise(body);
+    if (isGenerator) body = wrapGeneratorBody(body);
     return {
       kind: "Function",
       name: ts.isFunctionExpression(n) ? (n.name?.text ?? null) : null,
       params: ctx.lowerParams(n.parameters),
       body,
       isArrow: ts.isArrowFunction(n),
-      isGenerator: !!n.asteriskToken,
+      isGenerator,
       isAsync,
       closureCaptures: [], strategy: DYNAMIC,
     };

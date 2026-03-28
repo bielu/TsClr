@@ -202,12 +202,42 @@ public class JSObject
 
     public bool DefineOwnProperty(string key, PropertyDescriptor desc)
     {
-        Properties[key] = desc;
+        // If property already exists, merge: only overwrite fields explicitly set in desc
+        if (Properties.TryGetValue(key, out var existing) && desc.IsPartial)
+        {
+            if (desc.Value != null) existing.Value = desc.Value;
+            if (desc.HasWritable) existing.Writable = desc.Writable;
+            if (desc.HasEnumerable) existing.Enumerable = desc.Enumerable;
+            if (desc.HasConfigurable) existing.Configurable = desc.Configurable;
+            if (desc.Getter != null) existing.Getter = desc.Getter;
+            if (desc.Setter != null) existing.Setter = desc.Setter;
+        }
+        else
+        {
+            Properties[key] = desc;
+        }
         return true;
     }
 
     public string[] OwnPropertyKeys()
-        => Properties.Keys.ToArray();
+    {
+        // ES spec §9.1.11.1: integer indices first (ascending), then strings (insertion order), then symbols
+        var keys = Properties.Keys.ToArray();
+        var intKeys = new List<string>();
+        var strKeys = new List<string>();
+        foreach (var key in keys)
+        {
+            if (key.Length > 0 && key[0] != '@' && uint.TryParse(key, out _))
+                intKeys.Add(key);
+            else
+                strKeys.Add(key);
+        }
+        intKeys.Sort((a, b) => uint.Parse(a).CompareTo(uint.Parse(b)));
+        var result = new string[intKeys.Count + strKeys.Count];
+        intKeys.CopyTo(result, 0);
+        strKeys.CopyTo(result, intKeys.Count);
+        return result;
+    }
 
     public IEnumerable<KeyValuePair<string, PropertyDescriptor>> OwnPropertyEntries()
         => Properties.Entries;

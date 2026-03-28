@@ -223,6 +223,11 @@ export class EmitState {
     this.w.emit(`pop`);
   }
 
+  /** SetProp as non-enumerable (for class prototype methods) — stack: [obj, name, value] */
+  emitSetPropNonEnum(): void {
+    this.w.emit(`call void ${JSV}::SetPropNonEnum(${JSV}, string, ${JSV})`);
+  }
+
   /** Call SetPropJSV(JSValue, JSValue, JSValue) and pop the bool result */
   emitSetPropJSVAndPop(): void {
     this.w.emit(`call bool ${JSV}::SetPropJSV(${JSV}, ${JSV}, ${JSV})`);
