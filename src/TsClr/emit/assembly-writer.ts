@@ -293,8 +293,23 @@ export class AssemblyWriter {
         this.s.w.emit(`ldc.i4.0`);
         this.s.emitNewJSFunctionFromStack();
 
-        // Install static methods on the constructor function
+        // Separate static methods from static accessors
+        const staticAccessors = new Map<string, { getter?: typeof stmt.staticMethods[0]; setter?: typeof stmt.staticMethods[0] }>();
+        const normalStaticMethods: typeof stmt.staticMethods = [];
         for (const sm of stmt.staticMethods) {
+          if (sm.name.startsWith("$getter$") || sm.name.startsWith("$setter$")) {
+            const isGetter = sm.name.startsWith("$getter$");
+            const realName = sm.name.slice(8);
+            if (!staticAccessors.has(realName)) staticAccessors.set(realName, {});
+            if (isGetter) staticAccessors.get(realName)!.getter = sm;
+            else staticAccessors.get(realName)!.setter = sm;
+          } else {
+            normalStaticMethods.push(sm);
+          }
+        }
+
+        // Install regular static methods on the constructor function
+        for (const sm of normalStaticMethods) {
           const smLambda = `$static_${stmt.name}_${sm.name}_${this.s.functionCounter++}`;
           this.s.pendingFunctions.push({
             name: smLambda,
@@ -321,6 +336,56 @@ export class AssemblyWriter {
           this.s.emitNewJSFunctionFromStack();
           this.s.emitWrapObject();
           this.s.emitSetPropAndPop();
+        }
+
+        // Install static accessor properties (get/set) using DefineAccessor
+        for (const [name, acc] of staticAccessors) {
+          this.s.w.emit(`dup`);
+          this.s.emitWrapObject();
+          this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+          if (acc.getter) {
+            const gLambda = `$static_${stmt.name}_get_${name}_${this.s.functionCounter++}`;
+            this.s.pendingFunctions.push({
+              name: gLambda,
+              decl: {
+                kind: "FunctionDecl", name: gLambda,
+                params: acc.getter.params, body: acc.getter.body,
+                isArrow: false, isGenerator: false, isAsync: false,
+                closureCaptures: [], strategy: DYNAMIC,
+              }
+            });
+            this.s.w.emit(`ldnull`);
+            this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(gLambda)}(${JSV}, ${JSV}[])`);
+            this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+            this.s.w.emit(`ldstr "get ${escapeILString(name)}"`);
+            this.s.w.emit(`ldc.i4.0`);
+            this.s.emitNewJSFunctionFromStack();
+            this.s.emitWrapObject();
+          } else {
+            this.s.emitLoadUndefined();
+          }
+          if (acc.setter) {
+            const sLambda = `$static_${stmt.name}_set_${name}_${this.s.functionCounter++}`;
+            this.s.pendingFunctions.push({
+              name: sLambda,
+              decl: {
+                kind: "FunctionDecl", name: sLambda,
+                params: acc.setter.params, body: acc.setter.body,
+                isArrow: false, isGenerator: false, isAsync: false,
+                closureCaptures: [], strategy: DYNAMIC,
+              }
+            });
+            this.s.w.emit(`ldnull`);
+            this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(sLambda)}(${JSV}, ${JSV}[])`);
+            this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+            this.s.w.emit(`ldstr "set ${escapeILString(name)}"`);
+            this.s.w.emit(`ldc.i4.1`);
+            this.s.emitNewJSFunctionFromStack();
+            this.s.emitWrapObject();
+          } else {
+            this.s.emitLoadUndefined();
+          }
+          this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
         }
 
         // Set up prototype object on constructor

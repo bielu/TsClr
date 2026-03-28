@@ -47,7 +47,7 @@ public static class GeneratorHelpers
     /// The body function receives a $yield callback. Execution is paused at each
     /// yield point and resumed on the next .next() call using thread synchronization.
     /// </summary>
-    public static JSValue CreateLazyIterator(JSValue bodyFn, JSValue thisArg)
+    public static JSValue CreateLazyIterator(JSValue bodyFn, JSValue thisArg, JSValue genArgs)
     {
         var realm = Environment.Realm.Current;
         var iterator = realm.CreateObject();
@@ -82,7 +82,7 @@ public static class GeneratorHelpers
                 try
                 {
                     bodyReady.Wait(); // Wait for first .next()
-                    bodyFn.Call(thisArg, [JSValue.FromObject(yieldFn)]);
+                    bodyFn.Call(thisArg, [JSValue.FromObject(yieldFn), genArgs]);
                 }
                 catch { /* generator body threw — treat as done */ }
                 finally

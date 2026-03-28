@@ -950,6 +950,75 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emit(`pop`);
     }
 
+    // Install static methods on the constructor
+    if (cls.staticMethods && cls.staticMethods.length > 0) {
+      const staticAccessors = new Map<string, { getter?: typeof cls.staticMethods[0]; setter?: typeof cls.staticMethods[0] }>();
+      const normalStatics: typeof cls.staticMethods = [];
+      for (const sm of cls.staticMethods) {
+        if (sm.name.startsWith("$getter$") || sm.name.startsWith("$setter$")) {
+          const isGetter = sm.name.startsWith("$getter$");
+          const realName = sm.name.slice(8);
+          if (!staticAccessors.has(realName)) staticAccessors.set(realName, {});
+          if (isGetter) staticAccessors.get(realName)!.getter = sm;
+          else staticAccessors.get(realName)!.setter = sm;
+        } else {
+          normalStatics.push(sm);
+        }
+      }
+
+      for (const sm of normalStatics) {
+        this.s.loadLocal(cls.name);
+        this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
+        this.s.expressions.emit({
+          kind: "Function", name: sm.name,
+          params: sm.params, body: sm.body,
+          isArrow: false, isGenerator: sm.isGenerator ?? false, isAsync: sm.isAsync ?? false,
+          closureCaptures: [], strategy: DYNAMIC,
+        });
+        this.s.emitSetPropAndPop();
+      }
+
+      for (const [name, acc] of staticAccessors) {
+        this.s.loadLocal(cls.name);
+        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        if (acc.getter) {
+          this.s.expressions.emit({
+            kind: "Function", name: `get ${name}`,
+            params: acc.getter.params, body: acc.getter.body,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: [], strategy: DYNAMIC,
+          });
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        if (acc.setter) {
+          this.s.expressions.emit({
+            kind: "Function", name: `set ${name}`,
+            params: acc.setter.params, body: acc.setter.body,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: [], strategy: DYNAMIC,
+          });
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+      }
+    }
+
+    // Install static properties on the constructor
+    if (cls.staticProperties && cls.staticProperties.length > 0) {
+      for (const sp of cls.staticProperties) {
+        this.s.loadLocal(cls.name);
+        this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
+        if (sp.init) {
+          this.s.expressions.emit(sp.init);
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        this.s.emitSetPropAndPop();
+      }
+    }
+
     // Sync to ClosureEnv if captured
     if (this.s.capturedVars.has(cls.name) && this.s.locals.has("$env")) {
       this.s.syncVarToEnv(cls.name);

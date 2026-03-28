@@ -562,7 +562,8 @@ export class ExpressionWriter implements ExpressionHandler {
       "$runtime_createLazyIterator": () => {
         this.emit(call.args[0]); // body function
         this.emit(call.args[1]); // thisArg
-        this.s.w.emit(`call ${JSV} ${GENERATOR_HELPERS}::CreateLazyIterator(${JSV}, ${JSV})`);
+        this.emit(call.args[2]); // arguments
+        this.s.w.emit(`call ${JSV} ${GENERATOR_HELPERS}::CreateLazyIterator(${JSV}, ${JSV}, ${JSV})`);
       },
       "$runtime_createYieldCollector": () => {
         this.s.emitCreateArray();
