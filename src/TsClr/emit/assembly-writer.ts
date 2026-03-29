@@ -348,9 +348,15 @@ export class AssemblyWriter {
 
         // Install static accessor properties (get/set) using DefineAccessor
         for (const [name, acc] of staticAccessors) {
+          const isComputedAcc = !!(acc.getter?.isComputed || acc.setter?.isComputed);
+          const computedKey = acc.getter?.computedKey || acc.setter?.computedKey;
           this.s.w.emit(`dup`);
           this.s.emitWrapObject();
-          this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+          if (isComputedAcc && computedKey) {
+            this.s.expressions.emit(computedKey);
+          } else {
+            this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+          }
           if (acc.getter) {
             const gLambda = `$static_${stmt.name}_get_${name}_${this.s.functionCounter++}`;
             this.s.pendingFunctions.push({
@@ -393,7 +399,11 @@ export class AssemblyWriter {
           } else {
             this.s.emitLoadUndefined();
           }
-          this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+          if (isComputedAcc && computedKey) {
+            this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+          } else {
+            this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+          }
         }
 
         // Set up prototype object on constructor

@@ -932,11 +932,17 @@ export class StatementWriter implements StatementHandler {
 
       // Install accessor properties (get/set) using DefineAccessor
       for (const [name, acc] of accessors) {
+        const isComputedAccessor = !!(acc.getter?.isComputed || acc.setter?.isComputed);
+        const computedKey = acc.getter?.computedKey || acc.setter?.computedKey;
         // Load prototype as JSValue for DefineAccessor
         this.s.loadLocal(cls.name);
         this.s.w.emit(`ldstr "prototype"`);
         this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        if (isComputedAccessor && computedKey) {
+          this.s.expressions.emit(computedKey);
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        }
         if (acc.getter) {
           const body = hasSuperClass ? rewriteSuperCalls(acc.getter.body, superVarName) : acc.getter.body;
           const getterRefs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
@@ -965,7 +971,11 @@ export class StatementWriter implements StatementHandler {
         } else {
           this.s.emitLoadUndefined();
         }
-        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+        if (isComputedAccessor && computedKey) {
+          this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+        } else {
+          this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+        }
       }
 
       this.s.w.emit(`pop`);
@@ -1008,8 +1018,14 @@ export class StatementWriter implements StatementHandler {
       }
 
       for (const [name, acc] of staticAccessors) {
+        const isComputedSAcc = !!(acc.getter?.isComputed || acc.setter?.isComputed);
+        const computedSKey = acc.getter?.computedKey || acc.setter?.computedKey;
         this.s.loadLocal(cls.name);
-        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        if (isComputedSAcc && computedSKey) {
+          this.s.expressions.emit(computedSKey);
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        }
         if (acc.getter) {
           this.s.expressions.emit({
             kind: "Function", name: `get ${name}`,
@@ -1030,7 +1046,11 @@ export class StatementWriter implements StatementHandler {
         } else {
           this.s.emitLoadUndefined();
         }
-        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+        if (isComputedSAcc && computedSKey) {
+          this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+        } else {
+          this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+        }
       }
     }
 

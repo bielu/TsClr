@@ -60,12 +60,16 @@ public static class GeneratorHelpers
         bool done = false;
         bool started = false;
 
+        bool isReturnValue = false;
+
         // The yield function: called from the body to yield a value
+        // Second arg (if truthy) marks this as a return value (done: true)
         var yieldFn = new JSNativeFunction((_, args) =>
         {
             yieldedValue = args.Length > 0 ? args[0] : JSValue.Undefined;
+            isReturnValue = args.Length > 1 && args[1].ToBoolean();
             nextReady.Release();    // Signal that a value is ready
-            bodyReady.Wait();       // Wait for next .next() call
+            if (!isReturnValue) bodyReady.Wait(); // Wait for next .next() call (unless returning)
             return JSValue.Undefined;
         }, "$yield");
 
@@ -87,9 +91,12 @@ public static class GeneratorHelpers
                 catch { /* generator body threw — treat as done */ }
                 finally
                 {
-                    done = true;
                     if (capturedEnv != null) CilBinding.ClosureEnv.Pop();
-                    nextReady.Release(); // Signal completion
+                    if (!isReturnValue) {
+                        // Only signal if not already signaled by a return-yield
+                        done = true;
+                        nextReady.Release();
+                    }
                 }
             });
             started = true;
@@ -110,10 +117,12 @@ public static class GeneratorHelpers
             bodyReady.Release();    // Resume or start the body
             nextReady.Wait();       // Wait for yield or completion
 
-            if (done)
+            if (done || isReturnValue)
             {
-                result.TsClrSet("value", JSValue.Undefined);
+                done = true;
+                result.TsClrSet("value", isReturnValue ? yieldedValue : JSValue.Undefined);
                 result.TsClrSet("done", JSValue.True);
+                isReturnValue = false;
             }
             else
             {

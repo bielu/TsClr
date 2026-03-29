@@ -107,11 +107,18 @@ const CREATE_ITERATOR_RETURN: IRStatement = {
 function rewriteGeneratorReturn(stmt: IRStatement, out: IRStatement[]): void {
   if (stmt.kind === "Return") {
     if (stmt.value) {
-      // Execute the return expression (which may contain $yield calls) as a side effect
-      out.push({ kind: "ExpressionStmt", expression: stmt.value });
+      // Store the return value so the iterator can use it as the final {value: X, done: true}
+      out.push({
+        kind: "ExpressionStmt",
+        expression: {
+          kind: "Call", strategy: DYNAMIC, thisArg: null,
+          callee: { kind: "Identifier", name: "$yield", binding: "local", strategy: DYNAMIC },
+          args: [stmt.value, { kind: "Literal", value: true, strategy: DYNAMIC }],
+        },
+      });
     }
-    // Return the iterator
-    out.push(CREATE_ITERATOR_RETURN);
+    // Just return — the body function exit signals completion to the iterator
+    out.push({ kind: "Return", value: null });
     return;
   }
   // Recurse into compound statements

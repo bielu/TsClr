@@ -80,6 +80,10 @@ public static partial class JSRuntime
         }
     }
 
+    /// <summary>DefineAccessor with a JSValue key (for computed property names)</summary>
+    public static void DefineAccessorJSV(JSValue obj, JSValue key, JSValue getter, JSValue setter)
+        => DefineAccessor(obj, key.ToStringJS(), getter, setter);
+
     // === Arguments object ===
     public static JSValue CreateArgumentsObject(JSValue[] args)
     {

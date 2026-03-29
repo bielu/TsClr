@@ -88,6 +88,7 @@ export const classExpressionLowerer: ExpressionLowerer = {
         if (isStatic) staticMethods.push(method); else methods.push(method);
       } else if (ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)) {
         const isGetter = ts.isGetAccessorDeclaration(member);
+        const isCompAcc = ts.isComputedPropertyName(member.name);
         const memberName = ts.isPrivateIdentifier(member.name)
           ? manglePropertyName(member.name)
           : member.name.getText();
@@ -95,7 +96,8 @@ export const classExpressionLowerer: ExpressionLowerer = {
           name: (isGetter ? "$getter$" : "$setter$") + memberName,
           params: isGetter ? [] : ctx.lowerParams(member.parameters),
           body: member.body ? ctx.lowerStatements(member.body.statements) : [],
-          isComputed: false,
+          isComputed: isCompAcc,
+          computedKey: isCompAcc ? ctx.lowerExpression((member.name as ts.ComputedPropertyName).expression) : null,
         };
         if (isStatic) staticMethods.push(method); else methods.push(method);
       } else if (ts.isPropertyDeclaration(member)) {

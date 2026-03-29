@@ -35,7 +35,9 @@ public class Realm
         // FunctionPrototype must be initialized BEFORE any other prototypes,
         // because creating methods (JSNativeFunction) sets their [[Prototype]]
         // to FunctionPrototype for call/apply/bind support.
-        FunctionPrototype = new JSObject();
+        // Function.prototype is a special callable object (ES §20.2.3)
+        // Using JSNativeFunction so typeof returns "function"
+        FunctionPrototype = new CilBinding.JSNativeFunction((_, __) => CilBinding.JSValue.Undefined, "");
         FunctionPrototype.Prototype = ObjectPrototype;
 
         ArrayPrototype = Builtins.ArrayPrototype.Create();
