@@ -571,6 +571,27 @@ export const expressionStatementLowerer: StatementLowerer = {
               },
             },
           });
+        } else if (ts.isArrayLiteralExpression(el)) {
+          // Nested array destructuring: [[a, b]] = [[1, 2]]
+          const nestedTmp = ctx.tmpName("nda");
+          stmts.push({ kind: "VarDecl", name: nestedTmp, declKind: "const" as const, strategy: DYNAMIC, init: elemAccess });
+          for (let j = 0; j < el.elements.length; j++) {
+            const nestedEl = el.elements[j];
+            if (ts.isOmittedExpression(nestedEl)) continue;
+            const nestedAccess: IRExpression = {
+              kind: "ElementAccess", strategy: DYNAMIC,
+              object: { kind: "Identifier", name: nestedTmp, binding: "local", strategy: DYNAMIC },
+              index: { kind: "Literal", value: j, strategy: DYNAMIC },
+            };
+            stmts.push({
+              kind: "ExpressionStmt",
+              expression: {
+                kind: "Assignment", op: "=", strategy: DYNAMIC,
+                target: ctx.lowerExpression(nestedEl),
+                value: nestedAccess,
+              },
+            });
+          }
         } else {
           stmts.push({
             kind: "ExpressionStmt",

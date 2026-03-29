@@ -3,6 +3,73 @@ import type { IRStatement, IRExpression } from "../../ir/nodes";
 import type { LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 
+/** Lower nested array destructuring from an already-lowered IR expression */
+function lowerNestedArrayDestructuring(
+  pattern: ts.ArrayBindingPattern,
+  source: IRExpression,
+  declKind: "let" | "const" | "var",
+  stmts: IRStatement[],
+  ctx: LoweringContext,
+): void {
+  const tmp = ctx.tmpName("narr");
+  stmts.push({ kind: "VarDecl", name: tmp, declKind, strategy: DYNAMIC, init: source });
+  for (let i = 0; i < pattern.elements.length; i++) {
+    const el = pattern.elements[i];
+    if (ts.isOmittedExpression(el)) continue;
+    const bindEl = el as ts.BindingElement;
+    const elemAccess: IRExpression = {
+      kind: "ElementAccess", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
+      index: { kind: "Literal", value: i, strategy: DYNAMIC },
+    };
+    if (bindEl.dotDotDotToken && ts.isIdentifier(bindEl.name)) {
+      stmts.push({
+        kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC,
+        init: {
+          kind: "Call", strategy: DYNAMIC,
+          thisArg: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
+          callee: { kind: "PropertyAccess", strategy: DYNAMIC, object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: "slice" },
+          args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
+        },
+      });
+    } else if (ts.isIdentifier(bindEl.name)) {
+      stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: elemAccess, strategy: DYNAMIC });
+    } else if (ts.isArrayBindingPattern(bindEl.name)) {
+      lowerNestedArrayDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
+    } else if (ts.isObjectBindingPattern(bindEl.name)) {
+      lowerNestedObjectDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
+    }
+  }
+}
+
+/** Lower nested object destructuring from an already-lowered IR expression */
+function lowerNestedObjectDestructuring(
+  pattern: ts.ObjectBindingPattern,
+  source: IRExpression,
+  declKind: "let" | "const" | "var",
+  stmts: IRStatement[],
+  ctx: LoweringContext,
+): void {
+  const tmp = ctx.tmpName("nobj");
+  stmts.push({ kind: "VarDecl", name: tmp, declKind, strategy: DYNAMIC, init: source });
+  for (const prop of pattern.elements) {
+    if (ts.isOmittedExpression(prop)) continue;
+    const key = prop.propertyName ? prop.propertyName.getText() : (prop.name as ts.Identifier).text;
+    const propAccess: IRExpression = {
+      kind: "PropertyAccess", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
+      property: key,
+    };
+    if (ts.isIdentifier(prop.name)) {
+      stmts.push({ kind: "VarDecl", name: prop.name.text, declKind, init: propAccess, strategy: DYNAMIC });
+    } else if (ts.isArrayBindingPattern(prop.name)) {
+      lowerNestedArrayDestructuring(prop.name, propAccess, declKind, stmts, ctx);
+    } else if (ts.isObjectBindingPattern(prop.name)) {
+      lowerNestedObjectDestructuring(prop.name, propAccess, declKind, stmts, ctx);
+    }
+  }
+}
+
 /** Lower object destructuring pattern to a series of property accesses */
 export function lowerObjectDestructuring(
   pattern: ts.ObjectBindingPattern,
@@ -108,6 +175,8 @@ export function lowerObjectDestructuringFromIdent(
       const nestedTmp = ctx.tmpName("nest");
       stmts.push({ kind: "VarDecl", name: nestedTmp, declKind, init: value, strategy: DYNAMIC });
       lowerObjectDestructuringFromIdent(el.name, nestedTmp, declKind, stmts, ctx);
+    } else if (ts.isArrayBindingPattern(el.name)) {
+      lowerNestedArrayDestructuring(el.name, value, declKind, stmts, ctx);
     }
   }
 }
@@ -149,6 +218,10 @@ export function lowerArrayDestructuringFromIdent(
       };
       if (ts.isIdentifier(bindEl.name)) {
         stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: elemAccess, strategy: DYNAMIC });
+      } else if (ts.isArrayBindingPattern(bindEl.name)) {
+        lowerNestedArrayDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
+      } else if (ts.isObjectBindingPattern(bindEl.name)) {
+        lowerNestedObjectDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
       }
     }
   }
@@ -196,7 +269,14 @@ export function lowerArrayDestructuring(
         index: { kind: "Literal", value: i, strategy: DYNAMIC },
       };
       if (ts.isIdentifier(bindEl.name)) {
-        stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: elemAccess, strategy: DYNAMIC });
+        const initExpr = bindEl.initializer
+          ? { kind: "BinaryOp" as const, op: "??" as const, strategy: DYNAMIC, left: elemAccess, right: ctx.lowerExpression(bindEl.initializer) }
+          : elemAccess;
+        stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: initExpr, strategy: DYNAMIC });
+      } else if (ts.isArrayBindingPattern(bindEl.name)) {
+        lowerNestedArrayDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
+      } else if (ts.isObjectBindingPattern(bindEl.name)) {
+        lowerNestedObjectDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
       }
     }
   }

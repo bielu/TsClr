@@ -251,19 +251,56 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
         if (ts.isBinaryExpression(elem) && elem.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
           target = ctx.lowerExpression(elem.left);
           defaultValue = ctx.lowerExpression(elem.right);
-        } else if (ts.isArrayLiteralExpression(elem) || ts.isObjectLiteralExpression(elem)) {
-          // Nested destructuring: [[a, b]] = [[1, 2]]
-          // Lower as: $nested = $tmp[i]; then destructure $nested
-          const nestedTmp = `$destruct_${_destructTmpId++}`;
-          const nestedAssign: ts.BinaryExpression = {
-            kind: ts.SyntaxKind.BinaryExpression,
-            left: elem,
-            operatorToken: { kind: ts.SyntaxKind.EqualsToken } as any,
-            right: { kind: ts.SyntaxKind.Identifier, text: nestedTmp } as any,
-          } as any;
-          // For now, just assign the element value directly
-          target = ctx.lowerExpression(elem);
-          defaultValue = null;
+        } else if (ts.isArrayLiteralExpression(elem)) {
+          // Nested array destructuring: [[a, b]] = [[1, 2]]
+          // Use a VarDecl to store the intermediate result, avoiding stack issues
+          const nestedTmpVar = `$dnest_${_destructTmpId++}`;
+          // Push as a special "VarDecl" assignment — the IIFE body will include this
+          assignments.push({
+            kind: "VarDecl" as any, name: nestedTmpVar, declKind: "const", strategy: DYNAMIC,
+            init: {
+              kind: "ElementAccess", strategy: DYNAMIC,
+              object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC },
+              index: { kind: "Literal", value: i, strategy: DYNAMIC },
+            },
+          } as any);
+          for (let j = 0; j < elem.elements.length; j++) {
+            const nestedElem = elem.elements[j];
+            if (ts.isOmittedExpression(nestedElem)) continue;
+            const nestedTarget = ctx.lowerExpression(nestedElem);
+            assignments.push({
+              kind: "Assignment", op: "=", strategy: DYNAMIC,
+              target: nestedTarget,
+              value: {
+                kind: "ElementAccess", strategy: DYNAMIC,
+                object: { kind: "Identifier", name: nestedTmpVar, binding: "local", strategy: DYNAMIC },
+                index: { kind: "Literal", value: j, strategy: DYNAMIC },
+              },
+            });
+          }
+          continue;
+        } else if (ts.isObjectLiteralExpression(elem)) {
+          // Nested object destructuring in array: [{x, y}] = [{x: 1, y: 2}]
+          const nestedTmpVar = `$dnest_${_destructTmpId++}`;
+          assignments.push({
+            kind: "VarDecl" as any, name: nestedTmpVar, declKind: "const", strategy: DYNAMIC,
+            init: {
+              kind: "ElementAccess", strategy: DYNAMIC,
+              object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC },
+              index: { kind: "Literal", value: i, strategy: DYNAMIC },
+            },
+          } as any);
+          for (const prop of elem.properties) {
+            if (ts.isShorthandPropertyAssignment(prop)) {
+              const name = prop.name.getText();
+              assignments.push({
+                kind: "Assignment", op: "=", strategy: DYNAMIC,
+                target: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
+                value: { kind: "PropertyAccess", object: { kind: "Identifier", name: nestedTmpVar, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC },
+              });
+            }
+          }
+          continue;
         } else {
           target = ctx.lowerExpression(elem);
         }
@@ -298,7 +335,7 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
   // Wrap in a Call to an IIFE that performs the destructuring
   // ($tmp => { x = $tmp.x; y = $tmp.y; return $tmp; })(rhs)
   const body: any[] = [
-    ...assignments.map(a => ({ kind: "ExpressionStmt", expression: a })),
+    ...assignments.map(a => (a as any).kind === "VarDecl" ? a : ({ kind: "ExpressionStmt", expression: a })),
     { kind: "Return", value: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC } },
   ];
 
