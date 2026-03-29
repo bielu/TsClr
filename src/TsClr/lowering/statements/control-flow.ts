@@ -447,6 +447,23 @@ export const throwStatementLowerer: StatementLowerer = {
   },
 };
 
+/** Collect let/const variable names from a block of statements (including nested Blocks) */
+function collectBlockScopedNames(stmts: IRStatement[]): string[] {
+  const names: string[] = [];
+  function walk(list: IRStatement[]) {
+    for (const stmt of list) {
+      if (!stmt) continue;
+      if (stmt.kind === "VarDecl" && (stmt.declKind === "let" || stmt.declKind === "const")) {
+        names.push(stmt.name);
+      } else if (stmt.kind === "Block") {
+        walk(stmt.body);
+      }
+    }
+  }
+  walk(stmts);
+  return names;
+}
+
 export const tryStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isTryStatement(node),
   lower: (node, ctx) => {
@@ -464,9 +481,33 @@ export const tryStatementLowerer: StatementLowerer = {
       catchParam = uniqueName;
     }
 
+    let tryBlock = ctx.lowerStatements(s.tryBlock.statements);
+
+    // Rename let/const declarations in try block to avoid leaking into catch/finally (block scoping)
+    const blockScopedNames = collectBlockScopedNames(tryBlock);
+    if (blockScopedNames.length > 0) {
+      const renames = new Map<string, string>();
+      for (const name of blockScopedNames) {
+        renames.set(name, ctx.tmpName("try_" + name));
+      }
+      tryBlock = tryBlock.map(stmt => { if (stmt) renameRefsInStmt(stmt, renames); return stmt; });
+      // Also rename the VarDecl names themselves (recursing into Blocks)
+      function renameDeclNames(stmts: IRStatement[]) {
+        for (const stmt of stmts) {
+          if (!stmt) continue;
+          if (stmt.kind === "VarDecl" && renames.has(stmt.name)) {
+            (stmt as any).name = renames.get(stmt.name)!;
+          } else if (stmt.kind === "Block") {
+            renameDeclNames(stmt.body);
+          }
+        }
+      }
+      renameDeclNames(tryBlock);
+    }
+
     return {
       kind: "TryCatchFinally",
-      tryBlock: ctx.lowerStatements(s.tryBlock.statements),
+      tryBlock,
       catchParam,
       catchBlock,
       finallyBlock: s.finallyBlock ? ctx.lowerStatements(s.finallyBlock.statements) : null,
