@@ -751,21 +751,41 @@ export class StatementWriter implements StatementHandler {
     }
 
     // Build property initialization statements
-    const propInits: IRStatement[] = cls.properties.map(p => ({
-      kind: "ExpressionStmt" as const,
-      expression: {
-        kind: "Assignment" as const,
-        op: "=" as const,
-        target: {
-          kind: "PropertyAccess" as const,
-          object: { kind: "Identifier" as const, name: "this", binding: "local", strategy: DYNAMIC },
-          property: p.name,
+    const propInits: IRStatement[] = cls.properties.map(p => {
+      if (p.isComputed && p.computedKey) {
+        // For computed properties like [x] = value, use ElementAccess assignment
+        return {
+          kind: "ExpressionStmt" as const,
+          expression: {
+            kind: "Assignment" as const,
+            op: "=" as const,
+            target: {
+              kind: "ElementAccess" as const,
+              object: { kind: "Identifier" as const, name: "this", binding: "local", strategy: DYNAMIC },
+              index: p.computedKey,
+              strategy: DYNAMIC,
+            },
+            value: p.init ?? { kind: "Identifier" as const, name: "undefined", binding: "global", strategy: DYNAMIC },
+            strategy: DYNAMIC,
+          },
+        };
+      }
+      return {
+        kind: "ExpressionStmt" as const,
+        expression: {
+          kind: "Assignment" as const,
+          op: "=" as const,
+          target: {
+            kind: "PropertyAccess" as const,
+            object: { kind: "Identifier" as const, name: "this", binding: "local", strategy: DYNAMIC },
+            property: p.name,
+            strategy: DYNAMIC,
+          },
+          value: p.init ?? { kind: "Identifier" as const, name: "undefined", binding: "global", strategy: DYNAMIC },
           strategy: DYNAMIC,
         },
-        value: p.init ?? { kind: "Identifier" as const, name: "undefined", binding: "global", strategy: DYNAMIC },
-        strategy: DYNAMIC,
-      },
-    }));
+      };
+    });
 
     // Keep super() as-is — the expression-writer's super handler will use CopyProperties
     const rewrittenBody = hasSuperClass ? rewriteSuperCalls(ctorBody, superVarName) : ctorBody;
@@ -969,14 +989,22 @@ export class StatementWriter implements StatementHandler {
 
       for (const sm of normalStatics) {
         this.s.loadLocal(cls.name);
-        this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
+        if (sm.isComputed && sm.computedKey) {
+          this.s.expressions.emit(sm.computedKey);
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
+        }
         this.s.expressions.emit({
           kind: "Function", name: sm.name,
           params: sm.params, body: sm.body,
           isArrow: false, isGenerator: sm.isGenerator ?? false, isAsync: sm.isAsync ?? false,
           closureCaptures: [], strategy: DYNAMIC,
         });
-        this.s.emitSetPropAndPop();
+        if (sm.isComputed && sm.computedKey) {
+          this.s.emitSetPropJSVAndPop();
+        } else {
+          this.s.emitSetPropAndPop();
+        }
       }
 
       for (const [name, acc] of staticAccessors) {

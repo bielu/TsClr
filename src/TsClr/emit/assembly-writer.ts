@@ -326,7 +326,11 @@ export class AssemblyWriter {
 
           this.s.w.emit(`dup`);
           this.s.emitWrapObject();
-          this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
+          if (sm.isComputed && sm.computedKey) {
+            this.s.expressions.emit(sm.computedKey);
+          } else {
+            this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
+          }
 
           this.s.w.emit(`ldnull`);
           this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(smLambda)}(${JSV}, ${JSV}[])`);
@@ -335,7 +339,11 @@ export class AssemblyWriter {
           this.s.w.emit(`ldc.i4 ${sm.params.length}`);
           this.s.emitNewJSFunctionFromStack();
           this.s.emitWrapObject();
-          this.s.emitSetPropAndPop();
+          if (sm.isComputed && sm.computedKey) {
+            this.s.emitSetPropJSVAndPop();
+          } else {
+            this.s.emitSetPropAndPop();
+          }
         }
 
         // Install static accessor properties (get/set) using DefineAccessor

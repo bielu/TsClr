@@ -92,13 +92,21 @@ export class ClassWriter {
       for (const prop of cls.properties) {
         this.s.loadLocal("$obj");
         this.s.emitWrapObject();
-        this.s.w.emit(`ldstr "${escapeILString(prop.name)}"`);
+        if (prop.isComputed && prop.computedKey) {
+          this.s.expressions.emit(prop.computedKey);
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(prop.name)}"`);
+        }
         if (prop.init) {
           this.s.expressions.emit(prop.init);
         } else {
           this.s.emitLoadUndefined();
         }
-        this.s.emitSetPropAndPop();
+        if (prop.isComputed && prop.computedKey) {
+          this.s.emitSetPropJSVAndPop();
+        } else {
+          this.s.emitSetPropAndPop();
+        }
       }
 
       if (cls.constructor) {

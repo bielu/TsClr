@@ -99,13 +99,15 @@ export const classExpressionLowerer: ExpressionLowerer = {
         };
         if (isStatic) staticMethods.push(method); else methods.push(method);
       } else if (ts.isPropertyDeclaration(member)) {
+        const isComp = ts.isComputedPropertyName(member.name);
         const memberName = ts.isPrivateIdentifier(member.name)
           ? manglePropertyName(member.name)
           : member.name.getText();
         const prop: IRClassProperty = {
           name: memberName,
           init: member.initializer ? ctx.lowerExpression(member.initializer) : null,
-          isComputed: ts.isComputedPropertyName(member.name),
+          isComputed: isComp,
+          computedKey: isComp ? ctx.lowerExpression((member.name as ts.ComputedPropertyName).expression) : null,
         };
         if (isStatic) staticProperties.push(prop); else properties.push(prop);
       }
