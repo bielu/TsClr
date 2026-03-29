@@ -8,6 +8,8 @@ import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, GENERATOR_HELPERS, MODULE_RESOLVER } from "./constants";
 import { EmitState, type ExpressionHandler } from "./emit-state";
+import type { ExpressionEmitContext } from "./expression-emit-context";
+import { OperatorEmitter } from "./expressions/operator-emitter";
 
 // Names that are always resolved from the global object (not module fields)
 const GLOBAL_NAMES = new Set([
@@ -19,11 +21,15 @@ const GLOBAL_NAMES = new Set([
   "Promise", "Symbol", "Proxy", "Reflect", "WeakRef",
 ]);
 
-export class ExpressionWriter implements ExpressionHandler {
-  constructor(private s: EmitState) {}
+export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContext {
+  private operators: OperatorEmitter;
+
+  constructor(public s: EmitState) {
+    this.operators = new OperatorEmitter(this);
+  }
 
   /** Get or create a module-level static string field for a property name constant */
-  private emitPropertyNameLoad(name: string): void {
+  emitPropertyNameLoad(name: string): void {
     if (!this.s.propertyNameConstants.has(name)) {
       const sanitized = name.replace(/[^a-zA-Z0-9_]/g, '_');
       const field = `'$pn_${sanitized}_${this.s.propertyNameConstants.size}'`;
@@ -77,13 +83,13 @@ export class ExpressionWriter implements ExpressionHandler {
         this.emitIdentifier(expr);
         break;
       case "BinaryOp":
-        this.emitBinaryOp(expr);
+        this.operators.emitBinaryOp(expr);
         break;
       case "UnaryOp":
-        this.emitUnaryOp(expr);
+        this.operators.emitUnaryOp(expr);
         break;
       case "UpdateOp":
-        this.emitUpdateOp(expr);
+        this.operators.emitUpdateOp(expr);
         break;
       case "Call":
         this.emitCall(expr);
@@ -290,259 +296,6 @@ export class ExpressionWriter implements ExpressionHandler {
     }
   }
 
-  private emitBinaryOp(expr: { op: string; left: IRExpression; right: IRExpression; strategy: any }): void {
-    // In $fast variant, force static numeric path for arithmetic ops
-    const isStaticNum = this.s.currentFastVariant
-      || (this.s.isEffectivelyFloat64(expr.left) && this.s.isEffectivelyFloat64(expr.right));
-    const ls = expr.left.strategy;
-    const rs = expr.right.strategy;
-    const isStaticStr = ls?.mode === "static" && ls.clrType === "string"
-                     && rs?.mode === "static" && rs.clrType === "string";
-
-    // === Static number path: raw CIL arithmetic ===
-    if (isStaticNum) {
-      const staticArith: Record<string, string> = {
-        "+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem",
-      };
-      const staticCmp: Record<string, string> = {
-        "<": "clt", ">": "cgt",
-      };
-
-      if (staticArith[expr.op]) {
-        this.emitAsFloat64(expr.left);
-        this.emitAsFloat64(expr.right);
-        this.s.w.emit(staticArith[expr.op]);
-        return;
-      }
-      if (expr.op === "**") {
-        this.emitAsFloat64(expr.left);
-        this.emitAsFloat64(expr.right);
-        this.s.w.emit(`call float64 ${SYS_MATH}::Pow(float64, float64)`);
-        return;
-      }
-      if (staticCmp[expr.op]) {
-        this.emitAsFloat64(expr.left);
-        this.emitAsFloat64(expr.right);
-        this.s.w.emit(staticCmp[expr.op]);
-        return;
-      }
-      if (expr.op === "<=") {
-        this.emitAsFloat64(expr.left);
-        this.emitAsFloat64(expr.right);
-        this.s.w.emit(`cgt`);
-        this.s.w.emit(`ldc.i4.0`);
-        this.s.w.emit(`ceq`);
-        return;
-      }
-      if (expr.op === ">=") {
-        this.emitAsFloat64(expr.left);
-        this.emitAsFloat64(expr.right);
-        this.s.w.emit(`clt`);
-        this.s.w.emit(`ldc.i4.0`);
-        this.s.w.emit(`ceq`);
-        return;
-      }
-      if (expr.op === "===" || expr.op === "==") {
-        this.emitAsFloat64(expr.left);
-        this.emitAsFloat64(expr.right);
-        this.s.w.emit(`ceq`);
-        return;
-      }
-      if (expr.op === "!==" || expr.op === "!=") {
-        this.emitAsFloat64(expr.left);
-        this.emitAsFloat64(expr.right);
-        this.s.w.emit(`ceq`);
-        this.s.w.emit(`ldc.i4.0`);
-        this.s.w.emit(`ceq`);
-        return;
-      }
-    }
-
-    // === Static string concat ===
-    if (isStaticStr && expr.op === "+") {
-      this.emitAsString(expr.left);
-      this.emitAsString(expr.right);
-      this.s.w.emit(`call string ${SYS_STRING}::Concat(string, string)`);
-      return;
-    }
-
-    // === Numeric fast path: both operands known numeric — skip ToPrimitive/BigInt ===
-    if (this.s.isKnownNumeric(expr.left) && this.s.isKnownNumeric(expr.right)) {
-      const numericOps: Record<string, string> = {
-        "+": "AddNumeric", "-": "SubtractNumeric", "*": "MultiplyNumeric",
-        "/": "DivideNumeric", "%": "RemainderNumeric",
-      };
-      if (numericOps[expr.op]) {
-        this.emitAsJSValue(expr.left);
-        this.emitAsJSValue(expr.right);
-        this.s.w.emit(`call ${JSV} ${JSRT}::${numericOps[expr.op]}(${JSV}, ${JSV})`);
-        return;
-      }
-    }
-
-    // === Dynamic path: call JSRuntime operations ===
-    this.emitAsJSValue(expr.left);
-    this.emitAsJSValue(expr.right);
-
-    const runtimeOps: Record<string, string> = {
-      "+": "Add", "-": "Subtract", "*": "Multiply", "/": "Divide",
-      "%": "Remainder", "**": "Exponentiate",
-      "<": "LessThan", ">": "GreaterThan",
-      "<=": "LessThanOrEqual", ">=": "GreaterThanOrEqual",
-      "&": "BitwiseAnd", "|": "BitwiseOr", "^": "BitwiseXor",
-      "<<": "LeftShift", ">>": "SignedRightShift", ">>>": "UnsignedRightShift",
-    };
-
-    if (runtimeOps[expr.op]) {
-      this.s.w.emit(`call ${JSV} ${JSRT}::${runtimeOps[expr.op]}(${JSV}, ${JSV})`);
-    } else if (expr.op === "===") {
-      this.s.w.emit(`call bool ${JSRT}::StrictEquals(${JSV}, ${JSV})`);
-      this.s.emitBoxBool();
-    } else if (expr.op === "!==") {
-      this.s.w.emit(`call bool ${JSRT}::StrictEquals(${JSV}, ${JSV})`);
-      this.s.w.emit(`ldc.i4.0`);
-      this.s.w.emit(`ceq`);
-      this.s.emitBoxBool();
-    } else if (expr.op === "==") {
-      this.s.w.emit(`call bool ${JSRT}::AbstractEquals(${JSV}, ${JSV})`);
-      this.s.emitBoxBool();
-    } else if (expr.op === "!=") {
-      this.s.w.emit(`call bool ${JSRT}::AbstractEquals(${JSV}, ${JSV})`);
-      this.s.w.emit(`ldc.i4.0`);
-      this.s.w.emit(`ceq`);
-      this.s.emitBoxBool();
-    } else if (expr.op === ",") {
-      const tmpR = "$comma_r_" + this.s.w.newLabel("");
-      if (!this.s.locals.has(tmpR)) this.s.addLocal(tmpR, JSV);
-      this.s.storeLocal(tmpR); // store right
-      this.s.w.emit(`pop`);        // discard left
-      this.s.loadLocal(tmpR);  // push right back
-    } else if (expr.op === "in") {
-      const tmpKey = "$in_key_" + this.s.w.newLabel("");
-      const tmpObj = "$in_obj_" + this.s.w.newLabel("");
-      if (!this.s.locals.has(tmpKey)) this.s.addLocal(tmpKey, JSV);
-      if (!this.s.locals.has(tmpObj)) this.s.addLocal(tmpObj, JSV);
-      this.s.storeLocal(tmpObj);
-      this.s.storeLocal(tmpKey);
-      this.s.loadLocal(tmpObj);
-      this.s.loadLocal(tmpKey);
-      this.s.w.emit(`call bool ${JSV}::HasPropJSV(${JSV}, ${JSV})`);
-      this.s.emitBoxBool();
-    }
-  }
-
-  private emitUnaryOp(expr: { op: string; operand: IRExpression }): void {
-    if (expr.op === "delete") {
-      if (expr.operand.kind === "PropertyAccess") {
-        this.emit(expr.operand.object);
-        this.emitPropertyNameLoad(expr.operand.property);
-        this.s.emitBoxString();
-        this.s.w.emit(`call bool ${JSV}::DeleteProp(${JSV}, ${JSV})`);
-        this.s.emitBoxBool();
-      } else if (expr.operand.kind === "ElementAccess") {
-        this.emit(expr.operand.object);
-        this.emit(expr.operand.index);
-        this.s.w.emit(`call bool ${JSV}::DeleteProp(${JSV}, ${JSV})`);
-        this.s.emitBoxBool();
-      } else {
-        this.s.emitLoadTrue();
-      }
-      return;
-    }
-
-    this.emit(expr.operand);
-    switch (expr.op) {
-      case "-": this.s.w.emit(`call ${JSV} ${JSRT}::UnaryMinus(${JSV})`); break;
-      case "+": this.s.w.emit(`call ${JSV} ${JSRT}::UnaryPlus(${JSV})`); break;
-      case "!": this.s.w.emit(`call ${JSV} ${JSRT}::LogicalNot(${JSV})`); break;
-      case "~": this.s.w.emit(`call ${JSV} ${JSRT}::BitwiseNot(${JSV})`); break;
-      case "void":
-        this.s.w.emit(`pop`);
-        this.s.emitLoadUndefined();
-        break;
-    }
-  }
-
-  private emitUpdateOp(expr: { op: "++" | "--"; prefix: boolean; operand: IRExpression }): void {
-    if (expr.operand.kind === "PropertyAccess") {
-      this.emitUpdateOpPropertyAccess(expr as any);
-      return;
-    }
-    if (expr.operand.kind !== "Identifier") return;
-
-    const isStatic = this.s.staticNumberLocals.has(expr.operand.name);
-
-    if (isStatic) {
-      if (expr.prefix) {
-        this.s.loadLocal(expr.operand.name);
-        this.s.w.emit(`ldc.r8 ${expr.op === "++" ? "1" : "-1"}`);
-        this.s.w.emit(`add`);
-        this.s.w.emit(`dup`);
-        this.s.storeLocal(expr.operand.name);
-      } else {
-        this.s.loadLocal(expr.operand.name);
-        this.s.w.emit(`dup`);
-        this.s.w.emit(`ldc.r8 ${expr.op === "++" ? "1" : "-1"}`);
-        this.s.w.emit(`add`);
-        this.s.storeLocal(expr.operand.name);
-      }
-    } else {
-      if (expr.prefix) {
-        this.emit(expr.operand);
-        this.s.emitUnboxDouble();
-        this.s.w.emit(`ldc.r8 ${expr.op === "++" ? "1" : "-1"}`);
-        this.s.w.emit(`add`);
-        this.s.emitBoxDouble();
-        this.s.w.emit(`dup`);
-        this.emitStoreTarget(expr.operand);
-      } else {
-        this.emit(expr.operand);
-        this.s.w.emit(`dup`);
-        this.s.emitUnboxDouble();
-        this.s.w.emit(`ldc.r8 ${expr.op === "++" ? "1" : "-1"}`);
-        this.s.w.emit(`add`);
-        this.s.emitBoxDouble();
-        this.emitStoreTarget(expr.operand);
-      }
-    }
-  }
-
-  private emitUpdateOpPropertyAccess(expr: { op: "++" | "--"; prefix: boolean; operand: { kind: "PropertyAccess"; object: IRExpression; property: string } }): void {
-    // For prefix (e.g. ++this.#count): load value, ToNumber, add 1, dup, store back
-    // For postfix (e.g. this.#count++): load value, ToNumber, dup (old), add 1, store back, (old on stack)
-    const delta = expr.op === "++" ? "1" : "-1";
-
-    if (expr.prefix) {
-      // Load current value
-      this.emit(expr.operand.object);
-      this.emitPropertyNameLoad(expr.operand.property);
-      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-      // Compute new value
-      this.s.emitUnboxDouble();
-      this.s.w.emit(`ldc.r8 ${delta}`);
-      this.s.w.emit(`add`);
-      this.s.emitBoxDouble();
-      // Dup for return value, then store back
-      this.s.w.emit(`dup`);
-      this.emitStoreTarget(expr.operand as any);
-    } else {
-      // Load current value and ToNumber
-      this.emit(expr.operand.object);
-      this.emitPropertyNameLoad(expr.operand.property);
-      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-      this.s.emitUnboxDouble();
-      // Dup old numeric value
-      this.s.w.emit(`dup`);
-      // Compute new value
-      this.s.w.emit(`ldc.r8 ${delta}`);
-      this.s.w.emit(`add`);
-      this.s.emitBoxDouble();
-      // Store new value back
-      this.emitStoreTarget(expr.operand as any);
-      // Old numeric value is on stack, box it
-      this.s.emitBoxDouble();
-    }
-  }
 
   private emitCall(call: { callee: IRExpression; thisArg: IRExpression | null; args: IRExpression[] }): void {
     // Runtime helper dispatch — map of $runtime_xxx names to emitters
@@ -1106,7 +859,7 @@ export class ExpressionWriter implements ExpressionHandler {
   }
 
   /** Emit a JSValue[] from expressions. Array left on stack. */
-  private emitJSValueArray(exprs: IRExpression[]): void {
+  emitJSValueArray(exprs: IRExpression[]): void {
     this.s.w.emit(`ldc.i4 ${exprs.length}`);
     this.s.emitNewJSValueArray();
     for (let i = 0; i < exprs.length; i++) {
@@ -1118,7 +871,7 @@ export class ExpressionWriter implements ExpressionHandler {
   }
 
   /** Emit a CallFuncN call. Stack must have [func, thisArg] already. */
-  private emitCallFuncN(argCount: number): void {
+  emitCallFuncN(argCount: number): void {
     const callNames = ["CallFunc0", "CallFunc1", "CallFunc2", "CallFunc3", "CallFunc4", "CallFunc5", "CallFunc6"];
     const params = [JSV, JSV, ...Array(argCount).fill(JSV)].join(", ");
     this.s.w.emit(`call ${JSV} ${JSV}::${callNames[argCount]}(${params})`);

@@ -9,7 +9,7 @@ import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, FUNC3, CLOSURE_ENV } from "./constants";
 import { EmitState } from "./emit-state";
 import { findCapturedVars } from "./closure-analysis";
-import { rewriteSuperCalls } from "./statement-writer";
+import { rewriteSuperCalls } from "./super-rewriter";
 
 export class ClassWriter {
   constructor(private s: EmitState) {}

@@ -1,9 +1,21 @@
+/**
+ * Control flow statement lowering: if, while, do-while, for, for-of, for-in, switch.
+ * Also handles expression statements (including destructuring assignment),
+ * block statements, return, throw, break, continue, labeled statements.
+ *
+ * Try/catch is in ./try-catch.ts
+ * Block-scope utilities are in ./block-scope-utils.ts
+ */
+
 import * as ts from "typescript";
 import type { IRStatement, IRExpression } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
-import { lowerObjectDestructuringFromIdent } from "../expressions/destructuring";
-import { lowerArrayDestructuringFromIdent } from "../expressions/destructuring";
+import { lowerObjectDestructuringFromIdent, lowerArrayDestructuringFromIdent } from "../expressions/destructuring";
+import { markBlockScoped, renameRefsInStmt } from "./block-scope-utils";
+
+// Re-export try-catch lowerer so existing imports from control-flow still work
+export { tryStatementLowerer } from "./try-catch";
 
 export const ifStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isIfStatement(node),
@@ -248,107 +260,7 @@ export const blockStatementLowerer: StatementLowerer = {
   },
 };
 
-let blockScopeCounter = 0;
-
-/**
- * Rename let/const VarDecls inside bare blocks to unique names,
- * and update all Identifier references within the block to match.
- * This prevents block-scoped variables from leaking to outer scopes.
- */
-function markBlockScoped(stmt: IRStatement): void {
-  if (stmt.kind !== "Block") return;
-  const scopeId = blockScopeCounter++;
-  const renames = new Map<string, string>();
-
-  // Collect let/const declarations in this block
-  for (const s of stmt.body) {
-    collectBlockScopedDecls(s, scopeId, renames);
-  }
-
-  // Rename all references within the block
-  if (renames.size > 0) {
-    for (const s of stmt.body) {
-      renameRefsInStmt(s, renames);
-    }
-  }
-}
-
-function collectBlockScopedDecls(stmt: IRStatement, scopeId: number, renames: Map<string, string>): void {
-  if (stmt.kind === "VarDecl" && (stmt.declKind === "let" || stmt.declKind === "const")) {
-    const newName = `${stmt.name}$b${scopeId}`;
-    renames.set(stmt.name, newName);
-    stmt.name = newName;
-    stmt.blockScoped = true;
-  } else if (stmt.kind === "Block") {
-    // Only rename direct children's vars, not nested blocks (they get their own scope)
-    for (const s of stmt.body) {
-      if (s.kind === "VarDecl" && (s.declKind === "let" || s.declKind === "const")) {
-        const newName = `${s.name}$b${scopeId}`;
-        renames.set(s.name, newName);
-        s.name = newName;
-        s.blockScoped = true;
-      }
-    }
-  }
-}
-
-function renameRefsInStmt(stmt: IRStatement, renames: Map<string, string>): void {
-  switch (stmt.kind) {
-    case "ExpressionStmt": renameRefsInExpr(stmt.expression, renames); break;
-    case "Return": if (stmt.value) renameRefsInExpr(stmt.value, renames); break;
-    case "VarDecl": if (stmt.init) renameRefsInExpr(stmt.init, renames); break;
-    case "Block": for (const s of stmt.body) renameRefsInStmt(s, renames); break;
-    case "If":
-      renameRefsInExpr(stmt.condition, renames);
-      renameRefsInStmt(stmt.then, renames);
-      if (stmt.else_) renameRefsInStmt(stmt.else_, renames);
-      break;
-    case "While": case "DoWhile":
-      renameRefsInExpr(stmt.condition, renames);
-      renameRefsInStmt(stmt.body, renames);
-      break;
-    case "For":
-      if (stmt.init) renameRefsInStmt(stmt.init, renames);
-      if (stmt.condition) renameRefsInExpr(stmt.condition, renames);
-      if (stmt.update) renameRefsInExpr(stmt.update, renames);
-      renameRefsInStmt(stmt.body, renames);
-      break;
-    case "ForOf":
-      renameRefsInExpr(stmt.iterable, renames);
-      renameRefsInStmt(stmt.body, renames);
-      break;
-    case "Throw": renameRefsInExpr(stmt.value, renames); break;
-    case "TryCatchFinally":
-      for (const s of stmt.tryBlock) renameRefsInStmt(s, renames);
-      if (stmt.catchBlock) for (const s of stmt.catchBlock) renameRefsInStmt(s, renames);
-      if (stmt.finallyBlock) for (const s of stmt.finallyBlock) renameRefsInStmt(s, renames);
-      break;
-  }
-}
-
-function renameRefsInExpr(expr: any, renames: Map<string, string>): void {
-  if (!expr) return;
-  if (expr.kind === "Identifier" && renames.has(expr.name)) {
-    expr.name = renames.get(expr.name)!;
-    return;
-  }
-  // Recurse into sub-expressions
-  for (const key of Object.keys(expr)) {
-    const val = expr[key];
-    if (val && typeof val === "object" && val.kind) {
-      renameRefsInExpr(val, renames);
-    }
-    if (Array.isArray(val)) {
-      for (const item of val) {
-        if (item && typeof item === "object") {
-          if (item.kind) renameRefsInExpr(item, renames);
-          if (item.value && typeof item.value === "object" && item.value.kind) renameRefsInExpr(item.value, renames);
-          if (item.key && typeof item.key === "object" && item.key.kind) renameRefsInExpr(item.key, renames);
-        }
-      }
-    }
-  }
-}
+// Block scope utilities imported from ./block-scope-utils.ts
 
 /** Lower a block of statements, handling `using` declarations by wrapping in try/finally */
 function lowerBlockWithUsing(statements: ts.NodeArray<ts.Statement> | readonly ts.Statement[], ctx: LoweringContext): IRStatement {
@@ -447,73 +359,7 @@ export const throwStatementLowerer: StatementLowerer = {
   },
 };
 
-/** Collect let/const variable names from a block of statements (including nested Blocks) */
-function collectBlockScopedNames(stmts: IRStatement[]): string[] {
-  const names: string[] = [];
-  function walk(list: IRStatement[]) {
-    for (const stmt of list) {
-      if (!stmt) continue;
-      if (stmt.kind === "VarDecl" && (stmt.declKind === "let" || stmt.declKind === "const")) {
-        names.push(stmt.name);
-      } else if (stmt.kind === "Block") {
-        walk(stmt.body);
-      }
-    }
-  }
-  walk(stmts);
-  return names;
-}
-
-export const tryStatementLowerer: StatementLowerer = {
-  isMatch: (node) => ts.isTryStatement(node),
-  lower: (node, ctx) => {
-    const s = node as ts.TryStatement;
-    const originalCatchParam = s.catchClause?.variableDeclaration?.name
-      ? (s.catchClause.variableDeclaration.name as ts.Identifier).text : null;
-    let catchBlock = s.catchClause ? ctx.lowerStatements(s.catchClause.block.statements) : null;
-    let catchParam = originalCatchParam;
-
-    // Rename catch parameter to avoid shadowing outer variables (block scoping)
-    if (catchParam && catchBlock) {
-      const uniqueName = ctx.tmpName("catch_" + catchParam);
-      const renames = new Map<string, string>([[catchParam, uniqueName]]);
-      for (const stmt of catchBlock) renameRefsInStmt(stmt, renames);
-      catchParam = uniqueName;
-    }
-
-    let tryBlock = ctx.lowerStatements(s.tryBlock.statements);
-
-    // Rename let/const declarations in try block to avoid leaking into catch/finally (block scoping)
-    const blockScopedNames = collectBlockScopedNames(tryBlock);
-    if (blockScopedNames.length > 0) {
-      const renames = new Map<string, string>();
-      for (const name of blockScopedNames) {
-        renames.set(name, ctx.tmpName("try_" + name));
-      }
-      tryBlock = tryBlock.map(stmt => { if (stmt) renameRefsInStmt(stmt, renames); return stmt; });
-      // Also rename the VarDecl names themselves (recursing into Blocks)
-      function renameDeclNames(stmts: IRStatement[]) {
-        for (const stmt of stmts) {
-          if (!stmt) continue;
-          if (stmt.kind === "VarDecl" && renames.has(stmt.name)) {
-            (stmt as any).name = renames.get(stmt.name)!;
-          } else if (stmt.kind === "Block") {
-            renameDeclNames(stmt.body);
-          }
-        }
-      }
-      renameDeclNames(tryBlock);
-    }
-
-    return {
-      kind: "TryCatchFinally",
-      tryBlock,
-      catchParam,
-      catchBlock,
-      finallyBlock: s.finallyBlock ? ctx.lowerStatements(s.finallyBlock.statements) : null,
-    };
-  },
-};
+// Try/catch lowerer is in ./try-catch.ts (re-exported above)
 
 export const expressionStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isExpressionStatement(node),

@@ -1,0 +1,315 @@
+/**
+ * Local class declaration emission.
+ * Handles class declarations inside function bodies (class expressions via IIFE).
+ * Manages constructor, prototype methods, accessors, static members, and super calls.
+ */
+
+import type { IRStatement, IRFunctionDecl, IRClassDecl } from "../ir/nodes";
+import { DYNAMIC } from "../ir/nodes";
+import { rewriteSuperCalls } from "./super-rewriter";
+import { escapeILString, sanitizeName } from "./il-writer";
+import { JSV, JSRT } from "./constants";
+import { EmitState } from "./emit-state";
+
+/** Collect all Identifier names referenced in an IR tree */
+function collectRefs(stmts: any[]): Set<string> {
+  const refs = new Set<string>();
+  const walk = (node: any) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.kind === 'Identifier') refs.add(node.name);
+    for (const key of Object.keys(node)) {
+      const val = node[key];
+      if (Array.isArray(val)) val.forEach(walk);
+      else if (val && typeof val === 'object' && val.kind) walk(val);
+    }
+  };
+  stmts.forEach(walk);
+  return refs;
+}
+
+export class LocalClassEmitter {
+  constructor(
+    private s: EmitState,
+    private emitLocalFunctionDecl: (fn: IRFunctionDecl) => void,
+  ) {}
+
+  emit(cls: IRClassDecl): void {
+    const ctorBody = cls.constructor?.body ?? [];
+    const ctorParams = cls.constructor?.params ?? [];
+    const hasSuperClass = cls.superClass !== null;
+    const superVarName = `$super_${cls.name}_${this.s.functionCounter++}`;
+
+    if (hasSuperClass) {
+      if (!this.s.locals.has(superVarName)) this.s.addLocal(superVarName, JSV);
+      this.s.expressions.emit(cls.superClass!);
+      this.s.storeLocal(superVarName);
+    }
+
+    const propInits = this.buildPropertyInits(cls);
+    const rewrittenBody = hasSuperClass ? rewriteSuperCalls(ctorBody, superVarName) : ctorBody;
+
+    if (hasSuperClass && !this.s.moduleVarNames.has(superVarName)) {
+      this.s.moduleVarNames.add(superVarName);
+      this.s.deferredStaticFields.push(`.field public static ${JSV} ${sanitizeName(superVarName)}`);
+      this.s.loadLocal(superVarName);
+      this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(superVarName)}`);
+    }
+
+    const allLocalCaptures = this.buildLocalCaptures(hasSuperClass, superVarName);
+
+    // Build and emit constructor
+    const ctorFullBody = [...propInits, ...rewrittenBody];
+    const ctorCaptures = this.buildCtorCaptures(ctorFullBody, allLocalCaptures, superVarName);
+    const ctorDecl: IRFunctionDecl = {
+      kind: "FunctionDecl", name: cls.name, params: ctorParams,
+      body: ctorFullBody, isArrow: false, isGenerator: false, isAsync: false,
+      closureCaptures: ctorCaptures, strategy: DYNAMIC,
+    };
+    this.emitLocalFunctionDecl(ctorDecl);
+
+    // Prototype chain
+    if (hasSuperClass) {
+      this.s.loadLocal(cls.name);
+      this.s.w.emit(`ldstr "prototype"`);
+      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      this.s.loadLocal(superVarName);
+      this.s.w.emit(`ldstr "prototype"`);
+      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      this.s.w.emit(`call void [TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime::SetPrototypeOf(${JSV}, ${JSV})`);
+    }
+
+    this.emitPrototypeMethods(cls, hasSuperClass, superVarName, allLocalCaptures);
+    this.emitStaticMembers(cls);
+
+    if (this.s.capturedVars.has(cls.name) && this.s.locals.has("$env")) {
+      this.s.syncVarToEnv(cls.name);
+    }
+  }
+
+  private buildPropertyInits(cls: IRClassDecl): IRStatement[] {
+    return cls.properties.map(p => {
+      if (p.isComputed && p.computedKey) {
+        return {
+          kind: "ExpressionStmt" as const,
+          expression: {
+            kind: "Assignment" as const, op: "=" as const,
+            target: {
+              kind: "ElementAccess" as const,
+              object: { kind: "Identifier" as const, name: "this", binding: "local", strategy: DYNAMIC },
+              index: p.computedKey, strategy: DYNAMIC,
+            },
+            value: p.init ?? { kind: "Identifier" as const, name: "undefined", binding: "global", strategy: DYNAMIC },
+            strategy: DYNAMIC,
+          },
+        };
+      }
+      return {
+        kind: "ExpressionStmt" as const,
+        expression: {
+          kind: "Assignment" as const, op: "=" as const,
+          target: {
+            kind: "PropertyAccess" as const,
+            object: { kind: "Identifier" as const, name: "this", binding: "local", strategy: DYNAMIC },
+            property: p.name, strategy: DYNAMIC,
+          },
+          value: p.init ?? { kind: "Identifier" as const, name: "undefined", binding: "global", strategy: DYNAMIC },
+          strategy: DYNAMIC,
+        },
+      };
+    });
+  }
+
+  private buildLocalCaptures(hasSuperClass: boolean, superVarName: string): string[] {
+    const allLocalCaptures: string[] = hasSuperClass ? [superVarName] : [];
+    if (this.s.locals.has("$env") && !this.s.isInModuleInit) {
+      for (const [name] of this.s.capturedVars) {
+        if (name === "this" || name === "arguments") continue;
+        if (this.s.locals.has(name) && !this.s.moduleVarNames.has(name)) {
+          allLocalCaptures.push(name);
+        }
+      }
+      for (const name of this.s.readsClosure) {
+        if (name === "this" || name === "arguments") continue;
+        if (!allLocalCaptures.includes(name) && this.s.closureSlotMap.has(name)) {
+          allLocalCaptures.push(name);
+        }
+      }
+    }
+    return allLocalCaptures;
+  }
+
+  private buildCtorCaptures(ctorFullBody: IRStatement[], allLocalCaptures: string[], superVarName: string): string[] {
+    if (this.s.readsClosure.length > 0 && this.s.locals.has("$env") && this.s.capturedVars.size > 0) {
+      const ctorRefs = collectRefs(ctorFullBody);
+      const readsFromOuter = new Set(this.s.readsClosure);
+      return allLocalCaptures.filter(n =>
+        ctorRefs.has(n) && (readsFromOuter.has(n) || n === superVarName)
+      );
+    }
+    return [];
+  }
+
+  private emitPrototypeMethods(cls: IRClassDecl, hasSuperClass: boolean, superVarName: string, allLocalCaptures: string[]): void {
+    if (cls.methods.length === 0) return;
+
+    const { normalMethods, accessors } = this.separateAccessors(cls.methods);
+
+    this.s.loadLocal(cls.name);
+    this.s.w.emit(`ldstr "prototype"`);
+    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+
+    for (const method of normalMethods) {
+      this.s.w.emit(`dup`);
+      const methodBody = hasSuperClass ? rewriteSuperCalls(method.body, superVarName) : method.body;
+      const methodRefs = allLocalCaptures.length > 0 ? collectRefs(methodBody) : new Set<string>();
+      const methodCaptures = allLocalCaptures.filter(n => methodRefs.has(n) && n !== superVarName);
+      if (method.isComputed && method.computedKey) {
+        this.s.expressions.emit(method.computedKey);
+        this.s.expressions.emit({
+          kind: "Function", name: method.name, params: method.params,
+          body: methodBody, isArrow: false, isGenerator: method.isGenerator ?? false,
+          isAsync: method.isAsync ?? false, closureCaptures: methodCaptures, strategy: DYNAMIC,
+        });
+        this.s.emitSetPropJSVAndPop();
+      } else {
+        this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+        this.s.expressions.emit({
+          kind: "Function", name: method.name, params: method.params,
+          body: methodBody, isArrow: false, isGenerator: method.isGenerator ?? false,
+          isAsync: method.isAsync ?? false, closureCaptures: methodCaptures, strategy: DYNAMIC,
+        });
+        this.s.emitSetPropNonEnum();
+      }
+    }
+
+    this.emitAccessors(accessors, hasSuperClass, superVarName, allLocalCaptures, cls.name);
+    this.s.w.emit(`pop`);
+  }
+
+  private emitAccessors(
+    accessors: Map<string, { getter?: any; setter?: any }>,
+    hasSuperClass: boolean, superVarName: string,
+    allLocalCaptures: string[], className: string,
+  ): void {
+    for (const [name, acc] of accessors) {
+      const isComputedAccessor = !!(acc.getter?.isComputed || acc.setter?.isComputed);
+      const computedKey = acc.getter?.computedKey || acc.setter?.computedKey;
+
+      this.s.loadLocal(className);
+      this.s.w.emit(`ldstr "prototype"`);
+      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      if (isComputedAccessor && computedKey) {
+        this.s.expressions.emit(computedKey);
+      } else {
+        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+      }
+
+      for (const type of ["getter", "setter"] as const) {
+        const accMethod = acc[type];
+        if (accMethod) {
+          const body = hasSuperClass ? rewriteSuperCalls(accMethod.body, superVarName) : accMethod.body;
+          const refs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
+          const captures = allLocalCaptures.filter(n => refs.has(n) && n !== superVarName);
+          this.s.expressions.emit({
+            kind: "Function", name: `${type === "getter" ? "get" : "set"} ${name}`,
+            params: accMethod.params, body,
+            isArrow: false, isGenerator: false, isAsync: false,
+            closureCaptures: captures, strategy: DYNAMIC,
+          });
+        } else {
+          this.s.emitLoadUndefined();
+        }
+      }
+
+      if (isComputedAccessor && computedKey) {
+        this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+      } else {
+        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+      }
+    }
+  }
+
+  private emitStaticMembers(cls: IRClassDecl): void {
+    if (cls.staticMethods && cls.staticMethods.length > 0) {
+      const { normalMethods: normalStatics, accessors: staticAccessors } = this.separateAccessors(cls.staticMethods);
+
+      for (const sm of normalStatics) {
+        this.s.loadLocal(cls.name);
+        if (sm.isComputed && sm.computedKey) {
+          this.s.expressions.emit(sm.computedKey);
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
+        }
+        this.s.expressions.emit({
+          kind: "Function", name: sm.name, params: sm.params, body: sm.body,
+          isArrow: false, isGenerator: sm.isGenerator ?? false,
+          isAsync: sm.isAsync ?? false, closureCaptures: [], strategy: DYNAMIC,
+        });
+        if (sm.isComputed && sm.computedKey) {
+          this.s.emitSetPropJSVAndPop();
+        } else {
+          this.s.emitSetPropAndPop();
+        }
+      }
+
+      for (const [name, acc] of staticAccessors) {
+        const isComputedSAcc = !!(acc.getter?.isComputed || acc.setter?.isComputed);
+        const computedSKey = acc.getter?.computedKey || acc.setter?.computedKey;
+        this.s.loadLocal(cls.name);
+        if (isComputedSAcc && computedSKey) {
+          this.s.expressions.emit(computedSKey);
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        }
+        for (const type of ["getter", "setter"] as const) {
+          const accMethod = acc[type];
+          if (accMethod) {
+            this.s.expressions.emit({
+              kind: "Function", name: `${type === "getter" ? "get" : "set"} ${name}`,
+              params: accMethod.params, body: accMethod.body,
+              isArrow: false, isGenerator: false, isAsync: false,
+              closureCaptures: [], strategy: DYNAMIC,
+            });
+          } else {
+            this.s.emitLoadUndefined();
+          }
+        }
+        if (isComputedSAcc && computedSKey) {
+          this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+        } else {
+          this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+        }
+      }
+    }
+
+    if (cls.staticProperties && cls.staticProperties.length > 0) {
+      for (const sp of cls.staticProperties) {
+        this.s.loadLocal(cls.name);
+        this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
+        if (sp.init) {
+          this.s.expressions.emit(sp.init);
+        } else {
+          this.s.emitLoadUndefined();
+        }
+        this.s.emitSetPropAndPop();
+      }
+    }
+  }
+
+  private separateAccessors(methods: any[]): { normalMethods: any[]; accessors: Map<string, { getter?: any; setter?: any }> } {
+    const accessors = new Map<string, { getter?: any; setter?: any }>();
+    const normalMethods: any[] = [];
+    for (const method of methods) {
+      if (method.name.startsWith("$getter$") || method.name.startsWith("$setter$")) {
+        const isGetter = method.name.startsWith("$getter$");
+        const realName = method.name.slice(8);
+        if (!accessors.has(realName)) accessors.set(realName, {});
+        if (isGetter) accessors.get(realName)!.getter = method;
+        else accessors.get(realName)!.setter = method;
+      } else {
+        normalMethods.push(method);
+      }
+    }
+    return { normalMethods, accessors };
+  }
+}

@@ -1,0 +1,279 @@
+/**
+ * Module-level class registration.
+ * Handles emitting CIL for class constructors, static methods, static accessors,
+ * prototype methods, prototype chain setup, static properties, and decorators
+ * for classes declared at the module level.
+ */
+
+import type { IRClassDecl } from "../ir/nodes";
+import { DYNAMIC } from "../ir/nodes";
+import { rewriteSuperCalls } from "./super-rewriter";
+import { escapeILString, sanitizeName } from "./il-writer";
+import { JSV, JSOBJ, JSRT, REALM, FUNC3 } from "./constants";
+import { EmitState } from "./emit-state";
+
+const GLOBAL_NAMES = new Set([
+  "console", "Math", "globalThis", "undefined", "NaN", "Infinity",
+  "isNaN", "isFinite", "parseInt", "parseFloat",
+  "Object", "Array", "Function", "String", "Number", "Boolean",
+  "Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError",
+  "JSON", "Date", "RegExp", "Map", "Set", "WeakMap", "WeakSet",
+  "Promise", "Symbol", "Proxy", "Reflect", "WeakRef",
+]);
+
+export class ModuleClassRegistration {
+  constructor(private s: EmitState, private className: string) {}
+
+  emitClassRegistration(stmt: IRClassDecl): void {
+    const className = this.className;
+
+    // Create constructor function
+    this.s.w.emit(`ldnull`);
+    this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName("$ctor_" + stmt.name)}(${JSV}, ${JSV}[])`);
+    this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+    this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
+    this.s.w.emit(`ldc.i4.0`);
+    this.s.emitNewJSFunctionFromStack();
+
+    this.emitStaticMethods(stmt, className);
+    this.emitPrototypeSetup(stmt, className);
+
+    this.s.emitWrapObject();
+    this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+
+    this.emitStaticProperties(stmt, className);
+    this.emitPrototypeMethods(stmt, className);
+    this.emitDecorators(stmt, className);
+  }
+
+  private emitStaticMethods(stmt: IRClassDecl, className: string): void {
+    const { normalMethods, accessors } = this.separateAccessors(stmt.staticMethods);
+
+    for (const sm of normalMethods) {
+      const smLambda = `$static_${stmt.name}_${sm.name}_${this.s.functionCounter++}`;
+      this.s.pendingFunctions.push({
+        name: smLambda,
+        decl: {
+          kind: "FunctionDecl", name: smLambda, params: sm.params, body: sm.body,
+          isArrow: false, isGenerator: sm.isGenerator ?? false, isAsync: sm.isAsync ?? false,
+          closureCaptures: [], strategy: DYNAMIC,
+        }
+      });
+
+      this.s.w.emit(`dup`);
+      this.s.emitWrapObject();
+      if (sm.isComputed && sm.computedKey) {
+        this.s.expressions.emit(sm.computedKey);
+      } else {
+        this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
+      }
+      this.s.w.emit(`ldnull`);
+      this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(smLambda)}(${JSV}, ${JSV}[])`);
+      this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+      this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
+      this.s.w.emit(`ldc.i4 ${sm.params.length}`);
+      this.s.emitNewJSFunctionFromStack();
+      this.s.emitWrapObject();
+      if (sm.isComputed && sm.computedKey) {
+        this.s.emitSetPropJSVAndPop();
+      } else {
+        this.s.emitSetPropAndPop();
+      }
+    }
+
+    // Static accessor properties
+    for (const [name, acc] of accessors) {
+      const isComputedAcc = !!(acc.getter?.isComputed || acc.setter?.isComputed);
+      const computedKey = acc.getter?.computedKey || acc.setter?.computedKey;
+      this.s.w.emit(`dup`);
+      this.s.emitWrapObject();
+      if (isComputedAcc && computedKey) {
+        this.s.expressions.emit(computedKey);
+      } else {
+        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+      }
+
+      for (const type of ["getter", "setter"] as const) {
+        const accMethod = acc[type];
+        if (accMethod) {
+          const lambdaName = `$static_${stmt.name}_${type === "getter" ? "get" : "set"}_${name}_${this.s.functionCounter++}`;
+          this.s.pendingFunctions.push({
+            name: lambdaName,
+            decl: {
+              kind: "FunctionDecl", name: lambdaName, params: accMethod.params, body: accMethod.body,
+              isArrow: false, isGenerator: false, isAsync: false, closureCaptures: [], strategy: DYNAMIC,
+            }
+          });
+          this.s.w.emit(`ldnull`);
+          this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
+          this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+          this.s.w.emit(`ldstr "${type === "getter" ? "get" : "set"} ${escapeILString(name)}"`);
+          this.s.w.emit(`ldc.i4.${type === "getter" ? "0" : "1"}`);
+          this.s.emitNewJSFunctionFromStack();
+          this.s.emitWrapObject();
+        } else {
+          this.s.emitLoadUndefined();
+        }
+      }
+
+      if (isComputedAcc && computedKey) {
+        this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+      } else {
+        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+      }
+    }
+  }
+
+  private emitPrototypeSetup(stmt: IRClassDecl, className: string): void {
+    this.s.w.emit(`dup`);
+    this.s.emitWrapObject();
+    this.s.w.emit(`ldstr "prototype"`);
+    this.s.emitCreateObject();
+
+    if (stmt.superClass && stmt.superClass.kind === "Identifier") {
+      this.s.w.emit(`dup`);
+      if (GLOBAL_NAMES.has(stmt.superClass.name)) {
+        this.s.emitRealmCurrent();
+        this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
+        this.s.emitWrapObject();
+        this.s.w.emit(`ldstr "${escapeILString(stmt.superClass.name)}"`);
+        this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      } else {
+        this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
+      }
+      this.s.w.emit(`ldstr "prototype"`);
+      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      this.s.emitSetPrototype();
+    }
+
+    this.s.emitWrapObject();
+    this.s.emitSetPropAndPop();
+  }
+
+  private emitStaticProperties(stmt: IRClassDecl, className: string): void {
+    if (!stmt.staticProperties || stmt.staticProperties.length === 0) return;
+    for (const sp of stmt.staticProperties) {
+      this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+      this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
+      if (sp.init) {
+        this.s.expressions.emit(sp.init);
+      } else {
+        this.s.emitLoadUndefined();
+      }
+      this.s.emitSetPropAndPop();
+    }
+  }
+
+  private emitPrototypeMethods(stmt: IRClassDecl, className: string): void {
+    if (stmt.methods.length === 0) return;
+
+    this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+    this.s.w.emit(`ldstr "prototype"`);
+    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+
+    for (const method of stmt.methods) {
+      if (method.name.startsWith("$getter$") || method.name.startsWith("$setter$")) continue;
+      const safeName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
+      const protoLambda = `$proto_${stmt.name}_${safeName}_${this.s.functionCounter++}`;
+      const methodBody = stmt.superClass && stmt.superClass.kind === "Identifier"
+        ? rewriteSuperCalls(method.body, stmt.superClass.name) : method.body;
+      this.s.pendingFunctions.push({
+        name: protoLambda,
+        decl: {
+          kind: "FunctionDecl", name: protoLambda, params: method.params, body: methodBody,
+          isArrow: false, isGenerator: method.isGenerator ?? false, isAsync: method.isAsync ?? false,
+          closureCaptures: [], strategy: DYNAMIC,
+        }
+      });
+
+      this.s.w.emit(`dup`);
+      this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+      this.s.w.emit(`ldnull`);
+      this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(protoLambda)}(${JSV}, ${JSV}[])`);
+      this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+      this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+      this.s.w.emit(`ldc.i4 ${method.params.length}`);
+      this.s.emitNewJSFunctionFromStack();
+      this.s.emitWrapObject();
+      this.s.emitSetPropNonEnum();
+    }
+    this.s.w.emit(`pop`);
+  }
+
+  private emitDecorators(stmt: IRClassDecl, className: string): void {
+    if (!stmt.decorators || stmt.decorators.length === 0) return;
+
+    for (const dec of stmt.decorators) {
+      this.s.emitLoadUndefined();
+      this.s.expressions.emit(dec);
+
+      this.s.w.emit(`ldc.i4.2`);
+      this.s.emitNewJSValueArray();
+      this.s.w.emit(`dup`);
+      this.s.w.emit(`ldc.i4.0`);
+      this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+      this.s.w.emit(`stelem ${JSV}`);
+      this.s.w.emit(`dup`);
+      this.s.w.emit(`ldc.i4.1`);
+
+      this.s.emitCreateObject();
+      this.s.w.emit(`dup`);
+      this.s.emitWrapObject();
+      this.s.w.emit(`ldstr "kind"`);
+      this.s.w.emit(`ldstr "class"`);
+      this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
+      this.s.emitSetPropAndPop();
+      this.s.w.emit(`dup`);
+      this.s.emitWrapObject();
+      this.s.w.emit(`ldstr "name"`);
+      this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
+      this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
+      this.s.emitSetPropAndPop();
+      this.s.emitWrapObject();
+
+      this.s.w.emit(`stelem ${JSV}`);
+
+      const tmpArgs = "$dec_args_" + this.s.w.newLabel("");
+      const tmpFunc = "$dec_func_" + this.s.w.newLabel("");
+      const tmpThis = "$dec_this_" + this.s.w.newLabel("");
+      if (!this.s.locals.has(tmpArgs)) this.s.addLocal(tmpArgs, `${JSV}[]`);
+      if (!this.s.locals.has(tmpFunc)) this.s.addLocal(tmpFunc, JSV);
+      if (!this.s.locals.has(tmpThis)) this.s.addLocal(tmpThis, JSV);
+      this.s.storeLocal(tmpArgs);
+      this.s.storeLocal(tmpFunc);
+      this.s.storeLocal(tmpThis);
+      this.s.loadLocal(tmpFunc);
+      this.s.loadLocal(tmpThis);
+      this.s.loadLocal(tmpArgs);
+      this.s.w.emit(`call ${JSV} ${JSV}::CallFunc(${JSV}, ${JSV}, ${JSV}[])`);
+
+      const skipReplace = this.s.w.newLabel("SKIP_DEC");
+      const endDec = this.s.w.newLabel("END_DEC");
+      this.s.w.emit(`dup`);
+      this.s.w.emit(`call bool ${JSV}::get_IsNullOrUndefined(${JSV})`);
+      this.s.w.emit(`brtrue ${skipReplace}`);
+      this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+      this.s.w.emit(`br ${endDec}`);
+      this.s.w.emit(`${skipReplace}:`);
+      this.s.w.emit(`pop`);
+      this.s.w.emit(`${endDec}:`);
+    }
+  }
+
+  private separateAccessors(methods: any[]): { normalMethods: any[]; accessors: Map<string, { getter?: any; setter?: any }> } {
+    const accessors = new Map<string, { getter?: any; setter?: any }>();
+    const normalMethods: any[] = [];
+    for (const sm of methods) {
+      if (sm.name.startsWith("$getter$") || sm.name.startsWith("$setter$")) {
+        const isGetter = sm.name.startsWith("$getter$");
+        const realName = sm.name.slice(8);
+        if (!accessors.has(realName)) accessors.set(realName, {});
+        if (isGetter) accessors.get(realName)!.getter = sm;
+        else accessors.get(realName)!.setter = sm;
+      } else {
+        normalMethods.push(sm);
+      }
+    }
+    return { normalMethods, accessors };
+  }
+}
