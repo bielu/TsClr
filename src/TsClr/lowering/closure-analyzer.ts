@@ -38,6 +38,7 @@ export function analyzeClosures(mod: IRModule): void {
   const moduleLevelDecls = new Set<string>();
   function collectModuleLevelDecls(stmts: IRStatement[]) {
     for (const stmt of stmts) {
+      if (!stmt) continue;
       if (stmt.kind === "FunctionDecl") moduleLevelDecls.add(stmt.name);
       if (stmt.kind === "ClassDecl") moduleLevelDecls.add(stmt.name);
       if (stmt.kind === "VarDecl") moduleLevelDecls.add(stmt.name);
@@ -137,6 +138,7 @@ function walkStatementsForFunctions(stmts: IRStatement[], outerScope: Set<string
 }
 
 function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, mld: Set<string> = new Set(), pp: Set<string> = new Set()): void {
+  if (!stmt) return;
   switch (stmt.kind) {
     case "Block": walkStatementsForFunctions(stmt.body, outerScope, mld, pp); break;
     case "If":
@@ -279,6 +281,7 @@ function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>,
 }
 
 function collectDeclarations(stmt: IRStatement, scope: Set<string>): void {
+  if (!stmt) return;
   switch (stmt.kind) {
     case "VarDecl":
       scope.add(stmt.name);
@@ -318,6 +321,7 @@ function collectDeclarations(stmt: IRStatement, scope: Set<string>): void {
 }
 
 function collectReferences(stmt: IRStatement, refs: Set<string>): void {
+  if (!stmt) return;
   switch (stmt.kind) {
     case "ExpressionStmt":
       collectExprRefs(stmt.expression, refs);

@@ -150,6 +150,7 @@ export class StatementWriter implements StatementHandler {
   constructor(private s: EmitState) {}
 
   emit(stmt: IRStatement): void {
+    if (!stmt) return; // EmptyStatement (e.g., `if (false);`)
     // Emit source location for debugging
     const loc = (stmt as any).loc;
     if (loc) {

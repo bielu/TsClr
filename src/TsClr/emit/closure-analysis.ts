@@ -25,6 +25,7 @@ export function findCapturedVars(body: IRStatement[], capturedVars: Map<string, 
 }
 
 function findCapturesInStatement(stmt: IRStatement, addCapture: (name: string) => void): void {
+  if (!stmt) return;
   switch (stmt.kind) {
     case "ExpressionStmt":
       findCapturesInExpression(stmt.expression, addCapture);

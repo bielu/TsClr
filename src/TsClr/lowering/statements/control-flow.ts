@@ -451,12 +451,24 @@ export const tryStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isTryStatement(node),
   lower: (node, ctx) => {
     const s = node as ts.TryStatement;
+    const originalCatchParam = s.catchClause?.variableDeclaration?.name
+      ? (s.catchClause.variableDeclaration.name as ts.Identifier).text : null;
+    let catchBlock = s.catchClause ? ctx.lowerStatements(s.catchClause.block.statements) : null;
+    let catchParam = originalCatchParam;
+
+    // Rename catch parameter to avoid shadowing outer variables (block scoping)
+    if (catchParam && catchBlock) {
+      const uniqueName = ctx.tmpName("catch_" + catchParam);
+      const renames = new Map<string, string>([[catchParam, uniqueName]]);
+      for (const stmt of catchBlock) renameRefsInStmt(stmt, renames);
+      catchParam = uniqueName;
+    }
+
     return {
       kind: "TryCatchFinally",
       tryBlock: ctx.lowerStatements(s.tryBlock.statements),
-      catchParam: s.catchClause?.variableDeclaration?.name
-        ? (s.catchClause.variableDeclaration.name as ts.Identifier).text : null,
-      catchBlock: s.catchClause ? ctx.lowerStatements(s.catchClause.block.statements) : null,
+      catchParam,
+      catchBlock,
       finallyBlock: s.finallyBlock ? ctx.lowerStatements(s.finallyBlock.statements) : null,
     };
   },

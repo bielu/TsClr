@@ -736,6 +736,7 @@ export class AssemblyWriter {
   }
 
   walkForCaptures(stmt: IRStatement, captured: Set<string>): void {
+    if (!stmt) return;
     switch (stmt.kind) {
       case "ExpressionStmt":
         this.walkExprForCaptures(stmt.expression, captured);
