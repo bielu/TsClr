@@ -422,16 +422,24 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     // Push thisArg and callee
     if (call.callee.kind === "PropertyAccess") {
       // Method call: obj.method(args) — obj is the thisArg
-      if (call.thisArg) {
+      // Stack result: [thisArg, func] (swapped later by the fast-path caller)
+      // When thisArg === callee.object (same IR node), emit once into temp to avoid double evaluation
+      if (call.thisArg && call.thisArg !== call.callee.object) {
         this.emit(call.thisArg);
-      } else {
-        // For method calls, use the object as this
         this.emit(call.callee.object);
+        this.emitPropertyNameLoad(call.callee.property);
+        this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      } else {
+        // Emit object ONCE into temp, use for both thisArg and method lookup
+        const tmpObj = "$mobj_" + this.s.w.newLabel("");
+        if (!this.s.locals.has(tmpObj)) this.s.addLocal(tmpObj, JSV);
+        this.emit(call.callee.object);
+        this.s.storeLocal(tmpObj);
+        this.s.loadLocal(tmpObj); // push as thisArg
+        this.s.loadLocal(tmpObj); // push to get method from
+        this.emitPropertyNameLoad(call.callee.property);
+        this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
       }
-      // Re-emit object to get the method from it
-      this.emit(call.callee.object);
-      this.emitPropertyNameLoad(call.callee.property);
-      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
     } else {
       // Regular call: func(args) — no receiver
       if (call.thisArg) {
