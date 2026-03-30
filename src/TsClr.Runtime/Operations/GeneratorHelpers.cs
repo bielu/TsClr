@@ -159,7 +159,8 @@ public static class GeneratorHelpers
         if (yieldFn.AsFunction() is { } fn)
         {
             // Try to get Symbol.iterator or use .next() directly
-            var iteratorFn = iterable.TsClrGet("Symbol.iterator");
+            var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
+            var iteratorFn = iterable.TsClrGet(iterKey);
             JSValue iterator;
             if (iteratorFn.IsCallable)
             {

@@ -217,10 +217,13 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
 function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>, mld: Set<string> = new Set(), pp: Set<string> = new Set()): void {
   switch (expr.kind) {
     case "Function":
-      // Treat like a FunctionDecl for analysis
+      // Treat like a FunctionDecl for analysis.
+      // Use the explicit name only if it doesn't shadow an outer variable
+      // (inferred names like `var app = function() {}` would shadow `app`)
+      const fnExprName = (expr.name && !outerScope.has(expr.name)) ? expr.name : "<anon>";
       const fnDecl: IRFunctionDecl = {
         kind: "FunctionDecl",
-        name: expr.name ?? "<anon>",
+        name: fnExprName,
         params: expr.params,
         body: expr.body,
         isArrow: expr.isArrow,
