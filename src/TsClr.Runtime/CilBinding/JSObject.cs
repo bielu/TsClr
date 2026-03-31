@@ -169,6 +169,25 @@ public class JSObject
             return true;
         }
 
+        // Check prototype chain for setters (ES §9.1.9)
+        var proto = Prototype;
+        while (proto != null)
+        {
+            var protoDesc = proto.GetOwnPropertyDescriptor(key);
+            if (protoDesc != null)
+            {
+                if (protoDesc.IsAccessorDescriptor && protoDesc.Setter != null)
+                {
+                    protoDesc.Setter.Call(JSValue.FromObject(this), [value]);
+                    return true;
+                }
+                // If prototype has a non-writable data property, fail silently in non-strict
+                if (!protoDesc.Writable) return false;
+                break;
+            }
+            proto = proto.Prototype;
+        }
+
         if (!Extensible) return false;
         Properties[key] = PropertyDescriptor.Data(value);
         return true;
