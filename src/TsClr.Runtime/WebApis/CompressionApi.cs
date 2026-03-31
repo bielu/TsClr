@@ -82,7 +82,7 @@ public class DecompressionStream : JSObject
     public void Write(JSValue[] args)
     {
         if (args.Length > 0 && args[0].AsArray() is { } arr)
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
                 _chunks.Add((byte)arr.GetIndex(i).ToNumber());
     }
     public void Close() { }

@@ -163,7 +163,7 @@ public static class Reflect
     private static JSValue[] ToArgs(JSArray arr)
     {
         var result = new JSValue[arr.ArrayLength];
-        for (int i = 0; i < arr.ArrayLength; i++)
+        for (var i = 0; i < arr.ArrayLength; i++)
             result[i] = arr.GetIndex(i);
         return result;
     }

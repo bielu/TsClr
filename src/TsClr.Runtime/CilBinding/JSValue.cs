@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using TsClr.Runtime.Async;
 
@@ -20,39 +21,43 @@ public readonly struct JSValue : IEquatable<JSValue>
     public readonly JSType Type;
     private readonly object? _ref;    // JSObject, string, JSSymbol, JSBigInt, or boxed Double for numbers
 
-    // === Singletons ===
     public static readonly JSValue Undefined = default; // Type=0 (Undefined)
     public static readonly JSValue Null = new(JSType.Null);
     public static readonly JSValue True = new(JSType.Boolean, (object)(double)1.0);
     public static readonly JSValue False = new(JSType.Boolean, (object)(double)0.0);
 
-    // === Constructors (private — use factories) ===
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private JSValue(JSType type, object? ref_ = null)
+    private JSValue(JSType type, object? @ref = null)
     {
         Type = type;
-        _ref = ref_;
+        _ref = @ref;
     }
 
     // === Factory methods ===
     // Number caching: small integers avoid boxing
     private const int CacheMin = -128;
     private const int CacheMax = 1000;
-    private static readonly object[] _numCache;
+    private static readonly object[] NumCache;
+    
     static JSValue()
     {
-        _numCache = new object[CacheMax - CacheMin + 1];
-        for (int i = CacheMin; i <= CacheMax; i++)
-            _numCache[i - CacheMin] = (double)i;
+        NumCache = new object[CacheMax - CacheMin + 1];
+        for (var i = CacheMin; i <= CacheMax; i++)
+        {
+            NumCache[i - CacheMin] = (double)i;
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue FromDouble(double d)
     {
-        if (d >= CacheMin && d <= CacheMax)
+        if (d is >= CacheMin and <= CacheMax)
         {
-            int i = (int)d;
-            if (i == d) return new(JSType.Number, _numCache[i - CacheMin]);
+            var i = (int)d;
+            if (i == d)
+            {
+                return new(JSType.Number, NumCache[i - CacheMin]);
+            }
         }
         return new(JSType.Number, (object)d);
     }
@@ -63,13 +68,12 @@ public readonly struct JSValue : IEquatable<JSValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue FromString(string s) => new(JSType.String, s);
 
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue FromObject(JSObject obj)
+    public static JSValue FromObject(JSObject? obj)
     {
         // Auto-install prototype for [JSExport] JSObject subclasses
         // so that C# methods are accessible from JS without manual DefineMethod
-        if (obj != null && obj.Prototype == null)
+        if (obj is { Prototype: null })
         {
             var type = obj.GetType();
             if (type != typeof(JSObject) && type != typeof(JSArray)
@@ -78,19 +82,17 @@ public readonly struct JSValue : IEquatable<JSValue>
                 JSBindingRegistry.TryInstallPrototype(obj);
             }
         }
+        
         return new(JSType.Object, obj);
     }
 
     public static JSValue FromSymbol(JSSymbol sym) => new(JSType.Symbol, sym);
     public static JSValue FromBigInt(JSBigInt bi) => new(JSType.BigInt, bi);
-
-    // === Implicit conversions (for C# ergonomics) ===
     public static implicit operator JSValue(JSObject obj) => FromObject(obj);
     public static implicit operator JSValue(double d) => FromDouble(d);
     public static implicit operator JSValue(bool b) => FromBool(b);
     public static implicit operator JSValue(string s) => FromString(s);
 
-    // === Accessors ===
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double AsNumber() => (double)_ref!;
 
@@ -103,7 +105,6 @@ public readonly struct JSValue : IEquatable<JSValue>
     public JSSymbol AsSymbol() => (JSSymbol)_ref!;
     public JSBigInt AsBigInt() => (JSBigInt)_ref!;
 
-    // === Type checking ===
     public bool IsNullOrUndefined
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -112,6 +113,7 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     /// <summary>Static helper for CIL emitter — avoids ldloca for struct instance property.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
     public static bool get_IsNullOrUndefined(JSValue self) => self.Type is JSType.Undefined or JSType.Null;
 
     public bool IsCallable
@@ -120,7 +122,6 @@ public readonly struct JSValue : IEquatable<JSValue>
         get => Type == JSType.Object && _ref is JSFunction;
     }
 
-    // Primitive type checks
     public bool IsNumber { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Number; }
     public bool IsString { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.String; }
     public bool IsBoolean { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Boolean; }
@@ -136,7 +137,6 @@ public readonly struct JSValue : IEquatable<JSValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T? As<T>() where T : JSObject => _ref as T;
 
-    // Convenience aliases for the most common subtypes
     public bool IsArray { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Is<JSArray>(); }
     public bool IsFunction { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Is<JSFunction>(); }
     public bool IsRegExp { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Is<JSRegExp>(); }
@@ -147,8 +147,6 @@ public readonly struct JSValue : IEquatable<JSValue>
     public JSRegExp? AsRegExp() => As<JSRegExp>();
     public JSPromise? AsPromise() => As<JSPromise>();
 
-    // === Type conversions (instance methods for C# callers) ===
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool ToBoolean() => ToBool(this);
 
@@ -158,10 +156,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string ToStringJS() => ToStr(this);
 
-    public JSValue ToPrimitive(string hint = "default")
-        => ToPrim(this, hint);
-
-    // === Property access (instance methods for C# callers) ===
+    public JSValue ToPrimitive(string hint = "default") => ToPrim(this, hint);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public JSValue TsClrGet(JSValue propertyKey) => GetPropJSV(this, propertyKey);
@@ -173,19 +168,17 @@ public readonly struct JSValue : IEquatable<JSValue>
     public bool TsClrSet(JSValue propertyKey, JSValue value) => SetPropJSV(this, propertyKey, value);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
     public bool TsClrSet(string propertyKey, JSValue value) => SetProp(this, propertyKey, value);
 
     public bool TsClrHas(JSValue propertyKey) => HasPropJSV(this, propertyKey);
     public bool TsClrHas(string propertyKey) => HasPropStr(this, propertyKey);
     public bool TsClrDelete(JSValue propertyKey) => DeleteProp(this, propertyKey);
 
-    // String-key convenience overloads
     public bool TsClrSet(string key, string value) => SetProp(this, key, FromString(value));
     public bool TsClrSet(string key, double value) => SetProp(this, key, FromDouble(value));
     public bool TsClrSet(string key, bool value) => SetProp(this, key, FromBool(value));
     public bool TsClrDelete(string key) => DeleteProp(this, FromString(key));
-
-    // === Call (instance methods for C# callers) ===
 
     public JSValue Call(JSValue thisArg, JSValue[] args) => CallFunc(this, thisArg, args);
     public JSValue Call(JSValue thisArg) => CallFunc0(this, thisArg);
@@ -299,20 +292,27 @@ public readonly struct JSValue : IEquatable<JSValue>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool SetPropJSV(JSValue self, JSValue key, JSValue value)
     {
-        if (self.Type == JSType.Object && self._ref is JSObject obj) return obj.TsClrSet(key, value);
+        if (self is { Type: JSType.Object, _ref: JSObject obj }) return obj.TsClrSet(key, value);
         return false;
     }
 
     /// <summary>Set a property as non-enumerable (for class prototype methods per ES spec)</summary>
+    [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
     public static void SetPropNonEnum(JSValue self, string key, JSValue value)
     {
-        if (self.Type == JSType.Object && self._ref is JSObject obj)
-            obj.DefineOwnProperty(key, PropertyDescriptor.Data(value, writable: true, enumerable: false, configurable: true));
+        if (self is { Type: JSType.Object, _ref: JSObject obj })
+        {
+            obj.DefineOwnProperty(key,
+                PropertyDescriptor.Data(value, writable: true, enumerable: false, configurable: true));
+        }
     }
 
     public static bool HasPropStr(JSValue self, string key)
     {
-        if (self.Type == JSType.Object) return ((JSObject)self._ref!).TsClrHas(key);
+        if (self.Type == JSType.Object)
+        {
+            return ((JSObject)self._ref!).TsClrHas(key);
+        }
         if (self.Type == JSType.String)
         {
             var str = (string)self._ref!;
@@ -324,13 +324,19 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public static bool HasPropJSV(JSValue self, JSValue key)
     {
-        if (self.Type == JSType.Object && self._ref is JSObject obj) return obj.TsClrHas(key);
+        if (self is { Type: JSType.Object, _ref: JSObject obj })
+        {
+            return obj.TsClrHas(key);
+        }
         return HasPropStr(self, key.ToStringJS());
     }
 
     public static bool DeleteProp(JSValue self, JSValue key)
     {
-        if (self.Type == JSType.Object) return ((JSObject)self._ref!).TsClrDelete(key);
+        if (self.Type == JSType.Object)
+        {
+            return ((JSObject)self._ref!).TsClrDelete(key);
+        }
         return true;
     }
 
@@ -339,6 +345,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     /// Avoids JSValue struct copies and type dispatch overhead.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
     public static JSValue GetElement(JSValue arr, int index)
     {
         if (arr.Type == JSType.Object)
@@ -352,6 +359,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
     public static void SetElement(JSValue arr, int index, JSValue value)
     {
         if (arr.Type == JSType.Object)
@@ -367,80 +375,84 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public static JSValue CallFunc(JSValue func, JSValue thisArg, JSValue[] args)
     {
-        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+        if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, args);
         throw new JSTypeError($"{ToStr(func)} is not a function");
     }
 
     public static JSValue CallFunc0(JSValue func, JSValue thisArg)
     {
-        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+        if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg);
         throw new JSTypeError($"{ToStr(func)} is not a function");
     }
 
     public static JSValue CallFunc1(JSValue func, JSValue thisArg, JSValue arg0)
     {
-        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+        if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, arg0);
         throw new JSTypeError($"{ToStr(func)} is not a function");
     }
 
     public static JSValue CallFunc2(JSValue func, JSValue thisArg, JSValue arg0, JSValue arg1)
     {
-        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+        if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, arg0, arg1);
         throw new JSTypeError($"{ToStr(func)} is not a function");
     }
 
     public static JSValue CallFunc3(JSValue func, JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2)
     {
-        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+        if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, arg0, arg1, arg2);
         throw new JSTypeError($"{ToStr(func)} is not a function");
     }
 
     public static JSValue CallFunc4(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3)
     {
-        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+        if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, a0, a1, a2, a3);
         throw new JSTypeError($"{ToStr(func)} is not a function");
     }
 
     public static JSValue CallFunc5(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3, JSValue a4)
     {
-        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+        if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, a0, a1, a2, a3, a4);
         throw new JSTypeError($"{ToStr(func)} is not a function");
     }
 
     public static JSValue CallFunc6(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3, JSValue a4, JSValue a5)
     {
-        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+        if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, a0, a1, a2, a3, a4, a5);
         throw new JSTypeError($"{ToStr(func)} is not a function");
     }
 
     public static JSValue ConstructFunc(JSValue func, JSValue[] args, JSValue newTarget)
     {
-        if (func.Type == JSType.Object && func._ref is JSFunction fn)
+        if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Construct(args, newTarget.IsNullOrUndefined ? func : newTarget);
         throw new JSTypeError($"{ToStr(func)} is not a constructor");
     }
 
-    public static JSValue ConstructFunc(JSValue func, JSValue[] args)
-        => ConstructFunc(func, args, Undefined);
+    [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
+    public static JSValue ConstructFunc(JSValue func, JSValue[] args) => ConstructFunc(func, args, Undefined);
 
     // === Helpers ===
 
     private static double ParseNumber(string s)
     {
         var trimmed = s.Trim();
-        if (trimmed.Length == 0) return 0;
-        if (double.TryParse(trimmed, System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var result))
-            return result;
-        return double.NaN;
+        if (trimmed.Length == 0)
+        {
+            return 0;
+        }
+
+        return double.TryParse(trimmed, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var result)
+            ? result
+            : double.NaN;
     }
 
     private static string FormatNumber(double value)
@@ -454,16 +466,21 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     private static JSValue GetStringProp(string str, string key)
     {
-        if (key == "length") return FromDouble(str.Length);
+        if (key == "length")
+        {
+            return FromDouble(str.Length);
+        }
         if (int.TryParse(key, out var index) && index >= 0 && index < str.Length)
+        {
             return FromString(str[index].ToString());
+        }
         var realm = Environment.Realm.Current;
         var protoMethod = realm.StringPrototype.TsClrGet(key);
-        if (!protoMethod.IsNullOrUndefined && protoMethod.IsCallable)
+        if (protoMethod is { IsNullOrUndefined: false, IsCallable: true })
         {
             var thisStr = FromString(str);
             return FromObject(new JSFunction((_, args) => protoMethod.Call(thisStr, args),
-                key, protoMethod.Type == JSType.Object && protoMethod._ref is JSFunction fn ? fn.Length : 0));
+                key, protoMethod is { Type: JSType.Object, _ref: JSFunction fn } ? fn.Length : 0));
         }
         return Undefined;
     }
@@ -472,22 +489,25 @@ public readonly struct JSValue : IEquatable<JSValue>
     {
         var realm = Environment.Realm.Current;
         var protoMethod = realm.NumberPrototype.TsClrGet(key);
-        if (!protoMethod.IsNullOrUndefined && protoMethod.IsCallable)
+        if (protoMethod is { IsNullOrUndefined: false, IsCallable: true })
         {
             var thisNum = FromDouble(num);
             return FromObject(new JSFunction((_, args) => protoMethod.Call(thisNum, args),
-                key, protoMethod.Type == JSType.Object && protoMethod._ref is JSFunction fn ? fn.Length : 0));
+                key, protoMethod is { Type: JSType.Object, _ref: JSFunction fn } ? fn.Length : 0));
         }
         return Undefined;
     }
 
     private static JSValue GetBooleanProp(double numVal, string key)
     {
-        if (key == "constructor") return Environment.Realm.Current.GlobalObject.TsClrGet("Boolean");
+        if (key == "constructor")
+        {
+            return Environment.Realm.Current.GlobalObject.TsClrGet("Boolean");
+        }
         var realm = Environment.Realm.Current;
         var proto = realm.ObjectPrototype;
         var protoMethod = proto.TsClrGet(key);
-        if (!protoMethod.IsNullOrUndefined && protoMethod.IsCallable)
+        if (protoMethod is { IsNullOrUndefined: false, IsCallable: true })
         {
             var thisBool = FromBool(numVal != 0);
             return FromObject(new JSFunction((_, args) => protoMethod.Call(thisBool, args), key, 0));
@@ -502,7 +522,11 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public bool Equals(JSValue other)
     {
-        if (Type != other.Type) return false;
+        if (Type != other.Type)
+        {
+            return false;
+        }
+        
         return Type switch
         {
             JSType.Undefined => true,

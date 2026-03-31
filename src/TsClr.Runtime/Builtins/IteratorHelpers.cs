@@ -255,7 +255,7 @@ public class IteratorHelpers : ICreatePrototype
             if (iteratorMethod.IsNullOrUndefined)
             {
                 var desc = iterableObj.GetOwnPropertyDescriptor(symKey);
-                if (desc != null && desc.Value.HasValue)
+                if (desc is { Value: not null })
                     iteratorMethod = desc.Value.Value;
             }
             if (!iteratorMethod.IsNullOrUndefined)

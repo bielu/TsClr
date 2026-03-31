@@ -38,7 +38,7 @@ public static class CryptoBindings
         if (obj is JSArray arr)
         {
             var bytes = RandomNumberGenerator.GetBytes(arr.ArrayLength);
-            for (int i = 0; i < arr.ArrayLength && i < bytes.Length; i++)
+            for (var i = 0; i < arr.ArrayLength && i < bytes.Length; i++)
                 arr.SetIndex(i, JSValue.FromDouble(bytes[i]));
             return arg;
         }
@@ -111,7 +111,7 @@ public static class CryptoBindings
                 var expected = hmac.ComputeHash(data);
                 var valid = signature.Length == expected.Length;
                 if (valid)
-                    for (int i = 0; i < expected.Length; i++)
+                    for (var i = 0; i < expected.Length; i++)
                         if (signature[i] != expected[i]) { valid = false; break; }
 
                 promise.Resolve(JSValue.FromBool(valid));
@@ -129,7 +129,7 @@ public static class CryptoBindings
             if (value.AsArray() is { } arr)
             {
                 var bytes = new byte[arr.ArrayLength];
-                for (int i = 0; i < arr.ArrayLength; i++)
+                for (var i = 0; i < arr.ArrayLength; i++)
                     bytes[i] = (byte)arr.GetIndex(i).ToNumber();
                 return bytes;
             }

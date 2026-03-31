@@ -26,7 +26,7 @@ public class Blob : JSObject
 
         if (args.Length > 0 && args[0].AsArray() is { } parts)
         {
-            for (int i = 0; i < parts.ArrayLength; i++)
+            for (var i = 0; i < parts.ArrayLength; i++)
             {
                 var part = parts.GetIndex(i);
                 // Check if part is a wrapped Blob

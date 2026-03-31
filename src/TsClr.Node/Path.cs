@@ -18,8 +18,10 @@ public static class Path
     public static string Join(JSValue[] args)
     {
         var segments = new string[args.Length];
-        for (int i = 0; i < args.Length; i++)
+        for (var i = 0; i < args.Length; i++)
+        {
             segments[i] = args[i].ToStringJS();
+        }
         var combined = System.IO.Path.Combine(segments).Replace('\\', '/');
         // Normalize . and .. segments without resolving to absolute path
         var parts = combined.Split('/');
@@ -27,11 +29,18 @@ public static class Path
         var isAbsolute = combined.StartsWith("/");
         foreach (var part in parts)
         {
-            if (part == "." || part == "") continue;
+            if (part is "." or "")
+            {
+                continue;
+            }
             if (part == ".." && stack.Count > 0 && stack[^1] != "..")
+            {
                 stack.RemoveAt(stack.Count - 1);
+            }
             else
+            {
                 stack.Add(part);
+            }
         }
         var result = string.Join("/", stack);
         if (isAbsolute) result = "/" + result;
@@ -43,7 +52,7 @@ public static class Path
     {
         if (args.Length == 0) return Directory.GetCurrentDirectory();
         var segments = new string[args.Length];
-        for (int i = 0; i < args.Length; i++)
+        for (var i = 0; i < args.Length; i++)
             segments[i] = args[i].ToStringJS();
         return System.IO.Path.GetFullPath(System.IO.Path.Combine(segments));
     }
@@ -109,9 +118,13 @@ public static class Path
         if (ext == "undefined") ext = "";
 
         if (bas == "" && name != "")
+        {
             bas = name + ext;
+        }
         if (dir != "")
+        {
             return dir + System.IO.Path.DirectorySeparatorChar + bas;
+        }
         return root + bas;
     }
 

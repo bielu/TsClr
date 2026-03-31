@@ -87,7 +87,7 @@ public class ObjectStatics : ICreatePrototype
         foreach (var key in jsObj.OwnPropertyKeys())
         {
             var desc = jsObj.GetOwnPropertyDescriptor(key);
-            if (desc != null && desc.Enumerable)
+            if (desc is { Enumerable: true })
                 result.Push(JSValue.FromString(key));
         }
         return result;
@@ -142,7 +142,7 @@ public class ObjectStatics : ICreatePrototype
             throw new JSTypeError("Object.assign target is not an object");
         var targetObj = target.AsObject();
 
-        for (int i = 1; i < args.Length; i++)
+        for (var i = 1; i < args.Length; i++)
         {
             var source = args[i];
             if (source.IsNullOrUndefined) continue;
@@ -297,7 +297,7 @@ public class ObjectStatics : ICreatePrototype
                     var idStr = key.Substring(6);
                     if (long.TryParse(idStr, out var id))
                     {
-                        var sym = CilBinding.JSSymbol.GetById(id);
+                        var sym = JSSymbol.GetById(id);
                         if (sym != null) result.Push(JSValue.FromSymbol(sym));
                     }
                 }
@@ -365,7 +365,7 @@ public class ObjectStatics : ICreatePrototype
         foreach (var entry in jsObj.OwnPropertyEntries())
         {
             if (entry.Value.Configurable) return JSValue.False;
-            if (entry.Value.IsDataDescriptor && entry.Value.Writable) return JSValue.False;
+            if (entry.Value is { IsDataDescriptor: true, Writable: true }) return JSValue.False;
         }
         return JSValue.True;
     }
@@ -401,10 +401,10 @@ public class ObjectStatics : ICreatePrototype
         var obj = realm.CreateObject();
         if (args[0].AsArray() is { } arr)
         {
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
             {
                 var entry = arr.GetIndex(i);
-                if (entry.AsArray() is { } pair && pair.ArrayLength >= 2)
+                if (entry.AsArray() is { ArrayLength: >= 2 } pair)
                 {
                     var key = pair.GetIndex(0).ToStringJS();
                     obj.TsClrSet(key, pair.GetIndex(1));
@@ -432,7 +432,7 @@ public class ObjectStatics : ICreatePrototype
 
         if (iterable.AsArray() is { } arr)
         {
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
             {
                 var elem = arr.GetIndex(i);
                 var key = keyFn.Call(JSValue.Undefined, [elem, JSValue.FromDouble(i)]).ToStringJS();

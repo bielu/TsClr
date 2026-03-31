@@ -25,13 +25,13 @@ public static class Process
     public static string Version => "v20.0.0";
 
     [JSExport("pid")]
-    public static double Pid => System.Environment.ProcessId;
+    public static double Pid => Environment.ProcessId;
 
     [JSExport("cwd")]
     public static string Cwd() => Directory.GetCurrentDirectory();
 
     [JSExport("exit")]
-    public static void Exit(double code) => System.Environment.Exit((int)code);
+    public static void Exit(double code) => Environment.Exit((int)code);
 
     [JSExport("memoryUsage")]
     public static JSValue MemoryUsage()
@@ -39,7 +39,7 @@ public static class Process
         var mem = Realm.Current.CreateObject();
         mem.TsClrSet("heapUsed", (double)GC.GetTotalMemory(false));
         mem.TsClrSet("heapTotal", (double)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
-        mem.TsClrSet("rss", (double)System.Environment.WorkingSet);
+        mem.TsClrSet("rss", (double)Environment.WorkingSet);
         return mem;
     }
 
@@ -55,7 +55,7 @@ public static class Process
     }
 
     [JSExport("uptime")]
-    public static double Uptime() => System.Environment.TickCount64 / 1000.0;
+    public static double Uptime() => Environment.TickCount64 / 1000.0;
 
     [JSExport("cpuUsage")]
     public static JSValue CpuUsage()
@@ -71,7 +71,7 @@ public static class Process
     public static void Chdir(string path) => Directory.SetCurrentDirectory(path);
 
     [JSExport("execPath")]
-    public static string ExecPath => System.Environment.ProcessPath ?? "";
+    public static string ExecPath => Environment.ProcessPath ?? "";
 
     [JSExport("title")]
     public static string Title => System.Diagnostics.Process.GetCurrentProcess().ProcessName;
@@ -82,8 +82,10 @@ public static class Process
         get
         {
             var obj = Realm.Current.CreateObject();
-            foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
+            foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+            {
                 obj.TsClrSet(entry.Key.ToString()!, entry.Value?.ToString() ?? "");
+            }
             return obj;
         }
     }
@@ -95,8 +97,10 @@ public static class Process
         {
             var arr = Realm.Current.CreateArray();
             arr.Push(JSValue.FromString(ExecPath));
-            foreach (var arg in System.Environment.GetCommandLineArgs())
+            foreach (var arg in Environment.GetCommandLineArgs())
+            {
                 arr.Push(JSValue.FromString(arg));
+            }
             return arr;
         }
     }
@@ -109,7 +113,7 @@ public static class Process
             var obj = Realm.Current.CreateObject();
             obj.TsClrSet("node", "20.0.0");
             obj.TsClrSet("tsclr", "1.0.0");
-            obj.TsClrSet("dotnet", System.Environment.Version.ToString());
+            obj.TsClrSet("dotnet", Environment.Version.ToString());
             return obj;
         }
     }
@@ -120,7 +124,10 @@ public static class Process
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         var callArgs = args.Length > 1 ? args[1..] : Array.Empty<JSValue>();
         var loop = EventLoop.Current;
-        if (loop != null) loop.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, callArgs));
+        if (loop != null)
+        {
+            loop.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, callArgs));
+        }
         else callback.Call(JSValue.Undefined, callArgs);
     }
 
@@ -238,5 +245,5 @@ public static class Process
     }
 
     [JSExport("abort")]
-    public static void Abort() => System.Environment.Exit(134);
+    public static void Abort() => Environment.Exit(134);
 }

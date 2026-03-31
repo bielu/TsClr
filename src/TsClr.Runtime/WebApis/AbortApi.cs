@@ -84,7 +84,7 @@ public class AbortSignal : JSObject
         cts.Token.Register(() =>
         {
             var loop = EventLoop.Current;
-            Action abort = () => signal.DoAbort(JSValue.FromString("TimeoutError: The operation timed out."));
+            var abort = () => signal.DoAbort(JSValue.FromString("TimeoutError: The operation timed out."));
             if (loop != null) loop.EnqueueMicrotask(abort);
             else abort();
         });

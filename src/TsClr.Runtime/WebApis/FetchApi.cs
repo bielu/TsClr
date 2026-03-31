@@ -27,10 +27,10 @@ public class FetchApi : JSObject
         var options = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
 
         string url;
-        string method = "GET";
-        JSValue bodyArg = JSValue.Undefined;
-        JSValue headersArg = JSValue.Undefined;
-        CancellationToken ct = CancellationToken.None;
+        var method = "GET";
+        var bodyArg = JSValue.Undefined;
+        var headersArg = JSValue.Undefined;
+        var ct = CancellationToken.None;
 
         if (urlArg.Type == JSType.Object)
         {
@@ -59,7 +59,7 @@ public class FetchApi : JSObject
 
         var requestMessage = new HttpRequestMessage(new HttpMethod(method.ToUpperInvariant()), url);
 
-        if (!headersArg.IsNullOrUndefined && headersArg.Type == JSType.Object)
+        if (headersArg is { IsNullOrUndefined: false, Type: JSType.Object })
         {
             var hObj = headersArg.AsObject();
             foreach (var key in hObj.OwnPropertyKeys())
@@ -161,10 +161,10 @@ public class FetchHeaders : JSObject
             if (args[0].AsArray() is { } arr)
             {
                 // new Headers([["key", "value"], ...])
-                for (int i = 0; i < arr.ArrayLength; i++)
+                for (var i = 0; i < arr.ArrayLength; i++)
                 {
                     var pair = arr.GetIndex(i).AsArray();
-                    if (pair != null && pair.ArrayLength >= 2)
+                    if (pair is { ArrayLength: >= 2 })
                         _map[pair.GetIndex(0).ToStringJS().ToLowerInvariant()] = [pair.GetIndex(1).ToStringJS()];
                 }
             }
@@ -285,7 +285,7 @@ public class FetchRequest : JSObject
         Headers = new FetchHeaders();
 
         var headersInit = options != null ? options.TsClrGet("headers") : JSValue.Undefined;
-        if (!headersInit.IsNullOrUndefined && headersInit.Type == JSType.Object)
+        if (headersInit is { IsNullOrUndefined: false, Type: JSType.Object })
         {
             foreach (var key in headersInit.AsObject().OwnPropertyKeys())
                 Headers.Set(key, headersInit.AsObject().TsClrGet(key).ToStringJS());
@@ -341,7 +341,7 @@ public class FetchResponse : JSObject
 
         Status = status;
         StatusText = init != null && !init.TsClrGet("statusText").IsNullOrUndefined ? init.TsClrGet("statusText").ToStringJS() : "";
-        Ok = status >= 200 && status < 300;
+        Ok = status is >= 200 and < 300;
         Url = "";
         Redirected = false;
         Type = "default";
@@ -392,7 +392,7 @@ public class FetchResponse : JSObject
         var bodyBytes = Encoding.UTF8.GetBytes(jsonStr);
         var status = init != null ? (int)init.TsClrGet("status").ToNumber() : 200;
         if (status == 0) status = 200;
-        var resp = new FetchResponse(bodyBytes, status, "", status >= 200 && status < 300, "");
+        var resp = new FetchResponse(bodyBytes, status, "", status is >= 200 and < 300, "");
         resp.Headers.Set("content-type", "application/json");
         return resp;
     }
@@ -416,7 +416,7 @@ public class FetchResponse : JSObject
         if (value.AsArray() is { } arr)
         {
             var items = new List<string>();
-            for (int i = 0; i < arr.ArrayLength; i++) items.Add(Stringify(arr.GetIndex(i)));
+            for (var i = 0; i < arr.ArrayLength; i++) items.Add(Stringify(arr.GetIndex(i)));
             return "[" + string.Join(",", items) + "]";
         }
         if (value.Type == JSType.Object)

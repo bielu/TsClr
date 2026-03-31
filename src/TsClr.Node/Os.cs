@@ -10,10 +10,10 @@ namespace TsClr.Node;
 [JSExport(Module = "os")]
 public static class Os
 {
-    [JSExport("EOL")] public static string EOL => System.Environment.NewLine;
+    [JSExport("EOL")] public static string EOL => Environment.NewLine;
 
     [JSExport("platform")]
-    public static string Platform() => System.Environment.OSVersion.Platform switch
+    public static string Platform() => Environment.OSVersion.Platform switch
     {
         PlatformID.Win32NT => "win32",
         PlatformID.Unix => OperatingSystem.IsMacOS() ? "darwin" : "linux",
@@ -33,14 +33,14 @@ public static class Os
 
     [JSExport("homedir")]
     public static string Homedir() =>
-        System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     [JSExport("tmpdir")]
     public static string Tmpdir() =>
         System.IO.Path.GetTempPath().TrimEnd(System.IO.Path.DirectorySeparatorChar);
 
     [JSExport("hostname")]
-    public static string Hostname() => System.Environment.MachineName;
+    public static string Hostname() => Environment.MachineName;
 
     [JSExport("type")]
     public static string Type() =>
@@ -48,15 +48,15 @@ public static class Os
         OperatingSystem.IsMacOS() ? "Darwin" : "Linux";
 
     [JSExport("release")]
-    public static string Release() => System.Environment.OSVersion.VersionString;
+    public static string Release() => Environment.OSVersion.VersionString;
 
     [JSExport("cpus")]
     public static JSValue Cpus()
     {
         var realm = Realm.Current;
         var arr = realm.CreateArray();
-        var count = System.Environment.ProcessorCount;
-        for (int i = 0; i < count; i++)
+        var count = Environment.ProcessorCount;
+        for (var i = 0; i < count; i++)
         {
             var cpu = realm.CreateObject();
             cpu.TsClrSet("model", "CPU " + i);
@@ -80,19 +80,19 @@ public static class Os
     public static double Totalmem() => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
 
     [JSExport("uptime")]
-    public static double Uptime() => System.Environment.TickCount64 / 1000.0;
+    public static double Uptime() => Environment.TickCount64 / 1000.0;
 
     [JSExport("endianness")]
     public static string Endianness() => BitConverter.IsLittleEndian ? "LE" : "BE";
 
     [JSExport("availableParallelism")]
-    public static double AvailableParallelism() => System.Environment.ProcessorCount;
+    public static double AvailableParallelism() => Environment.ProcessorCount;
 
     [JSExport("machine")]
     public static string Machine() => RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
 
     [JSExport("version")]
-    public static string Version() => System.Environment.OSVersion.Version.ToString();
+    public static string Version() => Environment.OSVersion.Version.ToString();
 
     [JSExport("devNull")]
     public static string DevNull => OperatingSystem.IsWindows() ? @"\\.\nul" : "/dev/null";
@@ -126,9 +126,9 @@ public static class Os
     public static JSValue UserInfo()
     {
         var obj = Realm.Current.CreateObject();
-        obj.TsClrSet("username", System.Environment.UserName);
-        obj.TsClrSet("homedir", System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile));
-        obj.TsClrSet("shell", System.Environment.GetEnvironmentVariable("SHELL") ?? "");
+        obj.TsClrSet("username", Environment.UserName);
+        obj.TsClrSet("homedir", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        obj.TsClrSet("shell", Environment.GetEnvironmentVariable("SHELL") ?? "");
         obj.TsClrSet("uid", -1.0);
         obj.TsClrSet("gid", -1.0);
         return obj;

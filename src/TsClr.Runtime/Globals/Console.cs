@@ -44,7 +44,7 @@ public class Console : JSObject
         if (args.Length == 0) { writer.WriteLine(); return; }
 
         var parts = new string[args.Length];
-        for (int i = 0; i < args.Length; i++)
+        for (var i = 0; i < args.Length; i++)
             parts[i] = FormatValue(args[i]);
         writer.WriteLine(string.Join(" ", parts));
     }
@@ -55,7 +55,7 @@ public class Console : JSObject
         if (value.AsArray() is { } arr)
         {
             var items = new List<string>();
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
                 items.Add(FormatValue(arr.GetIndex(i)));
             return "[ " + string.Join(", ", items) + " ]";
         }

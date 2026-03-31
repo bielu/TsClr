@@ -32,7 +32,7 @@ public static class CallBoundModule
         return JSValue.FromObject(new JSNativeFunction((_, callArgs) =>
         {
             var thisArg = callArgs.Length > 0 ? callArgs[0] : JSValue.Undefined;
-            var restArgs = callArgs.Length > 1 ? callArgs[1..] : System.Array.Empty<JSValue>();
+            var restArgs = callArgs.Length > 1 ? callArgs[1..] : Array.Empty<JSValue>();
             return fn.Call(thisArg, restArgs);
         }));
     }

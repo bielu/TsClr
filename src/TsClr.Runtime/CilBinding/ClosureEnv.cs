@@ -13,7 +13,7 @@ public class ClosureEnv
     public ClosureEnv(int slotCount, ClosureEnv? parent = null)
     {
         _slots = new JSValue[slotCount];
-        for (int i = 0; i < slotCount; i++)
+        for (var i = 0; i < slotCount; i++)
             _slots[i] = JSValue.Undefined;
         Parent = parent;
     }
@@ -31,8 +31,7 @@ public class ClosureEnv
 
     private static Stack<ClosureEnv> EnvStack => _envStack ??= new Stack<ClosureEnv>();
 
-    public static ClosureEnv? Current =>
-        EnvStack.Count > 0 ? EnvStack.Peek() : null;
+    public static ClosureEnv? Current => EnvStack.Count > 0 ? EnvStack.Peek() : null;
 
     public static void Push(ClosureEnv env) => EnvStack.Push(env);
     public static void Pop() { if (EnvStack.Count > 0) EnvStack.Pop(); }

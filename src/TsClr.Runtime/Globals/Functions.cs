@@ -88,7 +88,7 @@ public static class Functions
                 if (resolved.IsObject && resolved.AsObject() is { } ns)
                 {
                     var defaultExport = ns.TsClrGet("default");
-                    if (!defaultExport.IsNullOrUndefined && defaultExport.IsObject)
+                    if (defaultExport is { IsNullOrUndefined: false, IsObject: true })
                     {
                         // Copy named exports onto the default export object
                         foreach (var key in ns.OwnPropertyKeys())

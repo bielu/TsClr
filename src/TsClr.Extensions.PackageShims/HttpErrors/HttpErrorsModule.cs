@@ -15,8 +15,8 @@ public static class HttpErrorsModule
     [JSExport("default")]
     public static JSValue CreateError(JSValue[] args)
     {
-        int status = 500;
-        string message = "";
+        var status = 500;
+        var message = "";
 
         if (args.Length > 0 && args[0].IsNumber)
         {

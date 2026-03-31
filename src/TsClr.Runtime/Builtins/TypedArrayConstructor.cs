@@ -71,15 +71,15 @@ public class TypedArrayConstructor : ICreatePrototype
     private static JSObject CreateTypedArray(Environment.Realm realm, JSObject proto, string name, int bytesPerElement, JSValue[] args)
     {
         byte[] buffer;
-        int byteOffset = 0;
+        var byteOffset = 0;
         int length;
 
-        if (args.Length == 0 || (args.Length == 1 && args[0].Type == JSType.Number))
+        if (args.Length == 0 || args is [{ Type: JSType.Number } _])
         {
             length = args.Length > 0 ? (int)args[0].ToNumber() : 0;
             buffer = new byte[length * bytesPerElement];
         }
-        else if (args.Length >= 1 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject arrBufObj && ArrayBuffer.HasBuffer(arrBufObj))
+        else if (args is [{ Type: JSType.Object } _, ..] && args[0].AsObject() is JSObject arrBufObj && ArrayBuffer.HasBuffer(arrBufObj))
         {
             // From ArrayBuffer
             var abBuffer = ArrayBuffer.GetBuffer(arrBufObj);
@@ -96,18 +96,18 @@ public class TypedArrayConstructor : ICreatePrototype
             length = srcArr.ArrayLength;
             buffer = new byte[length * bytesPerElement];
             var data = new TypedArrayData(buffer, 0, length, bytesPerElement, name);
-            for (int i = 0; i < length; i++)
+            for (var i = 0; i < length; i++)
                 SetElement(data, i, srcArr.GetIndex(i).ToNumber());
             return BuildObject(realm, proto, name, bytesPerElement, data);
         }
-        else if (args.Length >= 1 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject srcTyped && srcTyped.HasInternalSlot(SlotName))
+        else if (args is [{ Type: JSType.Object } _, ..] && args[0].AsObject() is JSObject srcTyped && srcTyped.HasInternalSlot(SlotName))
         {
             // From another TypedArray
             var srcData = srcTyped.GetInternalSlot<TypedArrayData>(SlotName)!;
             length = srcData.Length;
             buffer = new byte[length * bytesPerElement];
             var data = new TypedArrayData(buffer, 0, length, bytesPerElement, name);
-            for (int i = 0; i < length; i++)
+            for (var i = 0; i < length; i++)
                 SetElement(data, i, GetElement(srcData, i));
             return BuildObject(realm, proto, name, bytesPerElement, data);
         }
@@ -138,7 +138,7 @@ public class TypedArrayConstructor : ICreatePrototype
         obj.DefineOwnProperty("buffer", PropertyDescriptor.Data(abObj, writable: false, enumerable: false));
 
         // Numeric index access — define accessor properties for each index
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
         {
             var idx = i; // capture
             var capturedData = data;
@@ -212,13 +212,13 @@ public class TypedArrayConstructor : ICreatePrototype
 
         if (src.AsArray() is { } srcArr)
         {
-            for (int i = 0; i < srcArr.ArrayLength; i++)
+            for (var i = 0; i < srcArr.ArrayLength; i++)
                 SetElement(data, offset + i, srcArr.GetIndex(i).ToNumber());
         }
         else if (src.Type == JSType.Object && src.AsObject() is JSObject srcObj && srcObj.HasInternalSlot(SlotName))
         {
             var srcData = srcObj.GetInternalSlot<TypedArrayData>(SlotName)!;
-            for (int i = 0; i < srcData.Length; i++)
+            for (var i = 0; i < srcData.Length; i++)
                 SetElement(data, offset + i, GetElement(srcData, i));
         }
         return JSValue.Undefined;
@@ -232,7 +232,7 @@ public class TypedArrayConstructor : ICreatePrototype
         var end = args.Length > 2 ? (int)args[2].ToNumber() : data.Length;
         if (start < 0) start = Math.Max(data.Length + start, 0);
         if (end < 0) end = Math.Max(data.Length + end, 0);
-        for (int i = start; i < end && i < data.Length; i++)
+        for (var i = start; i < end && i < data.Length; i++)
             SetElement(data, i, value);
         return thisArg;
     }
@@ -241,7 +241,7 @@ public class TypedArrayConstructor : ICreatePrototype
     {
         var data = GetDataOrThrow(thisArg);
         var cb = args.Length > 0 ? args[0] : JSValue.Undefined;
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
         {
             var val = JSNumber.Create(GetElement(data, i));
             if (cb.Call(JSValue.Undefined, val, JSNumber.Create(i), thisArg).ToBoolean())
@@ -254,7 +254,7 @@ public class TypedArrayConstructor : ICreatePrototype
     {
         var data = GetDataOrThrow(thisArg);
         var cb = args.Length > 0 ? args[0] : JSValue.Undefined;
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
         {
             var val = JSNumber.Create(GetElement(data, i));
             if (cb.Call(JSValue.Undefined, val, JSNumber.Create(i), thisArg).ToBoolean())
@@ -268,7 +268,7 @@ public class TypedArrayConstructor : ICreatePrototype
         var data = GetDataOrThrow(thisArg);
         var search = args.Length > 0 ? args[0].ToNumber() : 0;
         var from = args.Length > 1 ? (int)args[1].ToNumber() : 0;
-        for (int i = from; i < data.Length; i++)
+        for (var i = from; i < data.Length; i++)
             if (GetElement(data, i) == search) return JSNumber.Create(i);
         return JSNumber.Create(-1);
     }
@@ -277,7 +277,7 @@ public class TypedArrayConstructor : ICreatePrototype
     {
         var data = GetDataOrThrow(thisArg);
         var search = args.Length > 0 ? args[0].ToNumber() : 0;
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
             if (GetElement(data, i) == search) return JSValue.True;
         return JSValue.False;
     }
@@ -299,7 +299,7 @@ public class TypedArrayConstructor : ICreatePrototype
             acc = JSNumber.Create(GetElement(data, 0));
             start = 1;
         }
-        for (int i = start; i < data.Length; i++)
+        for (var i = start; i < data.Length; i++)
             acc = cb.Call(JSValue.Undefined, [acc, JSNumber.Create(GetElement(data, i)), JSNumber.Create(i), thisArg]);
         return acc;
     }
@@ -308,7 +308,7 @@ public class TypedArrayConstructor : ICreatePrototype
     {
         var data = GetDataOrThrow(thisArg);
         var cb = args.Length > 0 ? args[0] : JSValue.Undefined;
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
             cb.Call(JSValue.Undefined, JSNumber.Create(GetElement(data, i)), JSNumber.Create(i), thisArg);
         return JSValue.Undefined;
     }
@@ -317,7 +317,7 @@ public class TypedArrayConstructor : ICreatePrototype
     {
         var data = GetDataOrThrow(thisArg);
         var cb = args.Length > 0 ? args[0] : JSValue.Undefined;
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
             if (cb.Call(JSValue.Undefined, JSNumber.Create(GetElement(data, i)), JSNumber.Create(i), thisArg).ToBoolean())
                 return JSValue.True;
         return JSValue.False;
@@ -327,7 +327,7 @@ public class TypedArrayConstructor : ICreatePrototype
     {
         var data = GetDataOrThrow(thisArg);
         var cb = args.Length > 0 ? args[0] : JSValue.Undefined;
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
             if (!cb.Call(JSValue.Undefined, JSNumber.Create(GetElement(data, i)), JSNumber.Create(i), thisArg).ToBoolean())
                 return JSValue.False;
         return JSValue.True;
@@ -338,10 +338,10 @@ public class TypedArrayConstructor : ICreatePrototype
         var data = GetDataOrThrow(thisArg);
         var sep = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : ",";
         var parts = new string[data.Length];
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
             parts[i] = GetElement(data, i).ToString(System.Globalization.CultureInfo.InvariantCulture);
         // Format like JS: no trailing zeros for integers
-        for (int i = 0; i < parts.Length; i++)
+        for (var i = 0; i < parts.Length; i++)
         {
             var v = GetElement(data, i);
             if (v == Math.Floor(v) && !double.IsInfinity(v))
@@ -365,9 +365,9 @@ public class TypedArrayConstructor : ICreatePrototype
     private static JSValue SortImpl(JSValue thisArg, JSValue[] args)
     {
         var data = GetDataOrThrow(thisArg);
-        JSValue? compareFn = args.Length > 0 && args[0].IsCallable ? (JSValue?)args[0] : null;
+        var compareFn = args.Length > 0 && args[0].IsCallable ? (JSValue?)args[0] : null;
         var arr = new double[data.Length];
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
             arr[i] = GetElement(data, i);
 
         if (compareFn != null)
@@ -383,7 +383,7 @@ public class TypedArrayConstructor : ICreatePrototype
             Array.Sort(arr);
         }
 
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
             SetElement(data, i, arr[i]);
         return thisArg;
     }
@@ -416,7 +416,7 @@ public class TypedArrayConstructor : ICreatePrototype
         var newLen = Math.Max(end - begin, 0);
         var newBuffer = new byte[newLen * bytesPerElement];
         var newData = new TypedArrayData(newBuffer, 0, newLen, bytesPerElement, name);
-        for (int i = 0; i < newLen; i++)
+        for (var i = 0; i < newLen; i++)
             SetElement(newData, i, GetElement(data, begin + i));
         var realm = Environment.Realm.Current;
         return BuildObject(realm, proto, name, bytesPerElement, newData);
@@ -428,7 +428,7 @@ public class TypedArrayConstructor : ICreatePrototype
         var cb = args.Length > 0 ? args[0] : JSValue.Undefined;
         var newBuffer = new byte[data.Length * bytesPerElement];
         var newData = new TypedArrayData(newBuffer, 0, data.Length, bytesPerElement, name);
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
         {
             var val = JSNumber.Create(GetElement(data, i));
             var result = cb.Call(JSValue.Undefined, val, JSNumber.Create(i), thisArg);
@@ -443,7 +443,7 @@ public class TypedArrayConstructor : ICreatePrototype
         var data = GetDataOrThrow(thisArg);
         var cb = args.Length > 0 ? args[0] : JSValue.Undefined;
         var results = new List<double>();
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
         {
             var val = GetElement(data, i);
             if (cb.Call(JSValue.Undefined, JSNumber.Create(val), JSNumber.Create(i), thisArg).ToBoolean())
@@ -451,7 +451,7 @@ public class TypedArrayConstructor : ICreatePrototype
         }
         var newBuffer = new byte[results.Count * bytesPerElement];
         var newData = new TypedArrayData(newBuffer, 0, results.Count, bytesPerElement, name);
-        for (int i = 0; i < results.Count; i++)
+        for (var i = 0; i < results.Count; i++)
             SetElement(newData, i, results[i]);
         var realm = Environment.Realm.Current;
         return BuildObject(realm, proto, name, bytesPerElement, newData);
@@ -473,7 +473,7 @@ public class TypedArrayConstructor : ICreatePrototype
     {
         var str = args.Length > 0 ? args[0].ToStringJS() : "";
         var bytes = new byte[str.Length / 2];
-        for (int i = 0; i < bytes.Length; i++)
+        for (var i = 0; i < bytes.Length; i++)
             bytes[i] = Convert.ToByte(str.Substring(i * 2, 2), 16);
         var data = new TypedArrayData(bytes, 0, bytes.Length, 1, "Uint8Array");
         return BuildObject(realm, proto, "Uint8Array", 1, data);
@@ -491,7 +491,7 @@ public class TypedArrayConstructor : ICreatePrototype
     {
         var data = GetDataOrThrow(thisArg);
         var sb = new System.Text.StringBuilder(data.Length * 2);
-        for (int i = 0; i < data.Length; i++)
+        for (var i = 0; i < data.Length; i++)
             sb.Append(data.Buffer[data.ByteOffset + i].ToString("x2"));
         return new JSString(sb.ToString());
     }

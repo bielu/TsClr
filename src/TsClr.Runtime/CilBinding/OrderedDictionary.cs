@@ -93,7 +93,7 @@ public class OrderedDictionary<TKey, TValue> where TKey : notnull
         _list.RemoveAt(idx);
         _index.Remove(key);
         // Reindex
-        for (int i = idx; i < _list.Count; i++)
+        for (var i = idx; i < _list.Count; i++)
             _index[_list[i].Key] = i;
         ShapeVersion++; // Key removed — shape changed
         return true;

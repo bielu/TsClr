@@ -37,7 +37,6 @@ public class JSObject
     public bool HasInternalSlot(string name)
         => _internalSlots != null && _internalSlots.ContainsKey(name);
 
-    // === Type conversions ===
     public virtual string ToStringJS()
     {
         var prim = ToPrimitive("string");
@@ -142,7 +141,7 @@ public class JSObject
         var desc = GetOwnPropertyDescriptor(key);
         if (desc != null)
         {
-            if (desc.IsAccessorDescriptor && desc.Getter != null)
+            if (desc is { IsAccessorDescriptor: true, Getter: not null })
                 return desc.Getter.Call(JSValue.FromObject(receiver), Array.Empty<JSValue>());
             return desc.Value ?? JSValue.Undefined;
         }
@@ -159,7 +158,7 @@ public class JSObject
 
         if (ownDesc != null)
         {
-            if (ownDesc.IsAccessorDescriptor && ownDesc.Setter != null)
+            if (ownDesc is { IsAccessorDescriptor: true, Setter: not null })
             {
                 ownDesc.Setter.Call(JSValue.FromObject(this), [value]);
                 return true;
@@ -176,7 +175,7 @@ public class JSObject
             var protoDesc = proto.GetOwnPropertyDescriptor(key);
             if (protoDesc != null)
             {
-                if (protoDesc.IsAccessorDescriptor && protoDesc.Setter != null)
+                if (protoDesc is { IsAccessorDescriptor: true, Setter: not null })
                 {
                     protoDesc.Setter.Call(JSValue.FromObject(this), [value]);
                     return true;

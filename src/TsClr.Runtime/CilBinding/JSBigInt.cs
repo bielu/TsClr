@@ -8,7 +8,7 @@ namespace TsClr.Runtime.CilBinding;
 /// </summary>
 public class JSBigInt(BigInteger value)
 {
-    public BigInteger Value { get; } = value;
+    private BigInteger Value { get; } = value;
 
     public bool ToBoolean() => Value != 0;
     public double ToNumber() => (double)Value;

@@ -39,7 +39,7 @@ public class FunctionPrototypeSetup : ICreatePrototype
         if (argArray.AsArray() is { } arr)
         {
             callArgs = new JSValue[arr.ArrayLength];
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
                 callArgs[i] = arr.GetIndex(i);
         }
         else if (argArray.IsNullOrUndefined)

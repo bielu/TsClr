@@ -1,14 +1,14 @@
 namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
-///     Marks a type or member for JavaScript exposure.
-///     On a class:
-///     [JSExport]                             → installs on global
-///     [JSExport("MyClass")]                  → JS constructor named "MyClass"
-///     [JSExport("console", AsScope = true)]  → scope object (not constructable)
-///     [JSExport("EventEmitter", Module = "events")]  → require("events").EventEmitter
-///     On a member:
-///     [JSExport("customName")]               → override the auto-generated JS name
+///   Marks a type or member for JavaScript exposure.
+///   On a class:
+///   [JSExport]                             → installs on global
+///   [JSExport("MyClass")]                  → JS constructor named "MyClass"
+///   [JSExport("console", AsScope = true)]  → scope object (not constructable)
+///  [JSExport("EventEmitter", Module = "events")]  → require("events").EventEmitter
+///  On a member:
+///  [JSExport("customName")]               → override the auto-generated JS name
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Field, Inherited = false)]
 public class JSExportAttribute(string? name = null) : Attribute

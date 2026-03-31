@@ -55,7 +55,7 @@ public class Date : JSObject
         var minutes = args.Length > 4 ? (int)args[4].ToNumber() : 0;
         var seconds = args.Length > 5 ? (int)args[5].ToNumber() : 0;
         var ms = args.Length > 6 ? (int)args[6].ToNumber() : 0;
-        if (year >= 0 && year <= 99) year += 1900;
+        if (year is >= 0 and <= 99) year += 1900;
         try
         {
             var local = TimeZoneInfo.Local.BaseUtcOffset;
@@ -255,7 +255,7 @@ public class Date : JSObject
         var minutes = args.Length > 4 ? (int)args[4].ToNumber() : 0;
         var seconds = args.Length > 5 ? (int)args[5].ToNumber() : 0;
         var ms = args.Length > 6 ? (int)args[6].ToNumber() : 0;
-        if (year >= 0 && year <= 99) year += 1900;
+        if (year is >= 0 and <= 99) year += 1900;
         try
         {
             var dto = new DateTimeOffset(year, month + 1, day, hours, minutes, seconds, ms, TimeSpan.Zero);

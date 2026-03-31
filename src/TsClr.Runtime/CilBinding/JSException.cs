@@ -21,7 +21,9 @@ internal static class JSErrorHelper
     {
         var realm = Environment.Realm.Current;
         if (realm == null)
+        {
             return new JSString($"{name}: {message}"); // Fallback during early init
+        }
 
         var errObj = realm.CreateObject();
         errObj.TsClrSet("name", name);

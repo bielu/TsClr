@@ -19,9 +19,13 @@ public static class TimersPromises
         var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
         var loop = EventLoop.Current;
         if (loop != null)
+        {
             loop.SetTimeout(() => promise.Resolve(value), delay);
+        }
         else
+        {
             promise.Resolve(value);
+        }
         return promise;
     }
 
@@ -32,9 +36,13 @@ public static class TimersPromises
         var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
         var loop = EventLoop.Current;
         if (loop != null)
+        {
             loop.EnqueueMicrotask(() => promise.Resolve(value));
+        }
         else
+        {
             promise.Resolve(value);
+        }
         return promise;
     }
 }

@@ -16,11 +16,11 @@ public static class Http
     public static JSValue CreateServer(JSValue[] args)
     {
         // http.createServer([options], [requestListener])
-        // If first arg is callable, it's the listener. Otherwise check second arg.
+        // If the first arg is callable, it's the listener. Otherwise, check the second arg.
         JSValue handler;
-        if (args.Length >= 2 && args[1].IsCallable)
+        if (args is [_, { IsCallable: true } _, ..])
             handler = args[1];
-        else if (args.Length >= 1 && args[0].IsCallable)
+        else if (args is [{ IsCallable: true } _, ..])
             handler = args[0];
         else
             handler = JSValue.Undefined;
@@ -39,7 +39,7 @@ public static class Http
     {
         if (args.Length == 0) return JSValue.Undefined;
         string url;
-        string method = "GET";
+        var method = "GET";
         var callback = JSValue.Undefined;
 
         if (args[0].IsString)
@@ -76,14 +76,23 @@ public static class Http
 
         reqObj.DefineMethod("write", (_, a) =>
         {
-            if (a.Length > 0) bodyParts.Add(a[0].ToStringJS());
+            if (a.Length > 0)
+            {
+                bodyParts.Add(a[0].ToStringJS());
+            }
             return JSValue.Undefined;
         });
 
         reqObj.DefineMethod("end", (_, a) =>
         {
-            if (a.Length > 0 && !a[0].IsCallable) bodyParts.Add(a[0].ToStringJS());
-            if (ended) return JSValue.Undefined;
+            if (a.Length > 0 && !a[0].IsCallable)
+            {
+                bodyParts.Add(a[0].ToStringJS());
+            }
+            if (ended)
+            {
+                return JSValue.Undefined;
+            }
             ended = true;
 
             var loop = EventLoop.Current;
@@ -345,14 +354,14 @@ public class HttpServer : EventEmitter
             {
                 var inner = ex is System.Reflection.TargetInvocationException tie ? tie.InnerException ?? ex : ex;
                 var msg = inner.Message;
-                System.Console.WriteLine($"[tsclr] {inner.GetType().FullName}: {msg}");
+                Console.WriteLine($"[tsclr] {inner.GetType().FullName}: {msg}");
                 // Walk exception chain to find one with a stack trace
-                Exception? curr = ex;
+                var curr = ex;
                 while (curr != null) {
-                    if (curr.StackTrace != null) { System.Console.WriteLine(curr.StackTrace); break; }
+                    if (curr.StackTrace != null) { Console.WriteLine(curr.StackTrace); break; }
                     curr = curr.InnerException;
                 }
-                if (curr == null) System.Console.WriteLine("(no stack trace in exception chain)");
+                if (curr == null) Console.WriteLine("(no stack trace in exception chain)");
                 try
                 {
                     ctx.Response.StatusCode = 500;
@@ -383,8 +392,11 @@ public class IncomingMessage : NodeReadable
         TsClrSet("httpVersion", $"{request.ProtocolVersion.Major}.{request.ProtocolVersion.Minor}");
 
         var headers = new JSObject();
-        foreach (string key in request.Headers.AllKeys)
+        foreach (var key in request.Headers.AllKeys)
+        {
             headers.TsClrSet(key.ToLowerInvariant(), request.Headers[key] ?? "");
+        }
+        
         TsClrSet("headers", JSValue.FromObject(headers));
 
         // Create a socket-like object with remoteAddress/remotePort
@@ -411,11 +423,16 @@ public class IncomingMessage : NodeReadable
     {
         base.On(eventName, handler);
 
-        // Fire immediately for buffered body data
-        if (eventName == "data" && _body != null && handler.IsCallable)
-            handler.Call(JSValue.Undefined, [JSValue.FromString(_body)]);
-        else if (eventName == "end" && handler.IsCallable)
-            handler.Call(JSValue.Undefined);
+        switch (eventName)
+        {
+            case "data" when _body != null && handler.IsCallable:
+                // Fire immediately for buffered body data
+                handler.Call(JSValue.Undefined, [JSValue.FromString(_body)]);
+                break;
+            case "end" when handler.IsCallable:
+                handler.Call(JSValue.Undefined);
+                break;
+        }
 
         return this;
     }
@@ -445,13 +462,16 @@ public class ServerResponse : NodeWritable
     /// <summary>writeHead(statusCode[, statusMessage][, headers])</summary>
     public JSValue WriteHead(JSValue[] args)
     {
-        if (_headersSent) throw new JSTypeError("Cannot set headers after they are sent to the client");
+        if (_headersSent)
+        {
+            throw new JSTypeError("Cannot set headers after they are sent to the client");
+        }
 
         _statusCode = args.Length > 0 ? (int)args[0].ToNumber() : 200;
         TsClrSet("statusCode", (double)_statusCode);
 
         // writeHead(code, message, headers) or writeHead(code, headers)
-        for (int i = 1; i < args.Length; i++)
+        for (var i = 1; i < args.Length; i++)
         {
             if (args[i].IsString)
                 TsClrSet("statusMessage", args[i].ToStringJS());
@@ -540,7 +560,7 @@ public class ServerResponse : NodeWritable
             Array.Copy(buf.Data, buf.Offset, bytes, 0, buf.Length);
             return bytes;
         }
-        if (!chunk.IsNullOrUndefined && !chunk.IsCallable)
+        if (chunk is { IsNullOrUndefined: false, IsCallable: false })
             return System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS());
         return null;
     }

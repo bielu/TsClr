@@ -32,14 +32,14 @@ public static class ChildProcess
             CreateNoWindow = true,
         };
 
-        if (cwd != null && !cwd.Value.IsNullOrUndefined)
+        if (cwd is { IsNullOrUndefined: false })
             psi.WorkingDirectory = cwd.Value.ToStringJS();
 
         using var process = System.Diagnostics.Process.Start(psi)!;
         var stdout = process.StandardOutput.ReadToEnd();
         var stderr = process.StandardError.ReadToEnd();
 
-        var timeoutMs = timeout != null && !timeout.Value.IsNullOrUndefined ? (int)timeout.Value.ToNumber() : 0;
+        var timeoutMs = timeout is { IsNullOrUndefined: false } ? (int)timeout.Value.ToNumber() : 0;
         if (timeoutMs > 0)
             process.WaitForExit(timeoutMs);
         else
@@ -55,7 +55,7 @@ public static class ChildProcess
             throw new JSException(JSValue.FromObject(err));
         }
 
-        if (encoding != null && !encoding.Value.IsNullOrUndefined)
+        if (encoding is { IsNullOrUndefined: false })
             return JSValue.FromString(stdout);
         return JSValue.FromObject(new NodeBuffer(System.Text.Encoding.UTF8.GetBytes(stdout)));
     }
@@ -143,7 +143,7 @@ public static class ChildProcess
             CreateNoWindow = true,
         };
         foreach (var arg in spawnArgs) psi.ArgumentList.Add(arg);
-        if (cwd != null && !cwd.Value.IsNullOrUndefined)
+        if (cwd is { IsNullOrUndefined: false })
             psi.WorkingDirectory = cwd.Value.ToStringJS();
 
         var childProc = System.Diagnostics.Process.Start(psi)!;

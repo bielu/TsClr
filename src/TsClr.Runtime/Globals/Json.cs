@@ -61,7 +61,7 @@ public static class Json
         if (value.AsArray() is { } arr)
         {
             var sb = new StringBuilder("[");
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
             {
                 if (i > 0) sb.Append(',');
                 var elem = Stringify(arr.GetIndex(i));
@@ -77,7 +77,7 @@ public static class Json
         if (value.Type == JSType.Object && value.AsObject() is JSObject obj)
         {
             var sb = new StringBuilder("{");
-            bool first = true;
+            var first = true;
             foreach (var entry in obj.OwnPropertyEntries())
             {
                 if (!entry.Value.Enumerable) continue;

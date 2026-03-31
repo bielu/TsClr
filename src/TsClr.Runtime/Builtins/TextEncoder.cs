@@ -32,7 +32,7 @@ public class TextEncoder : JSObject
         var dest = args.Length > 1 ? args[1] : JSValue.Undefined;
         var bytes = System.Text.Encoding.UTF8.GetBytes(str);
         var data = dest.Type == JSType.Object ? TypedArrayConstructor.GetData(dest.AsObject()) : null;
-        int written = 0;
+        var written = 0;
         if (data != null)
         {
             written = Math.Min(bytes.Length, data.Length);

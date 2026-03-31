@@ -17,8 +17,8 @@ public static class CallBindApplyHelpers
     public static JSValue Apply(JSValue[] args)
     {
         // args[0] is an array: [fn] or [fn, thisArg]
-        JSValue fn = JSValue.Undefined;
-        JSValue thisArg = JSValue.Undefined;
+        var fn = JSValue.Undefined;
+        var thisArg = JSValue.Undefined;
 
         if (args.Length > 0 && args[0].AsArray() is { } arr)
         {

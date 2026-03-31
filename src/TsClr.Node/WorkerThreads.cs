@@ -7,8 +7,8 @@ namespace TsClr.Node;
 /// <summary>
 ///   import { Worker, isMainThread, parentPort, workerData } from 'worker_threads';
 ///   if (isMainThread) {
-///     const worker = new Worker('./worker.js', { workerData: { num: 42 } });
-///     worker.on('message', msg => console.log(msg));
+///   const worker = new Worker('./worker.js', { workerData: { num: 42 } });
+///   worker.on('message', msg => console.log(msg));
 ///   }
 /// </summary>
 [JSExport(Module = "worker_threads")]

@@ -94,19 +94,19 @@ public class JSPromise : JSObject
         var next = new JSPromise
         {
             // Inherit prototype from this promise so .then chains have the same methods
-            Prototype = this.Prototype
+            Prototype = Prototype
         };
 
         void ScheduleCallback()
         {
             var loop = EventLoop.Current;
-            Action handler = () =>
+            var handler = () =>
             {
                 try
                 {
                     if (State == PromiseState.Fulfilled)
                     {
-                        if (onFulfilled.HasValue && onFulfilled.Value.IsCallable)
+                        if (onFulfilled is { IsCallable: true })
                         {
                             var result = onFulfilled.Value.Call(JSValue.Undefined, [ResultValue ?? JSValue.Undefined]);
                             next.Resolve(result);
@@ -118,7 +118,7 @@ public class JSPromise : JSObject
                     }
                     else if (State == PromiseState.Rejected)
                     {
-                        if (onRejected.HasValue && onRejected.Value.IsCallable)
+                        if (onRejected is { IsCallable: true })
                         {
                             var result = onRejected.Value.Call(JSValue.Undefined, [ResultValue ?? JSValue.Undefined]);
                             next.Resolve(result);
@@ -175,8 +175,8 @@ public class JSPromise : JSObject
         {
             if (thisArg.AsPromise() is { } p)
             {
-                JSValue? onFulfilled = args.Length > 0 ? (JSValue?)args[0] : null;
-                JSValue? onRejected = args.Length > 1 ? (JSValue?)args[1] : null;
+                var onFulfilled = args.Length > 0 ? (JSValue?)args[0] : null;
+                var onRejected = args.Length > 1 ? (JSValue?)args[1] : null;
                 return p.Then(onFulfilled, onRejected);
             }
             return JSValue.Undefined;
@@ -193,16 +193,16 @@ public class JSPromise : JSObject
         {
             if (thisArg.AsPromise() is { } p)
             {
-                JSValue? onFinally = args.Length > 0 ? (JSValue?)args[0] : null;
+                var onFinally = args.Length > 0 ? (JSValue?)args[0] : null;
                 return p.Then(
                     new JSNativeFunction((_, a) =>
                     {
-                        if (onFinally.HasValue && onFinally.Value.IsCallable) onFinally.Value.Call(JSValue.Undefined, []);
+                        if (onFinally is { IsCallable: true }) onFinally.Value.Call(JSValue.Undefined, []);
                         return a.Length > 0 ? a[0] : JSValue.Undefined;
                     }),
                     new JSNativeFunction((_, a) =>
                     {
-                        if (onFinally.HasValue && onFinally.Value.IsCallable) onFinally.Value.Call(JSValue.Undefined, []);
+                        if (onFinally is { IsCallable: true }) onFinally.Value.Call(JSValue.Undefined, []);
                         throw new JSException(a.Length > 0 ? a[0] : JSValue.Undefined);
                     })
                 );

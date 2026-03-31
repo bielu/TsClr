@@ -7,3 +7,5 @@ obj
 .idea
 .npm-build
 dist
+.test-cache/
+.DS_Store

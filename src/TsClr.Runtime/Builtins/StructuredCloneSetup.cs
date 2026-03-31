@@ -28,13 +28,13 @@ public class StructuredCloneSetup : ICreatePrototype
         {
             var newArr = realm.CreateArray();
             visited[obj] = newArr;
-            for (int i = 0; i < srcArr.ArrayLength; i++)
+            for (var i = 0; i < srcArr.ArrayLength; i++)
                 newArr.Push(Clone(srcArr.GetIndex(i), visited));
             foreach (var key in srcArr.OwnPropertyKeys())
             {
                 if (uint.TryParse(key, out _) || key == "length") continue;
                 var desc = srcArr.GetOwnPropertyDescriptor(key);
-                if (desc != null && desc.Enumerable)
+                if (desc is { Enumerable: true })
                     newArr.TsClrSet(key, Clone(desc.Value ?? JSValue.Undefined, visited));
             }
             return JSValue.FromObject(newArr);
@@ -45,7 +45,7 @@ public class StructuredCloneSetup : ICreatePrototype
         foreach (var key in obj.OwnPropertyKeys())
         {
             var desc = obj.GetOwnPropertyDescriptor(key);
-            if (desc != null && desc.Enumerable && desc.IsDataDescriptor)
+            if (desc is { Enumerable: true, IsDataDescriptor: true })
                 clone.TsClrSet(key, Clone(desc.Value ?? JSValue.Undefined, visited));
         }
         return JSValue.FromObject(clone);

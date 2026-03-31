@@ -142,18 +142,18 @@ public class NodeBuffer : JSObject
         var fromIdx = args.Length > 1 ? (int)args[1].ToNumber() : 0;
         if (args[0].IsString)
         {
-            var searchBytes = System.Text.Encoding.UTF8.GetBytes(args[0].AsString());
-            for (int i = fromIdx; i <= Length - searchBytes.Length; i++)
+            var searchBytes = Encoding.UTF8.GetBytes(args[0].AsString());
+            for (var i = fromIdx; i <= Length - searchBytes.Length; i++)
             {
-                bool match = true;
-                for (int j = 0; j < searchBytes.Length; j++)
+                var match = true;
+                for (var j = 0; j < searchBytes.Length; j++)
                     if (Data[Offset + i + j] != searchBytes[j]) { match = false; break; }
                 if (match) return i;
             }
             return -1;
         }
         var search = (byte)args[0].ToNumber();
-        for (int i = fromIdx; i < Length; i++)
+        for (var i = fromIdx; i < Length; i++)
             if (Data[Offset + i] == search) return i;
         return -1;
     }
@@ -163,7 +163,7 @@ public class NodeBuffer : JSObject
         if (args.Length == 0) return false;
         var other = Extract(args[0]);
         if (other == null || other.Length != Length) return false;
-        for (int i = 0; i < Length; i++)
+        for (var i = 0; i < Length; i++)
             if (Data[Offset + i] != other.Data[other.Offset + i]) return false;
         return true;
     }
@@ -174,7 +174,7 @@ public class NodeBuffer : JSObject
         var other = Extract(args[0]);
         if (other == null) return 0;
         var minLen = Math.Min(Length, other.Length);
-        for (int i = 0; i < minLen; i++)
+        for (var i = 0; i < minLen; i++)
         {
             var diff = Data[Offset + i] - other.Data[other.Offset + i];
             if (diff != 0) return diff < 0 ? -1 : 1;
@@ -187,7 +187,7 @@ public class NodeBuffer : JSObject
         var obj = Realm.Current.CreateObject();
         obj.TsClrSet("type", "Buffer");
         var arr = Realm.Current.CreateArray();
-        for (int i = 0; i < Length; i++)
+        for (var i = 0; i < Length; i++)
             arr.Push(JSValue.FromDouble(Data[Offset + i]));
         obj.TsClrSet("data", arr);
         return obj;
@@ -241,13 +241,13 @@ public class NodeBuffer : JSObject
         if (args.Length == 0) return -1;
         if (args[0].IsString)
         {
-            var searchBytes = System.Text.Encoding.UTF8.GetBytes(args[0].AsString());
+            var searchBytes = Encoding.UTF8.GetBytes(args[0].AsString());
             var fromIdx = args.Length > 1 ? (int)args[1].ToNumber() : Length - searchBytes.Length;
             fromIdx = Math.Min(fromIdx, Length - searchBytes.Length);
-            for (int i = fromIdx; i >= 0; i--)
+            for (var i = fromIdx; i >= 0; i--)
             {
-                bool match = true;
-                for (int j = 0; j < searchBytes.Length; j++)
+                var match = true;
+                for (var j = 0; j < searchBytes.Length; j++)
                     if (Data[Offset + i + j] != searchBytes[j]) { match = false; break; }
                 if (match) return i;
             }
@@ -255,28 +255,28 @@ public class NodeBuffer : JSObject
         }
         var search = (byte)args[0].ToNumber();
         var from = args.Length > 1 ? (int)args[1].ToNumber() : Length - 1;
-        for (int i = from; i >= 0; i--)
+        for (var i = from; i >= 0; i--)
             if (Data[Offset + i] == search) return i;
         return -1;
     }
 
     public NodeBuffer Swap16()
     {
-        for (int i = 0; i < Length; i += 2)
+        for (var i = 0; i < Length; i += 2)
             (Data[Offset + i], Data[Offset + i + 1]) = (Data[Offset + i + 1], Data[Offset + i]);
         return this;
     }
 
     public NodeBuffer Swap32()
     {
-        for (int i = 0; i < Length; i += 4)
+        for (var i = 0; i < Length; i += 4)
             Array.Reverse(Data, Offset + i, 4);
         return this;
     }
 
     public NodeBuffer Swap64()
     {
-        for (int i = 0; i < Length; i += 8)
+        for (var i = 0; i < Length; i += 8)
             Array.Reverse(Data, Offset + i, 8);
         return this;
     }
@@ -295,7 +295,7 @@ public class NodeBuffer : JSObject
         if (first.AsArray() is { } arr)
         {
             var bytes = new byte[arr.ArrayLength];
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
                 bytes[i] = (byte)arr.GetIndex(i).ToNumber();
             return new NodeBuffer(bytes);
         }
@@ -334,7 +334,7 @@ public class NodeBuffer : JSObject
         var all = new List<byte>();
         if (args.Length > 0 && args[0].AsArray() is { } buffers)
         {
-            for (int i = 0; i < buffers.ArrayLength; i++)
+            for (var i = 0; i < buffers.ArrayLength; i++)
             {
                 var item = buffers.GetIndex(i);
                 if (item.IsObject)
@@ -342,14 +342,14 @@ public class NodeBuffer : JSObject
                     var backing = Extract(item);
                     if (backing != null)
                     {
-                        for (int j = 0; j < backing.Length; j++)
+                        for (var j = 0; j < backing.Length; j++)
                             all.Add(backing.Data[backing.Offset + j]);
                         continue;
                     }
                 }
                 // Fallback: treat as array of numbers
                 if (item.AsArray() is { } arr)
-                    for (int j = 0; j < arr.ArrayLength; j++)
+                    for (var j = 0; j < arr.ArrayLength; j++)
                         all.Add((byte)arr.GetIndex(j).ToNumber());
             }
         }

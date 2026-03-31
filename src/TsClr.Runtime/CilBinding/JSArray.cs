@@ -33,30 +33,33 @@ public class JSArray : JSObject
             if (i == d && i >= 0 && i < _elements.Count)
                 return _elements[i];
         }
-        var key = JSObject.ToPropertyKey(propertyKey);
+        var key = ToPropertyKey(propertyKey);
         return GetByKey(key);
     }
 
-    public override JSValue TsClrGet(string key)
-        => GetByKey(key);
+    public override JSValue TsClrGet(string key) => GetByKey(key);
 
     private JSValue GetByKey(string key)
     {
         if (key == "length")
+        {
             return JSNumber.Create(_elements.Count);
+        }
 
         if (uint.TryParse(key, out var index) && index < (uint)_elements.Count)
+        {
             return _elements[(int)index];
+        }
 
         // Check own properties (methods installed by runtime)
         var desc = GetOwnPropertyDescriptor(key);
-        if (desc != null) return desc.Value ?? JSValue.Undefined;
+        if (desc != null)
+        {
+            return desc.Value ?? JSValue.Undefined;
+        }
 
         // Prototype
-        if (Prototype != null)
-            return Prototype.TsClrGet(key);
-
-        return JSValue.Undefined;
+        return Prototype?.TsClrGet(key) ?? JSValue.Undefined;
     }
 
     public override bool TsClrSet(JSValue propertyKey, JSValue value)
@@ -72,12 +75,11 @@ public class JSArray : JSObject
                 return true;
             }
         }
-        var key = JSObject.ToPropertyKey(propertyKey);
+        var key = ToPropertyKey(propertyKey);
         return SetByKey(key, value);
     }
 
-    public override bool TsClrSet(string key, JSValue value)
-        => SetByKey(key, value);
+    public override bool TsClrSet(string key, JSValue value) => SetByKey(key, value);
 
     private bool SetByKey(string key, JSValue value)
     {
@@ -108,7 +110,10 @@ public class JSArray : JSObject
     public JSValue GetIndex(int index)
     {
         if (index >= 0 && index < _elements.Count)
+        {
             return _elements[index];
+        }
+        
         return JSValue.Undefined;
     }
 
@@ -117,14 +122,17 @@ public class JSArray : JSObject
 
     public JSValue Pop()
     {
-        if (_elements.Count == 0) return JSValue.Undefined;
+        if (_elements.Count == 0)
+        {
+            return JSValue.Undefined;
+        }
+        
         var val = _elements[^1];
         _elements.RemoveAt(_elements.Count - 1);
         return val;
     }
 
-    public override string ToStringJS()
-        => string.Join(",", _elements.Select(e => e.ToStringJS()));
+    public override string ToStringJS() => string.Join(",", _elements.Select(e => e.ToStringJS()));
 
     public IReadOnlyList<JSValue> Elements => _elements;
 }

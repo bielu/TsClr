@@ -15,14 +15,18 @@ namespace TsClr.Node;
 [JSExport(Module = "util")]
 public static class Util
 {
-    public static string Inspect(JSValue[] args) =>
-        args.Length > 0 ? args[0].ToStringJS() : "undefined";
+    public static string Inspect(JSValue[] args) => args.Length > 0 ? args[0].ToStringJS() : "undefined";
 
     public static string Format(JSValue[] args)
     {
-        if (args.Length == 0) return "";
+        if (args.Length == 0)
+        {
+            return "";
+        }
+        
         var fmt = args[0].ToStringJS();
         var idx = 1;
+        
         var result = Regex.Replace(fmt, "%[sdijfoO%]", m =>
         {
             if (m.Value == "%%") return "%";
@@ -38,6 +42,7 @@ public static class Util
                 _ => m.Value
             };
         });
+        
         // Append remaining args separated by spaces (Node.js behavior)
         while (idx < args.Length)
         {
@@ -75,10 +80,18 @@ public static class Util
 
     public static JSValue Inherits(JSValue[] args)
     {
-        if (args.Length < 2) return JSValue.Undefined;
+        if (args.Length < 2)
+        {
+            return JSValue.Undefined;
+        }
+        
         var ctor = args[0];
         var superCtor = args[1];
-        if (!ctor.IsCallable || !superCtor.IsCallable) return JSValue.Undefined;
+        if (!ctor.IsCallable || !superCtor.IsCallable)
+        {
+            return JSValue.Undefined;
+        }
+        
         var superProto = superCtor.TsClrGet("prototype");
         if (superProto.IsObject)
         {
@@ -93,8 +106,7 @@ public static class Util
 
     public static bool IsDeepStrictEqual(JSValue[] args)
     {
-        if (args.Length < 2) return false;
-        return DeepEqual(args[0], args[1]);
+        return args.Length >= 2 && DeepEqual(args[0], args[1]);
     }
 
     public static JSValue Callbackify(JSValue[] args)
@@ -147,7 +159,7 @@ public static class Util
     [JSExport]
     public class UtilTypes : JSObject
     {
-        public bool IsDate(JSValue[] args) => args.Length > 0 && args[0].IsObject && args[0].AsObject() is TsClr.Runtime.Builtins.Date;
+        public bool IsDate(JSValue[] args) => args.Length > 0 && args[0].IsObject && args[0].AsObject() is Runtime.Builtins.Date;
 
         public bool IsRegExp(JSValue[] args) =>
             args.Length > 0 && args[0].IsRegExp;
@@ -156,8 +168,8 @@ public static class Util
             args.Length > 0 && args[0].IsPromise;
 
         public bool IsArray(JSValue[] args) => args.Length > 0 && args[0].IsArray;
-        public bool IsMap(JSValue[] args) => args.Length > 0 && args[0].IsObject && (args[0].AsObject() is TsClr.Runtime.Builtins.Map || args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is TsClr.Runtime.Builtins.Map);
-        public bool IsSet(JSValue[] args) => args.Length > 0 && args[0].IsObject && (args[0].AsObject() is TsClr.Runtime.Builtins.Set || args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is TsClr.Runtime.Builtins.Set);
+        public bool IsMap(JSValue[] args) => args.Length > 0 && args[0].IsObject && (args[0].AsObject() is Runtime.Builtins.Map || args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is Runtime.Builtins.Map);
+        public bool IsSet(JSValue[] args) => args.Length > 0 && args[0].IsObject && (args[0].AsObject() is Runtime.Builtins.Set || args[0].AsObject().GetInternalSlot<object>("[[Backing]]") is Runtime.Builtins.Set);
         public bool IsTypedArray(JSValue[] args) => args.Length > 0 && args[0].IsObject && args[0].AsObject().HasInternalSlot("[[TypedArrayData]]");
         public bool IsArrayBuffer(JSValue[] args) => args.Length > 0 && args[0].IsObject && args[0].AsObject().HasInternalSlot("[[ArrayBufferData]]");
         public bool IsFunction(JSValue[] args) => args.Length > 0 && args[0].IsFunction;

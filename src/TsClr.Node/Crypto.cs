@@ -39,7 +39,7 @@ public static class Crypto
         else if (key.IsObject && key.AsObject() is JSArray arr)
         {
             keyBytes = new byte[arr.ArrayLength];
-            for (int i = 0; i < arr.ArrayLength; i++) keyBytes[i] = (byte)arr.GetIndex(i).ToNumber();
+            for (var i = 0; i < arr.ArrayLength; i++) keyBytes[i] = (byte)arr.GetIndex(i).ToNumber();
         }
         else
             keyBytes = System.Text.Encoding.UTF8.GetBytes(key.ToStringJS());
@@ -55,7 +55,7 @@ public static class Crypto
         var bStr = b.ToStringJS();
         if (aStr.Length != bStr.Length) return false;
         var result = 0;
-        for (int i = 0; i < aStr.Length; i++)
+        for (var i = 0; i < aStr.Length; i++)
             result |= aStr[i] ^ bStr[i];
         return result == 0;
     }
@@ -71,7 +71,7 @@ public static class Crypto
 
     public static JSValue GetHashes()
     {
-        var arr = TsClr.Runtime.Environment.Realm.Current.CreateArray();
+        var arr = Runtime.Environment.Realm.Current.CreateArray();
         foreach (var h in new[] { "md5", "sha1", "sha256", "sha384", "sha512" })
             arr.Push(JSValue.FromString(h));
         return JSValue.FromObject(arr);
@@ -127,7 +127,7 @@ public static class Crypto
 
     public static JSValue GetCiphers()
     {
-        var arr = TsClr.Runtime.Environment.Realm.Current.CreateArray();
+        var arr = Runtime.Environment.Realm.Current.CreateArray();
         foreach (var c in new[] { "aes-128-cbc", "aes-192-cbc", "aes-256-cbc", "aes-128-gcm", "aes-256-gcm", "aes-128-ctr", "aes-256-ctr" })
             arr.Push(JSValue.FromString(c));
         return arr;
@@ -228,7 +228,7 @@ public class CryptoHmac : JSObject
 [JSExport]
 public class CryptoCipher : JSObject
 {
-    private readonly System.Security.Cryptography.Aes _aes;
+    private readonly Aes _aes;
     private readonly ICryptoTransform _transform;
     private readonly List<byte> _data = new();
     private readonly bool _isEncrypt;
@@ -236,7 +236,7 @@ public class CryptoCipher : JSObject
     internal CryptoCipher(string algorithm, byte[] key, byte[] iv, bool encrypt)
     {
         _isEncrypt = encrypt;
-        _aes = System.Security.Cryptography.Aes.Create();
+        _aes = Aes.Create();
         _aes.Key = key;
         _aes.IV = iv;
         _aes.Mode = algorithm.Contains("cbc") ? CipherMode.CBC
@@ -251,8 +251,8 @@ public class CryptoCipher : JSObject
         var input = GetInputBytes(args);
         _data.AddRange(input);
         // If output encoding is specified (3rd arg for string input, 2nd for buffer input), return encoded string
-        var outputEncoding = args.Length >= 3 && args[2].IsString ? args[2].ToStringJS() :
-                             args.Length >= 2 && !args[0].IsString && args[1].IsString ? args[1].ToStringJS() : null;
+        var outputEncoding = args is [_, _, { IsString: true } _, ..] ? args[2].ToStringJS() :
+                             args is [{ IsString: false } _, { IsString: true } _, ..] ? args[1].ToStringJS() : null;
         if (outputEncoding != null)
         {
             // Process accumulated data through the transform in streaming fashion

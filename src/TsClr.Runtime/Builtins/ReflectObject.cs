@@ -121,7 +121,7 @@ public class ReflectObject : ICreatePrototype
 
     public static JSValue DefineProperty(JSValue _, JSValue[] args)
     {
-        if (args.Length >= 3 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
+        if (args is [{ Type: JSType.Object } _, _, _, ..] && args[0].AsObject() is JSObject obj)
         {
             var key = args[1].ToStringJS();
             // Basic descriptor conversion
@@ -144,7 +144,7 @@ public class ReflectObject : ICreatePrototype
 
     public static JSValue GetOwnPropertyDescriptor(JSValue _, JSValue[] args)
     {
-        if (args.Length >= 2 && args[0].Type == JSType.Object && args[0].AsObject() is JSObject obj)
+        if (args is [{ Type: JSType.Object } _, _, ..] && args[0].AsObject() is JSObject obj)
         {
             var key = args[1].ToStringJS();
             var desc = obj.GetOwnPropertyDescriptor(key);

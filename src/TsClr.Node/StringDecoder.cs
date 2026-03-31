@@ -33,7 +33,7 @@ public class StringDecoderBinding : JSObject
 
     public string End(JSValue[] args)
     {
-        byte[] bytes = args.Length > 0 ? GetBytes(args) : [];
+        var bytes = args.Length > 0 ? GetBytes(args) : [];
         var chars = new char[_decoder.GetCharCount(bytes, 0, bytes.Length, true)];
         _decoder.GetChars(bytes, 0, bytes.Length, chars, 0, true);
         return new string(chars);
@@ -45,7 +45,10 @@ public class StringDecoderBinding : JSObject
     [JSIgnore]
     private static byte[] GetBytes(JSValue[] args)
     {
-        if (args.Length == 0) return [];
+        if (args.Length == 0)
+        {
+            return [];
+        }
         var val = args[0];
         var backing = NodeBuffer.Extract(val);
         if (backing != null)
@@ -54,8 +57,7 @@ public class StringDecoderBinding : JSObject
             Array.Copy(backing.Data, backing.Offset, result, 0, backing.Length);
             return result;
         }
-        if (val.IsString)
-            return System.Text.Encoding.UTF8.GetBytes(val.AsString());
-        return [];
+
+        return val.IsString ? System.Text.Encoding.UTF8.GetBytes(val.AsString()) : [];
     }
 }

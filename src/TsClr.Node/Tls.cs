@@ -19,8 +19,8 @@ public static class Tls
 {
     public static TlsServer CreateServer(JSValue[] args)
     {
-        JSValue options = JSValue.Undefined;
-        JSValue handler = JSValue.Undefined;
+        var options = JSValue.Undefined;
+        var handler = JSValue.Undefined;
 
         if (args.Length > 0 && args[0].IsObject && !args[0].IsFunction) options = args[0];
         if (args.Length > 0 && args[^1].IsFunction) handler = args[^1];
@@ -31,10 +31,10 @@ public static class Tls
 
     public static TlsSocket Connect(JSValue[] args)
     {
-        int port = 443;
-        string host = "localhost";
-        JSValue options = JSValue.Undefined;
-        JSValue callback = JSValue.Undefined;
+        var port = 443;
+        var host = "localhost";
+        var options = JSValue.Undefined;
+        var callback = JSValue.Undefined;
 
         if (args.Length > 0 && args[0].IsObject)
         {

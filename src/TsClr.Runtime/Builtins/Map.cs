@@ -18,10 +18,10 @@ public class Map : JSObject
         // new Map(iterable) — iterable of [key, value] pairs
         if (args.Length > 0 && !args[0].IsNullOrUndefined && args[0].AsArray() is { } arr)
         {
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
             {
                 var pair = arr.GetIndex(i);
-                if (pair.AsArray() is { } pairArr && pairArr.ArrayLength >= 2)
+                if (pair.AsArray() is { ArrayLength: >= 2 } pairArr)
                     _store[pairArr.GetIndex(0)] = pairArr.GetIndex(1);
             }
         }
@@ -127,7 +127,7 @@ public class Map : JSObject
 
         if (iterable.AsArray() is { } arr)
         {
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
             {
                 var elem = arr.GetIndex(i);
                 var key = keyFn.Call(JSValue.Undefined, [elem, JSNumber.Create(i)]);

@@ -23,8 +23,8 @@ public static class Net
 
     public static NetSocket CreateConnection(JSValue[] args)
     {
-        int port = 0;
-        string host = "localhost";
+        var port = 0;
+        var host = "localhost";
         var callback = JSValue.Undefined;
 
         if (args.Length > 0 && args[0].IsObject)
@@ -91,7 +91,7 @@ public class NetServer : EventEmitter
         {
             _listener.Start();
             _listening = true;
-            TsClr.Runtime.Async.EventLoop.Current?.Ref();
+            EventLoop.Current?.Ref();
             if (callback.IsCallable) callback.Call(JSValue.Undefined);
             Emit([JSValue.FromString("listening")]);
             _ = AcceptConnectionsAsync(_cts.Token);
@@ -108,7 +108,7 @@ public class NetServer : EventEmitter
         _cts?.Cancel();
         _listener?.Stop();
         _listening = false;
-        TsClr.Runtime.Async.EventLoop.Current?.Unref();
+        EventLoop.Current?.Unref();
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         if (callback.IsCallable) callback.Call(JSValue.Undefined);
         Emit([JSValue.FromString("close")]);

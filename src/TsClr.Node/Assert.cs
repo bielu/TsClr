@@ -156,7 +156,7 @@ public static class Assert
 
     [JSIgnore]
     private static bool StrictEquals(JSValue a, JSValue b) =>
-        TsClr.Runtime.Operations.JSRuntime.StrictEquals(a, b);
+        Runtime.Operations.JSRuntime.StrictEquals(a, b);
 
     [JSIgnore]
     private static bool DeepEqual(JSValue a, JSValue b)

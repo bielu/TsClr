@@ -2,7 +2,7 @@ using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Builtins;
 
-using TsClr.Runtime.Async;
+using Async;
 
 /// <summary>
 /// Promise constructor backed by real JSPromise with event loop integration.
@@ -89,7 +89,7 @@ public class PromiseConstructor : ICreatePrototype
         var remaining = arr.ArrayLength;
         var resultPromise = MakePromise(proto);
 
-        for (int i = 0; i < arr.ArrayLength; i++)
+        for (var i = 0; i < arr.ArrayLength; i++)
         {
             var idx = i;
             var item = arr.GetIndex(i);
@@ -124,7 +124,7 @@ public class PromiseConstructor : ICreatePrototype
         var resultPromise = MakePromise(proto);
         if (Arg0(args).AsArray() is { } arr)
         {
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
             {
                 var item = arr.GetIndex(i);
                 if (item.AsPromise() is { } itemPromise)
@@ -178,7 +178,7 @@ public class PromiseConstructor : ICreatePrototype
                 resultPromise.Resolve(realm.CreateArray(results));
         }
 
-        for (int i = 0; i < arr.ArrayLength; i++)
+        for (var i = 0; i < arr.ArrayLength; i++)
         {
             var idx = i;
             var item = arr.GetIndex(i);
@@ -211,7 +211,7 @@ public class PromiseConstructor : ICreatePrototype
         var errors = new JSValue[arr.ArrayLength];
         var remaining = arr.ArrayLength;
 
-        for (int i = 0; i < arr.ArrayLength; i++)
+        for (var i = 0; i < arr.ArrayLength; i++)
         {
             var idx = i;
             var item = arr.GetIndex(i);

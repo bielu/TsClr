@@ -96,7 +96,7 @@ public class JSRegExp : JSObject
             var realm = Environment.Realm.Current;
             var result = realm.CreateArray();
             result.Push(new JSString(match.Value));
-            for (int i = 1; i < match.Groups.Count; i++)
+            for (var i = 1; i < match.Groups.Count; i++)
                 result.Push(match.Groups[i].Success ? new JSString(match.Groups[i].Value) : JSValue.Undefined);
             result.TsClrSet(new JSString("index"), JSNumber.Create(match.Index));
             result.TsClrSet(new JSString("input"), new JSString(input));

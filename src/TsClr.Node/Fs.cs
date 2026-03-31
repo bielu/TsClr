@@ -165,7 +165,7 @@ public static class Fs
         {
             try
             {
-                JSValue result = encoding != null
+                var result = encoding != null
                     ? JSValue.FromString(await File.ReadAllTextAsync(path))
                     : JSValue.FromObject(new NodeBuffer(await File.ReadAllBytesAsync(path)));
                 loop?.EnqueueMicrotask(() => callback.Call(JSValue.Undefined, [JSValue.Null, result]));
@@ -457,7 +457,7 @@ public class FsWatcher : EventEmitter
 
     private void OnChange(string eventType, string filename)
     {
-        var loop = TsClr.Runtime.Async.EventLoop.Current;
+        var loop = EventLoop.Current;
         loop?.EnqueueMicrotask(() =>
             Emit([JSValue.FromString("change"), JSValue.FromString(eventType), JSValue.FromString(filename)]));
     }

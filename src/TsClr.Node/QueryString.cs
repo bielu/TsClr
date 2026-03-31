@@ -18,7 +18,10 @@ public static class QueryString
         var eq = args.Length > 2 && !args[2].IsNullOrUndefined ? args[2].ToStringJS() : "=";
 
         var obj = Realm.Current.CreateObject();
-        if (string.IsNullOrEmpty(str)) return obj;
+        if (string.IsNullOrEmpty(str))
+        {
+            return obj;
+        }
 
         foreach (var pair in str.Split(sep))
         {
@@ -61,7 +64,10 @@ public static class QueryString
 
     public static string Stringify(JSValue[] args)
     {
-        if (args.Length == 0 || !args[0].IsObject) return "";
+        if (args.Length == 0 || !args[0].IsObject)
+        {
+            return "";
+        }
         var obj = args[0].AsObject();
         var sep = args.Length > 1 && !args[1].IsNullOrUndefined ? args[1].ToStringJS() : "&";
         var eq = args.Length > 2 && !args[2].IsNullOrUndefined ? args[2].ToStringJS() : "=";
@@ -73,8 +79,10 @@ public static class QueryString
             if (val.IsArray)
             {
                 var arr = val.AsArray()!;
-                for (int i = 0; i < arr.ArrayLength; i++)
+                for (var i = 0; i < arr.ArrayLength; i++)
+                {
                     parts.Add(Uri.EscapeDataString(key) + eq + Uri.EscapeDataString(arr.GetIndex(i).ToStringJS()));
+                }
             }
             else
             {

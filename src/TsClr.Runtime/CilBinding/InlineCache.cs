@@ -32,7 +32,7 @@ public class InlineCache
         if (ReferenceEquals(props, _props0) && props.ShapeVersion == _version0)
         {
             var desc = props.GetByIndex(_slot0);
-            value = desc.IsAccessorDescriptor && desc.Getter != null
+            value = desc is { IsAccessorDescriptor: true, Getter: not null }
                 ? desc.Getter.Call(obj, [])
                 : desc.Value ?? JSValue.Undefined;
             return true;
@@ -51,13 +51,13 @@ public class InlineCache
         if (_state > 1 && _overflowProps != null)
         {
             var n = Math.Min(_state - 1, 3);
-            for (int i = 0; i < n; i++)
+            for (var i = 0; i < n; i++)
             {
                 if (ReferenceEquals(_overflowProps[i], props) && _overflow![i * 2] == version)
                 {
                     var slot = (int)_overflow[i * 2 + 1];
                     var desc = props.GetByIndex(slot);
-                    value = desc.IsAccessorDescriptor && desc.Getter != null
+                    value = desc is { IsAccessorDescriptor: true, Getter: not null }
                         ? desc.Getter.Call(obj, [])
                         : desc.Value ?? JSValue.Undefined;
                     return true;
@@ -105,9 +105,11 @@ public class InlineCache
         }
 
         var foundDesc = props.GetByIndex(index);
-        value = foundDesc.IsAccessorDescriptor && foundDesc.Getter != null
+        
+        value = foundDesc is { IsAccessorDescriptor: true, Getter: not null }
             ? foundDesc.Getter.Call(obj, [])
             : foundDesc.Value ?? JSValue.Undefined;
+        
         return true;
     }
 }

@@ -208,17 +208,17 @@ public class ModuleResolver
             var searchDirs = new[]
             {
                 AppDomain.CurrentDomain.BaseDirectory,
-                Path.GetDirectoryName(System.Reflection.Assembly.GetEntryAssembly()?.Location) ?? "",
+                Path.GetDirectoryName(Assembly.GetEntryAssembly()?.Location) ?? "",
                 System.Environment.CurrentDirectory,
             };
 
-            System.Reflection.Assembly? assembly = null;
+            Assembly? assembly = null;
             foreach (var dir in searchDirs)
             {
                 var dllPath = Path.Combine(dir, dllName);
                 if (File.Exists(dllPath))
                 {
-                    assembly = System.Reflection.Assembly.LoadFrom(dllPath);
+                    assembly = Assembly.LoadFrom(dllPath);
                     break;
                 }
             }
@@ -231,7 +231,7 @@ public class ModuleResolver
             if (entryType != null)
             {
                 var initAllMethod = entryType.GetMethod("$InitializeAll",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                    BindingFlags.NonPublic | BindingFlags.Static);
                 try { initAllMethod?.Invoke(null, null); }
                 catch (Exception ex)
                 {
@@ -242,7 +242,7 @@ public class ModuleResolver
             }
 
             // Collect exports from all module classes
-            var ns = new CilBinding.JSObject();
+            var ns = new JSObject();
             foreach (var type in assembly.GetTypes())
             {
                 var isModule = type.GetCustomAttribute<CompiledModuleAttribute>() != null
@@ -250,24 +250,24 @@ public class ModuleResolver
                 if (!isModule) continue;
 
                 // Get all $GetExport$ methods
-                foreach (var method in type.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Static))
                 {
                     if (!method.Name.StartsWith("$GetExport$")) continue;
                     var exportName = method.Name["$GetExport$".Length..];
-                    var value = (CilBinding.JSValue)method.Invoke(null, null)!;
+                    var value = (JSValue)method.Invoke(null, null)!;
                     ns.TsClrSet(exportName, value);
                 }
 
                 // Also check for __bundleExport field (bundled npm modules without CJS)
                 var bundleExportField = type.GetField("__bundleExport",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    BindingFlags.Public | BindingFlags.Static);
                 if (bundleExportField != null)
                 {
-                    var value = (CilBinding.JSValue)bundleExportField.GetValue(null)!;
+                    var value = (JSValue)bundleExportField.GetValue(null)!;
                     ns.TsClrSet("default", value);
                     // Expose all properties of the bundle export as named exports
                     // (ESM bundled modules store exports like { Foo, Bar } in module.exports)
-                    if (value.IsObject && value.AsObject() is CilBinding.JSObject exportObj)
+                    if (value.IsObject && value.AsObject() is JSObject exportObj)
                     {
                         foreach (var key in exportObj.OwnPropertyKeys())
                         {
@@ -283,14 +283,14 @@ public class ModuleResolver
             if (!defaultExport.IsNullOrUndefined)
             {
                 // For CJS modules, the "default" is module.exports
-                return CilBinding.JSValue.FromObject(ns);
+                return JSValue.FromObject(ns);
             }
 
-            return CilBinding.JSValue.FromObject(ns);
+            return JSValue.FromObject(ns);
         }
         catch (Exception ex)
         {
-            var msg = ex is System.Reflection.TargetInvocationException tie ? tie.InnerException?.Message ?? ex.Message : ex.Message;
+            var msg = ex is TargetInvocationException tie ? tie.InnerException?.Message ?? ex.Message : ex.Message;
             Console.Error.WriteLine($"[tsclr] Warning: Failed to load npm module {assemblyRef}: {msg}");
             return JSValue.Undefined;
         }

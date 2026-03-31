@@ -33,8 +33,7 @@ public class NodeReadable : EventEmitter
 
     public JSValue Read(JSValue[] args)
     {
-        if (_buffer.Count == 0) return JSValue.Null;
-        return _buffer.Dequeue();
+        return _buffer.Count == 0 ? JSValue.Null : _buffer.Dequeue();
     }
 
     public override EventEmitter On(string eventName, JSValue fn)
@@ -199,7 +198,7 @@ public class NodeReadable : EventEmitter
         var readable = new NodeReadable();
         if (args.Length > 0 && args[0].AsArray() is { } arr)
         {
-            for (int i = 0; i < arr.ArrayLength; i++)
+            for (var i = 0; i < arr.ArrayLength; i++)
                 readable.Push(arr.GetIndex(i));
         }
         readable.Push(JSValue.Null);
@@ -423,7 +422,7 @@ public static class StreamUtils
         var callback = args[^1].IsCallable ? args[^1] : JSValue.Undefined;
         var streams = callback.IsCallable ? args[..^1] : args;
 
-        for (int i = 0; i < streams.Length - 1; i++)
+        for (var i = 0; i < streams.Length - 1; i++)
             streams[i].TsClrGet("pipe").Call(streams[i], [streams[i + 1]]);
 
         var errorHandler = JSValue.FromObject(new JSNativeFunction((_, a) =>

@@ -22,7 +22,7 @@ public static class DebugModule
         {
             if (!enabled) return JSValue.Undefined;
             var parts = new string[callArgs.Length];
-            for (int i = 0; i < callArgs.Length; i++)
+            for (var i = 0; i < callArgs.Length; i++)
                 parts[i] = callArgs[i].ToStringJS();
             var msg = parts.Length > 0 ? parts[0] : "";
             // Simple %s/%d substitution
@@ -32,7 +32,7 @@ public static class DebugModule
                 if (idx >= parts.Length) return m.Value;
                 return parts[idx++];
             });
-            System.Console.Error.WriteLine($"  {namespace_} {msg}");
+            Console.Error.WriteLine($"  {namespace_} {msg}");
             return JSValue.Undefined;
         }, namespace_);
 
@@ -45,7 +45,7 @@ public static class DebugModule
         return debugFn;
     }
 
-    private static string _enabledNamespaces = System.Environment.GetEnvironmentVariable("DEBUG") ?? "";
+    private static string _enabledNamespaces = Environment.GetEnvironmentVariable("DEBUG") ?? "";
 
     private static bool IsEnabled(string namespace_)
     {

@@ -23,7 +23,7 @@ public static class OnceModule
         if (!fn.IsCallable) return fn;
 
         var called = false;
-        JSValue result = JSValue.Undefined;
+        var result = JSValue.Undefined;
 
         var wrapper = new JSNativeFunction((_, callArgs) =>
         {

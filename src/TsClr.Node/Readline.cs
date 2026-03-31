@@ -28,7 +28,9 @@ public class ReadlineInterface : JSObject
         var answer = Console.ReadLine() ?? "";
 
         if (callback.IsCallable)
+        {
             callback.Call(JSValue.Undefined, [JSValue.FromString(answer)]);
+        }
     }
 
     public void Close()

@@ -33,14 +33,14 @@ public static class GetIntrinsicModule
 
         // Handle dotted paths like "String.prototype.indexOf"
         var parts = name.Split('.');
-        JSValue current = JSValue.Undefined;
+        var current = JSValue.Undefined;
 
         // First part is a global constructor
         current = global.TsClrGet(parts[0]);
         if (current.IsNullOrUndefined) return JSValue.Undefined;
 
         // Walk the rest of the path
-        for (int i = 1; i < parts.Length; i++)
+        for (var i = 1; i < parts.Length; i++)
         {
             if (current.IsNullOrUndefined) return JSValue.Undefined;
             current = current.TsClrGet(parts[i]);

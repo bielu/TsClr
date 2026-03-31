@@ -37,7 +37,7 @@ public class Realm
         // to FunctionPrototype for call/apply/bind support.
         // Function.prototype is a special callable object (ES §20.2.3)
         // Using JSNativeFunction so typeof returns "function"
-        FunctionPrototype = new CilBinding.JSNativeFunction((_, __) => CilBinding.JSValue.Undefined, "");
+        FunctionPrototype = new JSNativeFunction((_, __) => JSValue.Undefined, "");
         FunctionPrototype.Prototype = ObjectPrototype;
 
         ArrayPrototype = Builtins.ArrayPrototype.Create();
@@ -61,13 +61,13 @@ public class Realm
         GlobalObject.TsClrSet("global", JSValue.FromObject(GlobalObject));
 
         // Function constructor — exposes Function.prototype for call/apply/bind
-        var functionCtor = new CilBinding.JSNativeFunction((_, args) =>
+        var functionCtor = new JSNativeFunction((_, args) =>
         {
             // Function("body") or Function("a", "b", "body") — not fully supported
-            return CilBinding.JSValue.Undefined;
+            return JSValue.Undefined;
         }, "Function", 1) { Prototype = FunctionPrototype };
-        functionCtor.TsClrSet("prototype", CilBinding.JSValue.FromObject(FunctionPrototype));
-        GlobalObject.TsClrSet("Function", CilBinding.JSValue.FromObject(functionCtor));
+        functionCtor.TsClrSet("prototype", JSValue.FromObject(FunctionPrototype));
+        GlobalObject.TsClrSet("Function", JSValue.FromObject(functionCtor));
 
         // Install attribute-driven global bindings
         // Static bindings (Math, JSON, global functions, encoding, navigator, etc.)

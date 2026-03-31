@@ -25,7 +25,7 @@ public static class FsPromises
         {
             try
             {
-                JSValue result = encoding != null
+                var result = encoding != null
                     ? JSValue.FromString(await File.ReadAllTextAsync(path, encoding))
                     : JSValue.FromObject(new NodeBuffer(await File.ReadAllBytesAsync(path)));
                 loop?.EnqueueMicrotask(() => { promise.Resolve(result); loop?.Unref(); });

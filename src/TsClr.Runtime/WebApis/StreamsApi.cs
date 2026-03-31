@@ -142,8 +142,7 @@ public class WritableStreamWriter : JSObject
     public JSValue Write(JSValue[] args)
     {
         var chunk = args.Length > 0 ? args[0] : JSValue.Undefined;
-        if (_data.UnderlyingSink.HasValue
-            && _data.UnderlyingSink.Value.Type == JSType.Object
+        if (_data.UnderlyingSink is { Type: JSType.Object }
             && _data.UnderlyingSink.Value.AsObject() is JSObject sink)
         {
             var writeFn = sink.TsClrGet("write");
@@ -156,8 +155,7 @@ public class WritableStreamWriter : JSObject
     public JSValue Close()
     {
         _data.Closed = true;
-        if (_data.UnderlyingSink.HasValue
-            && _data.UnderlyingSink.Value.Type == JSType.Object
+        if (_data.UnderlyingSink is { Type: JSType.Object }
             && _data.UnderlyingSink.Value.AsObject() is JSObject sink)
         {
             var closeFn = sink.TsClrGet("close");

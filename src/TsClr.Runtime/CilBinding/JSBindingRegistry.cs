@@ -5,20 +5,29 @@ using TsClr.Runtime.Environment;
 namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
-///     Scans for [JSExport]-attributed classes and installs them into the Realm.
-///     [JSExport] on a class:
-///     No name   → members installed on global object
-///     "Name"    → named JS object (constructor if has public ctor, scope otherwise)
-///     [JSExport] on a member:
-///     Overrides the auto-generated JS name
-///     Public members are exposed by default, camelCased. Use [JSIgnore] to hide.
+///   Scans for [JSExport]-attributed classes and installs them into the Realm.
+///   [JSExport] on a class:
+///   No name   → members installed on global object
+///   "Name"    → named JS object (constructor if has public ctor, scope otherwise)
+///   [JSExport] on a member:
+///   Overrides the auto-generated JS name
+///   Public members are exposed by default, camelCased. Use [JSIgnore] to hide.
 /// </summary>
 public static class JSBindingRegistry
 {
-    private static readonly Dictionary<Type, JSObject> _prototypeCache = new();
+    private static readonly Dictionary<Type, JSObject> PrototypeCache = new();
+    
+    /// <summary>
+    /// For JSObject subclasses with [JSExport]: build a prototype with trampolines
+    /// for public instance methods and set it as the object's prototype.
+    /// This lets C# class declarations serve as the JS API definition —
+    /// no manual DefineMethod calls needed.
+    /// </summary>
+    // Separate cache for JSObject subclass prototypes (different trampolines from Wrap/BuildPrototype)
+    private static readonly Dictionary<Type, JSObject> JSObjectPrototypeCache = new();
 
     /// <summary>
-    ///     Scan an assembly for all static [JSExport]-attributed classes and install them.
+    ///  Scan an assembly for all static [JSExport]-attributed classes and install them.
     /// </summary>
     public static void Install(Realm realm, Assembly assembly)
     {
@@ -32,25 +41,11 @@ public static class JSBindingRegistry
         }
     }
 
-    /// <summary>
-    ///     Install a [JSExport]-attributed instance.
-    ///     AsScope = true → scope object. Otherwise → follows standard rules.
-    /// </summary>
-    public static void Install(Realm realm, object instance)
-    {
-        InstallClass(realm, instance.GetType(), instance);
-    }
+    public static void Install(Realm realm, object instance) => InstallClass(realm, instance.GetType(), instance);
+    public static void Install(Realm realm, Type type) => InstallClass(realm, type, null);
 
     /// <summary>
-    ///     Install a specific [JSExport]-attributed type.
-    /// </summary>
-    public static void Install(Realm realm, Type type)
-    {
-        InstallClass(realm, type, null);
-    }
-
-    /// <summary>
-    ///     Install all [JSExport] types from the runtime assembly.
+    ///  Install all [JSExport] types from the runtime assembly.
     /// </summary>
     public static void InstallBuiltins(Realm realm)
     {
@@ -61,10 +56,12 @@ public static class JSBindingRegistry
         {
             // [JSExport] types — both static and non-static in one pass
             if (type.GetCustomAttribute<JSExportAttribute>() != null)
+            {
                 InstallClass(realm, type, null);
+            }
 
             // ICreatePrototype implementations
-            if (!type.IsAbstract && !type.IsInterface && iface.IsAssignableFrom(type))
+            if (type is { IsAbstract: false, IsInterface: false } && iface.IsAssignableFrom(type))
             {
                 var registerMethod = type.GetMethod("Register", BindingFlags.Public | BindingFlags.Static, [typeof(Realm)]);
                 registerMethod?.Invoke(null, [realm]);
@@ -73,26 +70,11 @@ public static class JSBindingRegistry
     }
 
     /// <summary>
-    /// Scan an assembly for ICreatePrototype implementations and invoke their Install method.
-    /// </summary>
-    public static void InstallPrototypeCreators(Realm realm, Assembly assembly)
-    {
-        var iface = typeof(ICreatePrototype);
-        foreach (var type in assembly.GetTypes())
-        {
-            if (type.IsAbstract || type.IsInterface) continue;
-            if (!iface.IsAssignableFrom(type)) continue;
-            var installMethod = type.GetMethod("Register", BindingFlags.Public | BindingFlags.Static, [typeof(Realm)]);
-            installMethod?.Invoke(null, [realm]);
-        }
-    }
-
-    /// <summary>
     /// Scan an assembly for [JSPackage]-attributed classes and register them
     /// as importable modules with the ModuleResolver.
     ///
     /// Multiple classes with the same package name are merged into one module object.
-    /// Static classes → members installed directly on the module.
+    /// Static class → members are installed directly on the module.
     /// [JSExport("Name")] classes → installed as named constructors on the module.
     /// </summary>
     public static void InstallModules(Realm realm, ModuleResolver resolver, Assembly assembly)
@@ -102,8 +84,16 @@ public static class JSBindingRegistry
         foreach (var type in assembly.GetTypes())
         {
             var export = type.GetCustomAttribute<JSExportAttribute>();
-            if (export?.Module == null) continue;
-            if (!packages.TryGetValue(export.Module, out var list)) { list = []; packages[export.Module] = list; }
+            if (export?.Module == null)
+            {
+                continue;
+            }
+            
+            if (!packages.TryGetValue(export.Module, out var list))
+            {
+                list = []; packages[export.Module] = list;
+            }
+            
             list.Add(type);
         }
 
@@ -116,11 +106,10 @@ public static class JSBindingRegistry
             {
                 var export = type.GetCustomAttribute<JSExportAttribute>();
                 var jsName = export?.Name;
-                var isStatic = type.IsAbstract && type.IsSealed;
+                var isStatic = type is { IsAbstract: true, IsSealed: true };
 
                 if (isStatic)
                 {
-                    // Static class → install members directly on module
                     InstallMembersOnScope(module, type, instance: null);
                 }
                 else if (!string.IsNullOrEmpty(jsName))
@@ -130,13 +119,14 @@ public static class JSBindingRegistry
                     if (typeof(JSObject).IsAssignableFrom(type) && type != typeof(JSObject))
                     {
                         proto = BuildPrototypeForJSObjectType(type);
-                        _jsObjectPrototypeCache[type] = proto;
+                        JSObjectPrototypeCache[type] = proto;
                     }
                     else
                     {
                         proto = BuildPrototype(realm, type);
                     }
-                    _prototypeCache[type] = proto;
+                    
+                    PrototypeCache[type] = proto;
 
                     var ctorInfo = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
                         .OrderByDescending(c => c.GetParameters().Length)
@@ -191,7 +181,9 @@ public static class JSBindingRegistry
 
             // If no default export was set (static-only modules), expose the module itself as default
             if (module.GetOwnPropertyDescriptor("default") == null)
+            {
                 module.TsClrSet("default", JSValue.FromObject(module));
+            }
 
             // Copy all named exports onto the default export (Node.js convention:
             // require("stream").Readable, require("events").EventEmitter, etc.)
@@ -201,10 +193,16 @@ public static class JSBindingRegistry
                 var defaultObj = defaultVal.AsObject();
                 foreach (var key in module.OwnPropertyKeys())
                 {
-                    if (key == "default") continue;
+                    if (key == "default")
+                    {
+                        continue;
+                    }
+                    
                     var existing = defaultObj.TsClrGet(key);
                     if (existing.IsNullOrUndefined)
+                    {
                         defaultObj.TsClrSet(key, module.TsClrGet(key));
+                    }
                 }
             }
 
@@ -213,21 +211,24 @@ public static class JSBindingRegistry
             modules[name] = module;
         }
 
+        // TODO: Find a better hook for this weird hack
         // Link sub-modules: fs.promises → fs/promises module
         if (modules.TryGetValue("fs", out var fsModule) && modules.TryGetValue("fs/promises", out var fspModule))
+        {
             fsModule.TsClrSet("promises", JSValue.FromObject(fspModule));
+        }
     }
 
     /// <summary>
-    ///     Wrap a C# instance as a JSValue with its [JSExport] prototype.
+    ///  Wrap a C# instance as a JSValue with its [JSExport] prototype.
     /// </summary>
     public static JSValue Wrap(Realm realm, object instance)
     {
         var type = instance.GetType();
-        if (!_prototypeCache.TryGetValue(type, out var proto))
+        if (!PrototypeCache.TryGetValue(type, out var proto))
         {
             proto = BuildPrototype(realm, type);
-            _prototypeCache[type] = proto;
+            PrototypeCache[type] = proto;
         }
 
         var obj = realm.CreateObject();
@@ -236,16 +237,17 @@ public static class JSBindingRegistry
         return JSValue.FromObject(obj);
     }
 
-    // === Core Installation Logic ===
-
     private static void InstallClass(Realm realm, Type type, object? instance)
     {
         var attr = type.GetCustomAttribute<JSExportAttribute>();
-        if (attr == null) return;
+        if (attr == null)
+        {
+            return;
+        }
 
         var jsName = attr.Name;
         var isGlobal = string.IsNullOrEmpty(jsName);
-        var isStaticClass = type.IsAbstract && type.IsSealed;
+        var isStaticClass = type is { IsAbstract: true, IsSealed: true };
         var asScope = attr.AsScope;
 
         if (isGlobal)
@@ -345,14 +347,14 @@ public static class JSBindingRegistry
         if (typeof(JSObject).IsAssignableFrom(type) && type != typeof(JSObject))
         {
             proto = BuildPrototypeForJSObjectType(type);
-            _jsObjectPrototypeCache[type] = proto;
+            JSObjectPrototypeCache[type] = proto;
             // Also store in main cache so constructor.prototype resolves correctly
-            _prototypeCache[type] = proto;
+            PrototypeCache[type] = proto;
         }
         else
         {
             proto = BuildPrototype(realm, type);
-            _prototypeCache[type] = proto;
+            PrototypeCache[type] = proto;
         }
 
         var constructorInfo = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
@@ -414,21 +416,12 @@ public static class JSBindingRegistry
             InstallPrototypeForJSObject(obj, type);
     }
 
-    /// <summary>
-    /// For JSObject subclasses with [JSExport]: build a prototype with trampolines
-    /// for public instance methods and set it as the object's prototype.
-    /// This lets C# class declarations serve as the JS API definition —
-    /// no manual DefineMethod calls needed.
-    /// </summary>
-    // Separate cache for JSObject subclass prototypes (different trampolines from Wrap/BuildPrototype)
-    private static readonly Dictionary<Type, JSObject> _jsObjectPrototypeCache = new();
-
     private static void InstallPrototypeForJSObject(JSObject obj, Type type)
     {
-        if (!_jsObjectPrototypeCache.TryGetValue(type, out var proto))
+        if (!JSObjectPrototypeCache.TryGetValue(type, out var proto))
         {
             proto = BuildPrototypeForJSObjectType(type);
-            _jsObjectPrototypeCache[type] = proto;
+            JSObjectPrototypeCache[type] = proto;
         }
         obj.Prototype = proto;
     }
@@ -443,10 +436,10 @@ public static class JSBindingRegistry
         {
             if (baseType.GetCustomAttribute<JSExportAttribute>() != null)
             {
-                if (!_prototypeCache.TryGetValue(baseType, out var baseProto))
+                if (!PrototypeCache.TryGetValue(baseType, out var baseProto))
                 {
                     baseProto = BuildPrototypeForJSObjectType(baseType);
-                    _prototypeCache[baseType] = baseProto;
+                    PrototypeCache[baseType] = baseProto;
                 }
                 proto.Prototype = baseProto;
             }
@@ -555,10 +548,10 @@ public static class JSBindingRegistry
         var baseType = type.BaseType;
         if (baseType != null && baseType != typeof(object) && baseType.GetCustomAttribute<JSExportAttribute>() != null)
         {
-            if (!_prototypeCache.TryGetValue(baseType, out var baseProto))
+            if (!PrototypeCache.TryGetValue(baseType, out var baseProto))
             {
                 baseProto = BuildPrototype(realm, baseType);
-                _prototypeCache[baseType] = baseProto;
+                PrototypeCache[baseType] = baseProto;
             }
             proto.Prototype = baseProto;
         }
@@ -698,7 +691,7 @@ public static class JSBindingRegistry
     private static string GetJSName(MemberInfo member)
     {
         var attr = member.GetCustomAttribute<JSExportAttribute>();
-        if (attr?.Name != null && attr.Name.Length > 0) return attr.Name;
+        if (attr?.Name is { Length: > 0 }) return attr.Name;
         return ToCamelCase(member.Name);
     }
 
@@ -708,7 +701,7 @@ public static class JSBindingRegistry
         if (type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Length > 0)
             return true;
         // For JSObject subclasses, the inherited parameterless constructor counts
-        if (typeof(JSObject).IsAssignableFrom(type) && !type.IsAbstract && !type.IsNested)
+        if (typeof(JSObject).IsAssignableFrom(type) && type is { IsAbstract: false, IsNested: false })
             return true;
         return false;
     }

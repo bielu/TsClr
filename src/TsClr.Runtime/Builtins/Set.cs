@@ -20,7 +20,7 @@ public class Set : JSObject
         {
             if (args[0].AsArray() is { } arr)
             {
-                for (int i = 0; i < arr.ArrayLength; i++)
+                for (var i = 0; i < arr.ArrayLength; i++)
                     _store.Add(arr.GetIndex(i));
             }
             else if (args[0].Type == JSType.Object)
@@ -32,7 +32,7 @@ public class Set : JSObject
                     while (true)
                     {
                         var next = iter.Call(JSValue.Undefined, []);
-                        if (CilBinding.JSValue.ToBool(next.TsClrGet("done"))) break;
+                        if (JSValue.ToBool(next.TsClrGet("done"))) break;
                         _store.Add(next.TsClrGet("value"));
                     }
                 }

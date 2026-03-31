@@ -16,7 +16,7 @@ public static class GeneratorHelpers
     {
         var realm = Environment.Realm.Current;
         var arr = yieldedValues.AsArray();
-        int index = 0;
+        var index = 0;
 
         var iterator = realm.CreateObject();
         iterator.DefineMethod("next", (_, __) =>
@@ -53,14 +53,14 @@ public static class GeneratorHelpers
         var iterator = realm.CreateObject();
 
         // Synchronization: bodyReady = body can run, nextReady = .next() can return
-        var bodyReady = new System.Threading.SemaphoreSlim(0, 1);
-        var nextReady = new System.Threading.SemaphoreSlim(0, 1);
+        var bodyReady = new SemaphoreSlim(0, 1);
+        var nextReady = new SemaphoreSlim(0, 1);
 
-        JSValue yieldedValue = JSValue.Undefined;
-        bool done = false;
-        bool started = false;
+        var yieldedValue = JSValue.Undefined;
+        var done = false;
+        var started = false;
 
-        bool isReturnValue = false;
+        var isReturnValue = false;
 
         // The yield function: called from the body to yield a value
         // Second arg (if truthy) marks this as a return value (done: true)
@@ -77,12 +77,12 @@ public static class GeneratorHelpers
         {
             // Capture the current closure environment so the generator
             // body thread can access the same closures
-            var capturedEnv = CilBinding.ClosureEnv.Current;
+            var capturedEnv = ClosureEnv.Current;
 
-            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            ThreadPool.QueueUserWorkItem(_ =>
             {
                 // Restore closure environment on this thread
-                if (capturedEnv != null) CilBinding.ClosureEnv.Push(capturedEnv);
+                if (capturedEnv != null) ClosureEnv.Push(capturedEnv);
                 try
                 {
                     bodyReady.Wait(); // Wait for first .next()
@@ -91,7 +91,7 @@ public static class GeneratorHelpers
                 catch { /* generator body threw — treat as done */ }
                 finally
                 {
-                    if (capturedEnv != null) CilBinding.ClosureEnv.Pop();
+                    if (capturedEnv != null) ClosureEnv.Pop();
                     if (!isReturnValue) {
                         // Only signal if not already signaled by a return-yield
                         done = true;
@@ -159,7 +159,7 @@ public static class GeneratorHelpers
         if (yieldFn.AsFunction() is { } fn)
         {
             // Try to get Symbol.iterator or use .next() directly
-            var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
+            var iterKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
             var iteratorFn = iterable.TsClrGet(iterKey);
             JSValue iterator;
             if (iteratorFn.IsCallable)
@@ -177,7 +177,7 @@ public static class GeneratorHelpers
                 if (len.Type == JSType.Number)
                 {
                     var length = (int)len.ToNumber();
-                    for (int i = 0; i < length; i++)
+                    for (var i = 0; i < length; i++)
                     {
                         fn.Call(JSValue.Undefined, iterable.TsClrGet(JSValue.FromDouble(i)));
                     }

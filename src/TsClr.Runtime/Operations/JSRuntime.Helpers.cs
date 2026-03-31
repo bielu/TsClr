@@ -13,17 +13,17 @@ public static partial class JSRuntime
         // Fast path: JSArray
         if (source.AsArray() is { } srcArr)
         {
-            for (int i = 0; i < srcArr.ArrayLength; i++)
+            for (var i = 0; i < srcArr.ArrayLength; i++)
                 target.Push(srcArr.GetIndex(i));
             return;
         }
 
         // String spread: each character
-        if (source.Type == CilBinding.JSType.String)
+        if (source.Type == JSType.String)
         {
             var str = source.AsString();
-            for (int i = 0; i < str.Length; i++)
-                target.Push(CilBinding.JSValue.FromString(str[i].ToString()));
+            for (var i = 0; i < str.Length; i++)
+                target.Push(JSValue.FromString(str[i].ToString()));
             return;
         }
 
@@ -36,7 +36,7 @@ public static partial class JSRuntime
             while (true)
             {
                 var result = nextFn.Call(iter, []);
-                if (CilBinding.JSValue.ToBool(result.TsClrGet("done"))) break;
+                if (JSValue.ToBool(result.TsClrGet("done"))) break;
                 target.Push(result.TsClrGet("value"));
             }
         }
@@ -49,7 +49,7 @@ public static partial class JSRuntime
                 if (!lenVal.IsNullOrUndefined)
                 {
                     var len = (int)lenVal.ToNumber();
-                    for (int i = 0; i < len; i++)
+                    for (var i = 0; i < len; i++)
                         target.Push(source.TsClrGet(i.ToString()));
                 }
             }
@@ -59,7 +59,7 @@ public static partial class JSRuntime
     public static JSValue[] ArrayToArgs(JSArray arr)
     {
         var result = new JSValue[arr.ArrayLength];
-        for (int i = 0; i < arr.ArrayLength; i++)
+        for (var i = 0; i < arr.ArrayLength; i++)
             result[i] = arr.GetIndex(i);
         return result;
     }
@@ -92,22 +92,22 @@ public static partial class JSRuntime
     {
         var realm = Environment.Realm.Current;
         var obj = realm.CreateObject();
-        for (int i = 0; i < args.Length; i++)
+        for (var i = 0; i < args.Length; i++)
         {
             obj.DefineOwnProperty(i.ToString(), PropertyDescriptor.Data(args[i], writable: true, enumerable: true, configurable: true));
         }
         obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
         obj.DefineOwnProperty("callee", PropertyDescriptor.Data(callee, writable: true, enumerable: false, configurable: true));
         // Symbol.iterator — returns an array iterator over the indexed values
-        var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
+        var iterKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
         obj.DefineMethod(iterKey, (thisArg, _) =>
         {
             var self = thisArg.AsObject();
             var len = (int)self.TsClrGet("length").ToNumber();
-            var items = new List<CilBinding.JSValue>();
-            for (int j = 0; j < len; j++)
+            var items = new List<JSValue>();
+            for (var j = 0; j < len; j++)
                 items.Add(self.TsClrGet(j.ToString()));
-            return CilBinding.JSValue.FromObject(
+            return JSValue.FromObject(
                 Builtins.IteratorHelpers.CreateIterator(realm, items, v => v));
         });
         return JSValue.FromObject(obj);
@@ -118,7 +118,7 @@ public static partial class JSRuntime
     {
         var realm = Environment.Realm.Current;
         var arr = realm.CreateArray();
-        for (int i = startIndex; i < args.Length; i++)
+        for (var i = startIndex; i < args.Length; i++)
             arr.Push(args[i]);
         return arr;
     }
@@ -133,7 +133,7 @@ public static partial class JSRuntime
             foreach (var key in jsObj.OwnPropertyKeys())
             {
                 var desc = jsObj.GetOwnPropertyDescriptor(key);
-                if (desc != null && desc.Enumerable)
+                if (desc is { Enumerable: true })
                     arr.Push(JSValue.FromString(key));
             }
         }
@@ -147,10 +147,10 @@ public static partial class JSRuntime
         var result = realm.CreateObject();
         if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj)
         {
-            var exclude = new System.Collections.Generic.HashSet<string>();
+            var exclude = new HashSet<string>();
             if (excludeKeys.AsArray() is { } exArr)
             {
-                for (int i = 0; i < exArr.ArrayLength; i++)
+                for (var i = 0; i < exArr.ArrayLength; i++)
                 {
                     var key = exArr.GetIndex(i);
                     exclude.Add(key.ToStringJS());
@@ -161,7 +161,7 @@ public static partial class JSRuntime
             {
                 if (exclude.Contains(key)) continue;
                 var desc = sourceObj.GetOwnPropertyDescriptor(key);
-                if (desc != null && desc.Enumerable)
+                if (desc is { Enumerable: true })
                     result.TsClrSet(key, desc.Value ?? JSValue.Undefined);
             }
         }
@@ -186,7 +186,7 @@ public static partial class JSRuntime
         {
             var str = iterable.AsString();
             var realm = Environment.Realm.Current;
-            int charIndex = 0;
+            var charIndex = 0;
             var iter = realm.CreateObject();
             iter.DefineMethod("next", (_, __) =>
             {
@@ -234,7 +234,7 @@ public static partial class JSRuntime
         if (iterable.AsArray() is { } arr)
         {
             var realm = Environment.Realm.Current;
-            int index = 0;
+            var index = 0;
             var iter = realm.CreateObject();
             iter.DefineMethod("next", (_, __) =>
             {

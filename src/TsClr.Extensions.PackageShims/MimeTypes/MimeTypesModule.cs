@@ -42,7 +42,7 @@ public static class MimeTypesModule
     public static JSValue Lookup(JSValue[] args)
     {
         var pathOrExt = args.Length > 0 ? args[0].ToStringJS() : "";
-        var ext = pathOrExt.Contains('.') ? System.IO.Path.GetExtension(pathOrExt) : "." + pathOrExt;
+        var ext = pathOrExt.Contains('.') ? Path.GetExtension(pathOrExt) : "." + pathOrExt;
         return ExtToMime.TryGetValue(ext, out var mime) ? JSValue.FromString(mime) : JSValue.False;
     }
 

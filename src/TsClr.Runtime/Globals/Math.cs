@@ -11,8 +11,8 @@ namespace TsClr.Runtime.Globals;
 ///
 /// Compare the old approach:
 ///   math.DefineMethod("abs", (_, args) => {
-///       var x = args.Length > 0 ? args[0].ToNumber() : double.NaN;
-///       return JSValue.FromDouble(Math.Abs(x));
+///  var x = args.Length > 0 ? args[0].ToNumber() : double.NaN;
+///  return JSValue.FromDouble(Math.Abs(x));
 ///   });
 ///
 /// With the attribute approach:
@@ -65,8 +65,8 @@ public static class Math
     public static double Max(JSValue[] args)
     {
         if (args.Length == 0) return double.NegativeInfinity;
-        double result = args[0].ToNumber();
-        for (int i = 1; i < args.Length; i++)
+        var result = args[0].ToNumber();
+        for (var i = 1; i < args.Length; i++)
         {
             var v = args[i].ToNumber();
             if (double.IsNaN(v)) return double.NaN;
@@ -79,8 +79,8 @@ public static class Math
     public static double Min(JSValue[] args)
     {
         if (args.Length == 0) return double.PositiveInfinity;
-        double result = args[0].ToNumber();
-        for (int i = 1; i < args.Length; i++)
+        var result = args[0].ToNumber();
+        for (var i = 1; i < args.Length; i++)
         {
             var v = args[i].ToNumber();
             if (double.IsNaN(v)) return double.NaN;

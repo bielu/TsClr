@@ -26,7 +26,7 @@ public class EventEmitter : JSObject
 
     public EventEmitter Once(string eventName, JSValue fn)
     {
-        JSValue wrapper = JSValue.Undefined;
+        var wrapper = JSValue.Undefined;
         var self = this;
         wrapper = JSValue.FromObject(new JSNativeFunction((_, callArgs) =>
         {
@@ -58,9 +58,14 @@ public class EventEmitter : JSObject
     {
         var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
         var callArgs = args.Length > 1 ? args[1..] : [];
-        if (!_listeners.TryGetValue(eventName, out var list)) return false;
+        if (!_listeners.TryGetValue(eventName, out var list))
+        {
+            return false;
+        }
         foreach (var fn in list.ToArray())
+        {
             fn.Call(JSValue.Undefined, callArgs);
+        }
         return true;
     }
 
@@ -76,7 +81,7 @@ public class EventEmitter : JSObject
 
     public EventEmitter PrependOnceListener(string eventName, JSValue fn)
     {
-        JSValue wrapper = JSValue.Undefined;
+        var wrapper = JSValue.Undefined;
         var self = this;
         wrapper = JSValue.FromObject(new JSNativeFunction((_, callArgs) =>
         {
@@ -108,7 +113,9 @@ public class EventEmitter : JSObject
     {
         var result = Realm.Current.CreateArray();
         foreach (var key in _listeners.Keys)
+        {
             result.Push(JSValue.FromString(key));
+        }
         return JSValue.FromObject(result);
     }
 }

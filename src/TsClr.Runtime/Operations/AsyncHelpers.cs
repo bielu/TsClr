@@ -2,7 +2,7 @@ using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Operations;
 
-using TsClr.Runtime.Async;
+using Async;
 
 /// <summary>
 /// Helpers for compiled async/await code.

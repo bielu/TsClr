@@ -37,7 +37,7 @@ public class StringPrototype : ICreatePrototype
     public static JSValue FromCharCode(JSValue thisArg, JSValue[] args)
     {
         var chars = new char[args.Length];
-        for (int i = 0; i < args.Length; i++)
+        for (var i = 0; i < args.Length; i++)
             chars[i] = (char)(int)args[i].ToNumber();
         return new JSString(new string(chars));
     }
@@ -51,7 +51,7 @@ public class StringPrototype : ICreatePrototype
         var rawArr = raw.AsArray();
         if (rawArr == null) return JSString.Empty;
         var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < rawArr.ArrayLength; i++)
+        for (var i = 0; i < rawArr.ArrayLength; i++)
         {
             sb.Append(rawArr.GetIndex(i).ToStringJS());
             if (i < args.Length - 1)
@@ -229,7 +229,7 @@ public class StringPrototype : ICreatePrototype
         var replArg = args.Length > 1 ? args[1] : JSValue.Undefined;
 
         // Handle regex search
-        if (searchArg.Type == JSType.Object && searchArg.AsObject() is CilBinding.JSRegExp regex)
+        if (searchArg.Type == JSType.Object && searchArg.AsObject() is JSRegExp regex)
         {
             var isGlobal = regex.Flags.Contains('g');
             var dotnetRegex = regex.DotNetRegex;
@@ -411,11 +411,11 @@ public class StringPrototype : ICreatePrototype
         var realm = Environment.Realm.Current;
         var result = realm.CreateArray();
         var matches = dotnetRegex.Matches(s);
-        foreach (System.Text.RegularExpressions.Match m in matches)
+        foreach (Match m in matches)
         {
             var matchArr = realm.CreateArray();
             matchArr.Push(new JSString(m.Value));
-            for (int i = 1; i < m.Groups.Count; i++)
+            for (var i = 1; i < m.Groups.Count; i++)
                 matchArr.Push(m.Groups[i].Success ? new JSString(m.Groups[i].Value) : JSValue.Undefined);
             matchArr.TsClrSet("index", m.Index);
             matchArr.TsClrSet("input", s);
