@@ -11,11 +11,9 @@ namespace TsClr.Runtime.CilBinding;
 ///     [JSExport("customName")]               → override the auto-generated JS name
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Field, Inherited = false)]
-public class JSExportAttribute : Attribute
+public class JSExportAttribute(string? name = null) : Attribute
 {
-    public JSExportAttribute(string? name = null) => Name = name;
-
-    public string? Name { get; }
+    public string? Name { get; } = name;
 
     /// <summary>
     /// When true, the class is installed as a plain scope object (not a constructor).

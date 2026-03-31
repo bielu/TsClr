@@ -7,13 +7,12 @@ namespace TsClr.Runtime.CilBinding;
 public class JSSymbol
 {
     private static long _nextId;
-    private readonly long _id;
     public string? Description { get; }
-    public long SymbolId => _id;
+    public long SymbolId { get; }
 
     public JSSymbol(string? description = null)
     {
-        _id = System.Threading.Interlocked.Increment(ref _nextId);
+        SymbolId = Interlocked.Increment(ref _nextId);
         Description = description;
     }
 

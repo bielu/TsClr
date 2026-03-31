@@ -5,15 +5,13 @@ namespace TsClr.Runtime.CilBinding;
 /// as raw .NET strings in the JSValue struct's _ref field.
 /// This class provides backward compatibility for code that creates JSString instances.
 /// </summary>
-public sealed class JSString
+public sealed class JSString(string value)
 {
     public static readonly JSValue Empty = JSValue.FromString("");
 
     public static implicit operator JSValue(JSString s) => JSValue.FromString(s.Value);
 
-    public string Value { get; }
-
-    public JSString(string value) => Value = value;
+    public string Value { get; } = value;
 
     public JSValue ToJSValue() => JSValue.FromString(Value);
 }

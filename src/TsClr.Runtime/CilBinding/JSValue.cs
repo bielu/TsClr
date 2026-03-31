@@ -12,7 +12,7 @@ namespace TsClr.Runtime.CilBinding;
 /// which take JSValue by value — no ldloca needed.
 /// C# runtime code uses the instance methods which delegate to the static versions.
 /// </summary>
-public readonly struct JSValue
+public readonly struct JSValue : IEquatable<JSValue>
 {
     // === Layout: 16 bytes (8 + 8) — JIT-friendly size ===
     // Numbers are boxed as Double objects in _ref to keep the struct at 16 bytes.

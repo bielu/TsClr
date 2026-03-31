@@ -12,8 +12,8 @@ public class JSRegExp : JSObject
     public string Source => Pattern;
     public string Flags { get; }
     private int _lastIndex;
-    private bool _global;
-    private bool _sticky;
+    private readonly bool _global;
+    private readonly bool _sticky;
 
     public JSRegExp(string pattern, string flags = "")
     {
