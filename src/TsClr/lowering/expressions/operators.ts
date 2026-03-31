@@ -221,14 +221,14 @@ function emitObjectDestructAssignments(
 ): void {
   for (const prop of pattern.properties) {
     if (ts.isShorthandPropertyAssignment(prop)) {
-      const name = prop.name.getText();
+      const name = (prop.name as any).text || prop.name.getText();
       assignments.push({
         kind: "Assignment", op: "=", strategy: DYNAMIC,
         target: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
         value: { kind: "PropertyAccess", object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC },
       });
     } else if (ts.isPropertyAssignment(prop)) {
-      const key = prop.name.getText();
+      const key = (prop.name as any).text || prop.name.getText();
       const access: IRExpression = {
         kind: "PropertyAccess", strategy: DYNAMIC,
         object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC },
@@ -271,7 +271,7 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
     // Object destructuring: ({x, y} = obj) → $tmp = obj; x = $tmp.x; y = $tmp.y
     for (const prop of node.left.properties) {
       if (ts.isShorthandPropertyAssignment(prop)) {
-        const name = prop.name.getText();
+        const name = (prop.name as any).text || prop.name.getText();
         const propAccess: IRExpression = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC };
         const target: IRExpression = { kind: "Identifier", name, binding: "local", strategy: DYNAMIC };
         if (prop.objectAssignmentInitializer) {
@@ -287,7 +287,7 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
           assignments.push({ kind: "Assignment", op: "=", strategy: DYNAMIC, target, value: propAccess });
         }
       } else if (ts.isPropertyAssignment(prop)) {
-        const key = prop.name.getText();
+        const key = (prop.name as any).text || prop.name.getText();
         const propAccess: IRExpression = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: key, strategy: DYNAMIC };
         // Check if initializer is an assignment (x = default) for destructuring with rename + default
         let target: IRExpression;

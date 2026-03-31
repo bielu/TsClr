@@ -419,7 +419,7 @@ function emitArrayDestructStmts(
       stmts.push({ kind: "VarDecl", name: tmp, declKind: "const" as const, strategy: DYNAMIC, init: access });
       for (const prop of el.properties) {
         if (ts.isShorthandPropertyAssignment(prop)) {
-          const name = prop.name.getText();
+          const name = (prop.name as any).text || prop.name.getText();
           stmts.push({
             kind: "ExpressionStmt",
             expression: {
@@ -521,7 +521,7 @@ export const expressionStatementLowerer: StatementLowerer = {
           stmts.push({ kind: "VarDecl", name: nestedTmp, declKind: "const" as const, strategy: DYNAMIC, init: elemAccess });
           for (const prop of el.properties) {
             if (ts.isShorthandPropertyAssignment(prop)) {
-              const name = prop.name.getText();
+              const name = (prop.name as any).text || prop.name.getText();
               stmts.push({
                 kind: "ExpressionStmt",
                 expression: {
@@ -531,7 +531,7 @@ export const expressionStatementLowerer: StatementLowerer = {
                 },
               });
             } else if (ts.isPropertyAssignment(prop)) {
-              const key = prop.name.getText();
+              const key = (prop.name as any).text || prop.name.getText();
               stmts.push({
                 kind: "ExpressionStmt",
                 expression: {
@@ -568,7 +568,7 @@ export const expressionStatementLowerer: StatementLowerer = {
       });
       for (const prop of expr.left.properties) {
         if (ts.isShorthandPropertyAssignment(prop)) {
-          const name = prop.name.getText();
+          const name = (prop.name as any).text || prop.name.getText();
           const propAccess: IRExpression = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC };
           const target: IRExpression = { kind: "Identifier", name, binding: "local", strategy: DYNAMIC };
           if (prop.objectAssignmentInitializer) {
@@ -581,7 +581,7 @@ export const expressionStatementLowerer: StatementLowerer = {
             stmts.push({ kind: "ExpressionStmt", expression: { kind: "Assignment", op: "=", strategy: DYNAMIC, target, value: propAccess } });
           }
         } else if (ts.isPropertyAssignment(prop)) {
-          const key = prop.name.getText();
+          const key = (prop.name as any).text || prop.name.getText();
           const propAccess: IRExpression = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: key, strategy: DYNAMIC };
           const target = ctx.lowerExpression(prop.initializer);
           stmts.push({ kind: "ExpressionStmt", expression: { kind: "Assignment", op: "=", strategy: DYNAMIC, target, value: propAccess } });
