@@ -111,7 +111,13 @@ export class FunctionWriter implements FunctionHandler {
       if (!fn.isArrow) {
         if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
         this.s.w.emit(`ldarg.1`); // JSValue[] args
-        this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObject(${JSV}[])`);
+        // Pass the function itself as callee if accessible via module static field
+        if (this.s.moduleVarNames.has(fn.name)) {
+          this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(fn.name)}`);
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObjectWithCallee(${JSV}[], ${JSV})`);
+        } else {
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObject(${JSV}[])`);
+        }
         this.s.storeLocal("arguments");
       }
 

@@ -86,8 +86,10 @@ public static partial class JSRuntime
 
     // === Arguments object ===
     public static JSValue CreateArgumentsObject(JSValue[] args)
+        => CreateArgumentsObjectWithCallee(args, JSValue.Undefined);
+
+    public static JSValue CreateArgumentsObjectWithCallee(JSValue[] args, JSValue callee)
     {
-        // Create an object (not an array) with own indexed properties + length + callee
         var realm = Environment.Realm.Current;
         var obj = realm.CreateObject();
         for (int i = 0; i < args.Length; i++)
@@ -95,8 +97,7 @@ public static partial class JSRuntime
             obj.DefineOwnProperty(i.ToString(), PropertyDescriptor.Data(args[i], writable: true, enumerable: true, configurable: true));
         }
         obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
-        // callee — points to the executing function (set to undefined; caller sets it)
-        obj.DefineOwnProperty("callee", PropertyDescriptor.Data(JSValue.Undefined, writable: true, enumerable: false, configurable: true));
+        obj.DefineOwnProperty("callee", PropertyDescriptor.Data(callee, writable: true, enumerable: false, configurable: true));
         // Symbol.iterator — returns an array iterator over the indexed values
         var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
         obj.DefineMethod(iterKey, (thisArg, _) =>

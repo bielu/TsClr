@@ -12,7 +12,7 @@ import type { IRStatement, IRExpression } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 import { lowerObjectDestructuringFromIdent, lowerArrayDestructuringFromIdent } from "../expressions/destructuring";
-import { markBlockScoped, renameRefsInStmt } from "./block-scope-utils";
+import { markBlockScoped, renameRefsInStmt, renameRefsInExpr } from "./block-scope-utils";
 
 // Re-export try-catch lowerer so existing imports from control-flow still work
 export { tryStatementLowerer } from "./try-catch";
@@ -59,12 +59,48 @@ export const forStatementLowerer: StatementLowerer = {
         init = { kind: "ExpressionStmt", expression: ctx.lowerExpression(s.initializer) };
       }
     }
-    return {
+    const forStmt: IRStatement = {
       kind: "For", init,
       condition: s.condition ? ctx.lowerExpression(s.condition) : null,
       update: s.incrementor ? ctx.lowerExpression(s.incrementor) : null,
       body: ctx.lowerStatement(s.statement)!,
     };
+
+    // Rename let/const for-loop variables to avoid leaking to outer scope
+    if (s.initializer && ts.isVariableDeclarationList(s.initializer)
+        && (s.initializer.flags & ts.NodeFlags.Let || s.initializer.flags & ts.NodeFlags.Const)) {
+      const renames = new Map<string, string>();
+      for (const decl of s.initializer.declarations) {
+        if (ts.isIdentifier(decl.name)) {
+          renames.set(decl.name.text, ctx.tmpName("for_" + decl.name.text));
+        }
+      }
+      if (renames.size > 0) {
+        // Rename in init VarDecl
+        if (init && init.kind === "VarDecl" && renames.has(init.name)) {
+          (init as any).name = renames.get(init.name)!;
+        } else if (init && init.kind === "Block") {
+          for (const s of init.body) {
+            if (s && s.kind === "VarDecl" && renames.has(s.name)) {
+              (s as any).name = renames.get(s.name)!;
+            }
+          }
+        }
+        // Rename in condition, update, body
+        if ((forStmt as any).condition) renameRefsInExpr((forStmt as any).condition, renames);
+        if ((forStmt as any).update) renameRefsInExpr((forStmt as any).update, renames);
+        renameRefsInStmt((forStmt as any).body, renames);
+        // Also rename in init expressions (the VarDecl init)
+        if (init && init.kind === "VarDecl" && init.init) renameRefsInExpr(init.init, renames);
+        if (init && init.kind === "Block") {
+          for (const s of init.body) {
+            if (s && s.kind === "VarDecl" && s.init) renameRefsInExpr(s.init, renames);
+          }
+        }
+      }
+    }
+
+    return forStmt;
   },
 };
 
@@ -361,6 +397,65 @@ export const throwStatementLowerer: StatementLowerer = {
 
 // Try/catch lowerer is in ./try-catch.ts (re-exported above)
 
+/** Recursively emit array destructuring as statements */
+function emitArrayDestructStmts(
+  pattern: ts.ArrayLiteralExpression, sourceVar: string,
+  stmts: IRStatement[], ctx: LoweringContext,
+): void {
+  for (let j = 0; j < pattern.elements.length; j++) {
+    const el = pattern.elements[j];
+    if (ts.isOmittedExpression(el)) continue;
+    const access: IRExpression = {
+      kind: "ElementAccess", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC },
+      index: { kind: "Literal", value: j, strategy: DYNAMIC },
+    };
+    if (ts.isArrayLiteralExpression(el)) {
+      const tmp = ctx.tmpName("nda");
+      stmts.push({ kind: "VarDecl", name: tmp, declKind: "const" as const, strategy: DYNAMIC, init: access });
+      emitArrayDestructStmts(el, tmp, stmts, ctx);
+    } else if (ts.isObjectLiteralExpression(el)) {
+      const tmp = ctx.tmpName("ndo");
+      stmts.push({ kind: "VarDecl", name: tmp, declKind: "const" as const, strategy: DYNAMIC, init: access });
+      for (const prop of el.properties) {
+        if (ts.isShorthandPropertyAssignment(prop)) {
+          const name = prop.name.getText();
+          stmts.push({
+            kind: "ExpressionStmt",
+            expression: {
+              kind: "Assignment", op: "=", strategy: DYNAMIC,
+              target: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
+              value: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC },
+            },
+          });
+        }
+      }
+    } else if (ts.isSpreadElement(el)) {
+      stmts.push({
+        kind: "ExpressionStmt",
+        expression: {
+          kind: "Assignment", op: "=", strategy: DYNAMIC,
+          target: ctx.lowerExpression(el.expression),
+          value: {
+            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            callee: { kind: "PropertyAccess", object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC }, property: "slice", strategy: DYNAMIC },
+            args: [{ kind: "Literal", value: j, strategy: DYNAMIC }],
+          },
+        },
+      });
+    } else {
+      stmts.push({
+        kind: "ExpressionStmt",
+        expression: {
+          kind: "Assignment", op: "=", strategy: DYNAMIC,
+          target: ctx.lowerExpression(el),
+          value: access,
+        },
+      });
+    }
+  }
+}
+
 export const expressionStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isExpressionStatement(node),
   lower: (node, ctx) => {
@@ -418,25 +513,34 @@ export const expressionStatementLowerer: StatementLowerer = {
             },
           });
         } else if (ts.isArrayLiteralExpression(el)) {
-          // Nested array destructuring: [[a, b]] = [[1, 2]]
           const nestedTmp = ctx.tmpName("nda");
           stmts.push({ kind: "VarDecl", name: nestedTmp, declKind: "const" as const, strategy: DYNAMIC, init: elemAccess });
-          for (let j = 0; j < el.elements.length; j++) {
-            const nestedEl = el.elements[j];
-            if (ts.isOmittedExpression(nestedEl)) continue;
-            const nestedAccess: IRExpression = {
-              kind: "ElementAccess", strategy: DYNAMIC,
-              object: { kind: "Identifier", name: nestedTmp, binding: "local", strategy: DYNAMIC },
-              index: { kind: "Literal", value: j, strategy: DYNAMIC },
-            };
-            stmts.push({
-              kind: "ExpressionStmt",
-              expression: {
-                kind: "Assignment", op: "=", strategy: DYNAMIC,
-                target: ctx.lowerExpression(nestedEl),
-                value: nestedAccess,
-              },
-            });
+          emitArrayDestructStmts(el, nestedTmp, stmts, ctx);
+        } else if (ts.isObjectLiteralExpression(el)) {
+          const nestedTmp = ctx.tmpName("ndo");
+          stmts.push({ kind: "VarDecl", name: nestedTmp, declKind: "const" as const, strategy: DYNAMIC, init: elemAccess });
+          for (const prop of el.properties) {
+            if (ts.isShorthandPropertyAssignment(prop)) {
+              const name = prop.name.getText();
+              stmts.push({
+                kind: "ExpressionStmt",
+                expression: {
+                  kind: "Assignment", op: "=", strategy: DYNAMIC,
+                  target: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
+                  value: { kind: "PropertyAccess", object: { kind: "Identifier", name: nestedTmp, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC },
+                },
+              });
+            } else if (ts.isPropertyAssignment(prop)) {
+              const key = prop.name.getText();
+              stmts.push({
+                kind: "ExpressionStmt",
+                expression: {
+                  kind: "Assignment", op: "=", strategy: DYNAMIC,
+                  target: ctx.lowerExpression(prop.initializer),
+                  value: { kind: "PropertyAccess", object: { kind: "Identifier", name: nestedTmp, binding: "local", strategy: DYNAMIC }, property: key, strategy: DYNAMIC },
+                },
+              });
+            }
           }
         } else {
           stmts.push({

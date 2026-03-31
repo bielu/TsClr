@@ -173,6 +173,92 @@ function lowerBinaryExpression(node: ts.BinaryExpression, ctx: LoweringContext):
 
 let _destructTmpId = 0;
 
+/** Recursively emit array destructuring assignments from a source variable */
+function emitArrayDestructAssignments(
+  pattern: ts.ArrayLiteralExpression, sourceVar: string,
+  assignments: any[], ctx: LoweringContext,
+): void {
+  for (let j = 0; j < pattern.elements.length; j++) {
+    const el = pattern.elements[j];
+    if (ts.isOmittedExpression(el)) continue;
+    const access: IRExpression = {
+      kind: "ElementAccess", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC },
+      index: { kind: "Literal", value: j, strategy: DYNAMIC },
+    };
+    if (ts.isArrayLiteralExpression(el)) {
+      const tmp = `$dnest_${_destructTmpId++}`;
+      assignments.push({ kind: "VarDecl" as any, name: tmp, declKind: "const", strategy: DYNAMIC, init: access } as any);
+      emitArrayDestructAssignments(el, tmp, assignments, ctx);
+    } else if (ts.isObjectLiteralExpression(el)) {
+      const tmp = `$dnest_${_destructTmpId++}`;
+      assignments.push({ kind: "VarDecl" as any, name: tmp, declKind: "const", strategy: DYNAMIC, init: access } as any);
+      emitObjectDestructAssignments(el, tmp, assignments, ctx);
+    } else if (ts.isSpreadElement(el)) {
+      assignments.push({
+        kind: "Assignment", op: "=", strategy: DYNAMIC,
+        target: ctx.lowerExpression(el.expression),
+        value: {
+          kind: "Call", strategy: DYNAMIC, thisArg: null,
+          callee: { kind: "PropertyAccess", object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC }, property: "slice", strategy: DYNAMIC },
+          args: [{ kind: "Literal", value: j, strategy: DYNAMIC }],
+        },
+      });
+    } else {
+      assignments.push({
+        kind: "Assignment", op: "=", strategy: DYNAMIC,
+        target: ctx.lowerExpression(el),
+        value: access,
+      });
+    }
+  }
+}
+
+/** Recursively emit object destructuring assignments from a source variable */
+function emitObjectDestructAssignments(
+  pattern: ts.ObjectLiteralExpression, sourceVar: string,
+  assignments: any[], ctx: LoweringContext,
+): void {
+  for (const prop of pattern.properties) {
+    if (ts.isShorthandPropertyAssignment(prop)) {
+      const name = prop.name.getText();
+      assignments.push({
+        kind: "Assignment", op: "=", strategy: DYNAMIC,
+        target: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
+        value: { kind: "PropertyAccess", object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC },
+      });
+    } else if (ts.isPropertyAssignment(prop)) {
+      const key = prop.name.getText();
+      const access: IRExpression = {
+        kind: "PropertyAccess", strategy: DYNAMIC,
+        object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC },
+        property: key,
+      };
+      if (ts.isArrayLiteralExpression(prop.initializer)) {
+        const tmp = `$dnest_${_destructTmpId++}`;
+        assignments.push({ kind: "VarDecl" as any, name: tmp, declKind: "const", strategy: DYNAMIC, init: access } as any);
+        emitArrayDestructAssignments(prop.initializer, tmp, assignments, ctx);
+      } else if (ts.isObjectLiteralExpression(prop.initializer)) {
+        const tmp = `$dnest_${_destructTmpId++}`;
+        assignments.push({ kind: "VarDecl" as any, name: tmp, declKind: "const", strategy: DYNAMIC, init: access } as any);
+        emitObjectDestructAssignments(prop.initializer, tmp, assignments, ctx);
+      } else {
+        assignments.push({
+          kind: "Assignment", op: "=", strategy: DYNAMIC,
+          target: ctx.lowerExpression(prop.initializer),
+          value: access,
+        });
+      }
+    } else if (ts.isSpreadAssignment(prop)) {
+      assignments.push({
+        kind: "Assignment", op: "=", strategy: DYNAMIC,
+        target: ctx.lowerExpression(prop.expression),
+        value: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC },
+      });
+    }
+  }
+}
+
 /** Lower destructuring assignment: ({x, y} = expr) or ([a, b] = expr) */
 function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringContext): IRExpression {
   const tmpName = `$destruct_${_destructTmpId++}`;
@@ -253,9 +339,7 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
           defaultValue = ctx.lowerExpression(elem.right);
         } else if (ts.isArrayLiteralExpression(elem)) {
           // Nested array destructuring: [[a, b]] = [[1, 2]]
-          // Use a VarDecl to store the intermediate result, avoiding stack issues
           const nestedTmpVar = `$dnest_${_destructTmpId++}`;
-          // Push as a special "VarDecl" assignment — the IIFE body will include this
           assignments.push({
             kind: "VarDecl" as any, name: nestedTmpVar, declKind: "const", strategy: DYNAMIC,
             init: {
@@ -264,20 +348,7 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
               index: { kind: "Literal", value: i, strategy: DYNAMIC },
             },
           } as any);
-          for (let j = 0; j < elem.elements.length; j++) {
-            const nestedElem = elem.elements[j];
-            if (ts.isOmittedExpression(nestedElem)) continue;
-            const nestedTarget = ctx.lowerExpression(nestedElem);
-            assignments.push({
-              kind: "Assignment", op: "=", strategy: DYNAMIC,
-              target: nestedTarget,
-              value: {
-                kind: "ElementAccess", strategy: DYNAMIC,
-                object: { kind: "Identifier", name: nestedTmpVar, binding: "local", strategy: DYNAMIC },
-                index: { kind: "Literal", value: j, strategy: DYNAMIC },
-              },
-            });
-          }
+          emitArrayDestructAssignments(elem, nestedTmpVar, assignments, ctx);
           continue;
         } else if (ts.isObjectLiteralExpression(elem)) {
           // Nested object destructuring in array: [{x, y}] = [{x: 1, y: 2}]
@@ -290,16 +361,7 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
               index: { kind: "Literal", value: i, strategy: DYNAMIC },
             },
           } as any);
-          for (const prop of elem.properties) {
-            if (ts.isShorthandPropertyAssignment(prop)) {
-              const name = prop.name.getText();
-              assignments.push({
-                kind: "Assignment", op: "=", strategy: DYNAMIC,
-                target: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
-                value: { kind: "PropertyAccess", object: { kind: "Identifier", name: nestedTmpVar, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC },
-              });
-            }
-          }
+          emitObjectDestructAssignments(elem, nestedTmpVar, assignments, ctx);
           continue;
         } else {
           target = ctx.lowerExpression(elem);
