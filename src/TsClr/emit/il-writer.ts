@@ -76,6 +76,7 @@ const CIL_RESERVED = new Set([
   "vararg", "unsigned", "signed", "char", "int8", "int16", "int32", "int64",
   "float32", "float64", "uint8", "uint16", "uint32", "uint64",
   "extends", "implements", "family", "famandassem", "famorassem",
+  "strict", "forwardref", "preservesig", "noinlining", "nometadata",
 ]);
 
 /** Sanitize a name for use as a CIL identifier */

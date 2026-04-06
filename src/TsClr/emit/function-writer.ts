@@ -76,8 +76,12 @@ export class FunctionWriter implements FunctionHandler {
       }
       this.s.w.emit(`ldarg.0`);
       // Non-strict this coercion: undefined/null → globalThis (ES §9.2.1.2)
-      // Arrow functions inherit this from enclosing scope — no coercion
-      if (!fn.isArrow) {
+      // Arrow functions inherit this — no coercion. Strict mode functions keep undefined.
+      const isStrict = fn.body.length > 0
+        && fn.body[0]?.kind === "ExpressionStmt"
+        && (fn.body[0] as any).expression?.kind === "Literal"
+        && (fn.body[0] as any).expression?.value === "use strict";
+      if (!fn.isArrow && !isStrict) {
         this.s.w.emit(`call ${JSV} ${JSRT}::CoerceThisValue(${JSV})`);
       }
       this.s.storeLocal("this");
