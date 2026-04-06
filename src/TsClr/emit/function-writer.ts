@@ -75,6 +75,11 @@ export class FunctionWriter implements FunctionHandler {
         this.s.addLocal("this", JSV);
       }
       this.s.w.emit(`ldarg.0`);
+      // Non-strict this coercion: undefined/null → globalThis (ES §9.2.1.2)
+      // Arrow functions inherit this from enclosing scope — no coercion
+      if (!fn.isArrow) {
+        this.s.w.emit(`call ${JSV} ${JSRT}::CoerceThisValue(${JSV})`);
+      }
       this.s.storeLocal("this");
 
       // If this function creates closures, allocate a ClosureEnv

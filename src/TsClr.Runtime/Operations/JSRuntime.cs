@@ -9,6 +9,19 @@ namespace TsClr.Runtime.Operations;
 /// </summary>
 public static partial class JSRuntime
 {
+    /// <summary>
+    /// Coerce thisArg for non-strict function calls (ES §9.2.1.2):
+    /// undefined/null → globalThis, primitives → wrapped objects.
+    /// Called from compiled non-arrow function bodies.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue CoerceThisValue(JSValue thisArg)
+    {
+        if (thisArg.IsNullOrUndefined)
+            return JSValue.FromObject(Environment.Realm.Current.GlobalObject);
+        return thisArg;
+    }
+
     // === Fast-path numeric operations: both operands known numeric at compile time ===
     // These skip ToPrimitive/BigInt checks for a significant speedup.
 

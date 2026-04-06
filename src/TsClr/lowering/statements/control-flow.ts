@@ -483,19 +483,27 @@ export const expressionStatementLowerer: StatementLowerer = {
         };
 
         if (ts.isSpreadElement(el)) {
-          // ...rest = $tmp.slice(i)
-          stmts.push({
-            kind: "ExpressionStmt",
-            expression: {
-              kind: "Assignment", op: "=", strategy: DYNAMIC,
-              target: ctx.lowerExpression(el.expression),
-              value: {
-                kind: "Call", strategy: DYNAMIC, thisArg: null,
-                callee: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: "slice", strategy: DYNAMIC },
-                args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
+          // ...rest = $tmp.slice(i) — rest might be a nested pattern like ...[x, y]
+          const sliceValue: IRExpression = {
+            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            callee: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: "slice", strategy: DYNAMIC },
+            args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
+          };
+          if (ts.isArrayLiteralExpression(el.expression)) {
+            // ...[x, y] = $tmp.slice(i) → destructure the sliced array
+            const restTmp = ctx.tmpName("rst");
+            stmts.push({ kind: "VarDecl", name: restTmp, declKind: "const" as const, strategy: DYNAMIC, init: sliceValue });
+            emitArrayDestructStmts(el.expression, restTmp, stmts, ctx);
+          } else {
+            stmts.push({
+              kind: "ExpressionStmt",
+              expression: {
+                kind: "Assignment", op: "=", strategy: DYNAMIC,
+                target: ctx.lowerExpression(el.expression),
+                value: sliceValue,
               },
-            },
-          });
+            });
+          }
         } else if (ts.isBinaryExpression(el) && el.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
           // x = defaultVal → x = ($tmp[i] === undefined ? defaultVal : $tmp[i])
           const target = ctx.lowerExpression(el.left);
