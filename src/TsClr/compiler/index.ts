@@ -68,13 +68,19 @@ export function compile(options: CompileOptions): CompileResult {
   const checker = program.getTypeChecker();
 
   // Collect TS diagnostics (warnings only — don't fail on type errors for MVP)
-  for (const diag of ts.getPreEmitDiagnostics(program)) {
-    if (diag.file && diag.start !== undefined) {
-      const { line } = diag.file.getLineAndCharacterOfPosition(diag.start);
-      diagnostics.push(
-        `${diag.file.fileName}:${line + 1}: ${ts.flattenDiagnosticMessageText(diag.messageText, "\n")}`
-      );
+  // Wrapped in try/catch because TS checker can crash on certain JS patterns
+  // (e.g., x[Symbol.iterator] = function() {} in .js files)
+  try {
+    for (const diag of ts.getPreEmitDiagnostics(program)) {
+      if (diag.file && diag.start !== undefined) {
+        const { line } = diag.file.getLineAndCharacterOfPosition(diag.start);
+        diagnostics.push(
+          `${diag.file.fileName}:${line + 1}: ${ts.flattenDiagnosticMessageText(diag.messageText, "\n")}`
+        );
+      }
     }
+  } catch {
+    // TypeScript checker crash — skip diagnostics and continue compilation
   }
 
   // Phase 2: Lower each source file to IR

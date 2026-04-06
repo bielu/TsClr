@@ -27,10 +27,13 @@ public static partial class JSRuntime
             return;
         }
 
-        // Iterator protocol
-        try
+        // Iterator protocol — try Symbol.iterator first
+        var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
+        var iteratorFn = source.IsObject ? source.TsClrGet(iterKey) : JSValue.Undefined;
+        if (iteratorFn.IsCallable)
         {
-            var iter = GetIterator(source);
+            // Has Symbol.iterator — call it and iterate (let errors propagate)
+            var iter = iteratorFn.Call(source);
             var nextFn = iter.TsClrGet("next");
             if (!nextFn.IsCallable) return;
             while (true)
@@ -39,19 +42,31 @@ public static partial class JSRuntime
                 if (JSValue.ToBool(result.TsClrGet("done"))) break;
                 target.Push(result.TsClrGet("value"));
             }
+            return;
         }
-        catch
+
+        // No Symbol.iterator — try .next() directly (already an iterator)
+        var directNext = source.TsClrGet("next");
+        if (directNext.IsCallable)
         {
-            // Fallback: array-like with length
-            if (source.IsObject)
+            while (true)
             {
-                var lenVal = source.TsClrGet("length");
-                if (!lenVal.IsNullOrUndefined)
-                {
-                    var len = (int)lenVal.ToNumber();
-                    for (var i = 0; i < len; i++)
-                        target.Push(source.TsClrGet(i.ToString()));
-                }
+                var result = directNext.Call(source, []);
+                if (JSValue.ToBool(result.TsClrGet("done"))) break;
+                target.Push(result.TsClrGet("value"));
+            }
+            return;
+        }
+
+        // Fallback: array-like with length
+        if (source.IsObject)
+        {
+            var lenVal = source.TsClrGet("length");
+            if (!lenVal.IsNullOrUndefined)
+            {
+                var len = (int)lenVal.ToNumber();
+                for (var i = 0; i < len; i++)
+                    target.Push(source.TsClrGet(i.ToString()));
             }
         }
     }
