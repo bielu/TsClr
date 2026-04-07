@@ -829,7 +829,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.s.emitWrapObject();
   }
 
-  private emitFunctionExpression(expr: { name: string | null; params: IRParam[]; body: IRStatement[]; isArrow: boolean; closureCaptures: string[] }): void {
+  private emitFunctionExpression(expr: { name: string | null; params: IRParam[]; body: IRStatement[]; isArrow: boolean; isGenerator?: boolean; isAsync?: boolean; isStrict?: boolean; closureCaptures: string[] }): void {
     const lambdaName = `$lambda_${expr.name ?? ""}_${this.s.functionCounter++}`;
 
     // Build closure slot map for this lambda
@@ -851,7 +851,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         params: expr.params,
         body: expr.body,
         isArrow: expr.isArrow,
-        isGenerator: false, isAsync: false,
+        isGenerator: !!expr.isGenerator, isAsync: !!expr.isAsync, isStrict: expr.isStrict,
         closureCaptures: expr.closureCaptures || [],
         strategy: DYNAMIC,
       },
