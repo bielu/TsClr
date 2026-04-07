@@ -47,7 +47,12 @@ public class ObjectStatics : ICreatePrototype
         objectCtor.DefineMethod("groupBy", GroupBy, 2);
 
         // Object.prototype — set it on the constructor
-        objectCtor.TsClrSet("prototype", Environment.Realm.Current.ObjectPrototype);
+        var realm = Environment.Realm.Current;
+        objectCtor.TsClrSet("prototype", realm.ObjectPrototype);
+
+        // Object.prototype.constructor = Object (ES §20.1.2)
+        realm.ObjectPrototype.DefineOwnProperty("constructor",
+            PropertyDescriptor.Data(JSValue.FromObject(objectCtor), writable: true, enumerable: false, configurable: true));
 
         return objectCtor;
     }

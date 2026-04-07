@@ -67,6 +67,8 @@ public class Realm
             return JSValue.Undefined;
         }, "Function", 1) { Prototype = FunctionPrototype };
         functionCtor.TsClrSet("prototype", JSValue.FromObject(FunctionPrototype));
+        FunctionPrototype.DefineOwnProperty("constructor",
+            CilBinding.PropertyDescriptor.Data(JSValue.FromObject(functionCtor), writable: true, enumerable: false, configurable: true));
         GlobalObject.TsClrSet("Function", JSValue.FromObject(functionCtor));
 
         // Install attribute-driven global bindings

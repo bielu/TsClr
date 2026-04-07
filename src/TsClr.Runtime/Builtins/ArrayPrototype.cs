@@ -554,6 +554,10 @@ public class ArrayPrototype : ICreatePrototype
         arrayCtor.DefineOwnProperty("prototype", PropertyDescriptor.Data(
             JSValue.FromObject(realm.ArrayPrototype), writable: false, enumerable: false, configurable: false));
 
+        // Array.prototype.constructor = Array
+        realm.ArrayPrototype.DefineOwnProperty("constructor",
+            PropertyDescriptor.Data(JSValue.FromObject(arrayCtor), writable: true, enumerable: false, configurable: true));
+
         return arrayCtor;
     }
 
