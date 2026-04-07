@@ -35,6 +35,14 @@ public class JSBigInt(BigInteger value)
     public static bool GreaterOrEqual(JSBigInt a, JSBigInt b) => a.Value >= b.Value;
     public static bool Equal(JSBigInt a, JSBigInt b) => a.Value == b.Value;
 
+    // Bitwise
+    public static JSBigInt BitwiseAnd(JSBigInt a, JSBigInt b) => new(a.Value & b.Value);
+    public static JSBigInt BitwiseOr(JSBigInt a, JSBigInt b) => new(a.Value | b.Value);
+    public static JSBigInt BitwiseXor(JSBigInt a, JSBigInt b) => new(a.Value ^ b.Value);
+    public static JSBigInt LeftShift(JSBigInt a, JSBigInt b) => new(a.Value << (int)b.Value);
+    public static JSBigInt RightShift(JSBigInt a, JSBigInt b) => new(a.Value >> (int)b.Value);
+    public static JSBigInt BitwiseNot(JSBigInt a) => new(~a.Value);
+
     // Unary
     public static JSBigInt Negate(JSBigInt a) => new(-a.Value);
 }
