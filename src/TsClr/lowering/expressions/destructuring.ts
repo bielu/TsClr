@@ -189,40 +189,103 @@ export function lowerArrayDestructuringFromIdent(
   stmts: IRStatement[],
   ctx: LoweringContext,
 ): void {
+  // Use iterator protocol: get iterator, then call .next() for each element
+  const iterName = ctx.tmpName("dstr_iter");
+  const resultName = ctx.tmpName("dstr_result");
+  const sourceIdent: IRExpression = { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC };
+
+  // const $iter = $runtime_getIterator(source)
+  stmts.push({
+    kind: "VarDecl", name: iterName, declKind: "const", strategy: DYNAMIC,
+    init: {
+      kind: "Call", strategy: DYNAMIC, thisArg: null,
+      callee: { kind: "Identifier", name: "$runtime_getIterator", binding: "global", strategy: DYNAMIC },
+      args: [sourceIdent],
+    },
+  });
+
   for (let i = 0; i < pattern.elements.length; i++) {
     const el = pattern.elements[i];
-    if (ts.isOmittedExpression(el)) continue;
-    const bindEl = el as ts.BindingElement;
+    const bindEl = ts.isOmittedExpression(el) ? null : el as ts.BindingElement;
 
-    if (bindEl.dotDotDotToken) {
+    if (bindEl?.dotDotDotToken) {
+      // Rest element: collect remaining values into array
       if (ts.isIdentifier(bindEl.name)) {
         stmts.push({
           kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC,
           init: {
-            kind: "Call", strategy: DYNAMIC,
-            thisArg: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
-            callee: {
-              kind: "PropertyAccess", strategy: DYNAMIC,
-              object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
-              property: "slice",
-            },
-            args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
+            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            callee: { kind: "Identifier", name: "$runtime_iteratorRest", binding: "global", strategy: DYNAMIC },
+            args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
           },
         });
       }
-    } else {
-      const elemAccess: IRExpression = {
-        kind: "ElementAccess", strategy: DYNAMIC,
-        object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
-        index: { kind: "Literal", value: i, strategy: DYNAMIC },
+      continue;
+    }
+
+    // Call iterator.next()
+    const stepResultName = resultName + "_" + i;
+    stmts.push({
+      kind: "VarDecl", name: stepResultName, declKind: "const", strategy: DYNAMIC,
+      init: {
+        kind: "Call", strategy: DYNAMIC,
+        thisArg: { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC },
+        callee: {
+          kind: "PropertyAccess", strategy: DYNAMIC,
+          object: { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC },
+          property: "next",
+        },
+        args: [],
+      },
+    });
+
+    if (!bindEl) continue; // Omitted expression (elision) — just advance iterator
+
+    // Extract value: result.done ? undefined : result.value
+    const valueExpr: IRExpression = {
+      kind: "Conditional", strategy: DYNAMIC,
+      condition: {
+        kind: "PropertyAccess", strategy: DYNAMIC,
+        object: { kind: "Identifier", name: stepResultName, binding: "local", strategy: DYNAMIC },
+        property: "done",
+      },
+      consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+      alternate: {
+        kind: "PropertyAccess", strategy: DYNAMIC,
+        object: { kind: "Identifier", name: stepResultName, binding: "local", strategy: DYNAMIC },
+        property: "value",
+      },
+    };
+
+    // Handle default value
+    let initExpr = valueExpr;
+    if (bindEl.initializer) {
+      // If value is undefined and there's a default, use the default
+      const defaultExpr = ctx.lowerExpression(bindEl.initializer);
+      const tmpVal = ctx.tmpName("dstr_val");
+      stmts.push({ kind: "VarDecl", name: tmpVal, declKind: "const", init: valueExpr, strategy: DYNAMIC });
+      initExpr = {
+        kind: "Conditional", strategy: DYNAMIC,
+        condition: {
+          kind: "BinaryOp", op: "===", strategy: DYNAMIC,
+          left: { kind: "Identifier", name: tmpVal, binding: "local", strategy: DYNAMIC },
+          right: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+        },
+        consequent: defaultExpr,
+        alternate: { kind: "Identifier", name: tmpVal, binding: "local", strategy: DYNAMIC },
       };
-      if (ts.isIdentifier(bindEl.name)) {
-        stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: elemAccess, strategy: DYNAMIC });
-      } else if (ts.isArrayBindingPattern(bindEl.name)) {
-        lowerNestedArrayDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
-      } else if (ts.isObjectBindingPattern(bindEl.name)) {
-        lowerNestedObjectDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
-      }
+    }
+
+    if (ts.isIdentifier(bindEl.name)) {
+      stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: initExpr, strategy: DYNAMIC });
+    } else if (ts.isArrayBindingPattern(bindEl.name)) {
+      const tmpNested = ctx.tmpName("dstr_nested");
+      stmts.push({ kind: "VarDecl", name: tmpNested, declKind: "const", init: initExpr, strategy: DYNAMIC });
+      lowerArrayDestructuringFromIdent(bindEl.name, tmpNested, declKind, stmts, ctx);
+    } else if (ts.isObjectBindingPattern(bindEl.name)) {
+      const tmpNested = ctx.tmpName("dstr_nested");
+      stmts.push({ kind: "VarDecl", name: tmpNested, declKind: "const", init: initExpr, strategy: DYNAMIC });
+      lowerNestedObjectDestructuring(bindEl.name, initExpr, declKind, stmts, ctx);
     }
   }
 }

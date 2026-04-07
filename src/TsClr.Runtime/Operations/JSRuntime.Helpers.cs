@@ -293,6 +293,22 @@ public static partial class JSRuntime
         throw new JSTypeError($"{iterable.ToStringJS()} is not iterable");
     }
 
+    /// <summary>Collect remaining iterator values into an array (for rest destructuring).</summary>
+    public static JSValue IteratorRest(JSValue iterator)
+    {
+        var realm = Environment.Realm.Current;
+        var arr = realm.CreateArray();
+        var nextFn = iterator.TsClrGet("next");
+        if (!nextFn.IsCallable) return arr;
+        while (true)
+        {
+            var result = nextFn.Call(iterator, []);
+            if (JSValue.ToBool(result.TsClrGet("done"))) break;
+            arr.Push(result.TsClrGet("value"));
+        }
+        return arr;
+    }
+
     // === Object property copying (for class inheritance super() calls) ===
     public static void CopyProperties(JSObject target, JSValue source)
     {
