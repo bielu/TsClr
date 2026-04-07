@@ -18,7 +18,33 @@ public class ObjectPrototypeSetup : ICreatePrototype
         realm.ObjectPrototype.DefineMethod("isPrototypeOf", IsPrototypeOf, 1);
     }
 
-    public static JSValue ToString(JSValue thisArg, JSValue[] _) => new JSString("[object Object]");
+    public static JSValue ToString(JSValue thisArg, JSValue[] _)
+    {
+        // ES §19.1.3.6 Object.prototype.toString()
+        if (thisArg.Type == JSType.Undefined) return new JSString("[object Undefined]");
+        if (thisArg.Type == JSType.Null) return new JSString("[object Null]");
+
+        var tag = "Object";
+        if (thisArg.Type == JSType.Boolean) tag = "Boolean";
+        else if (thisArg.Type == JSType.Number) tag = "Number";
+        else if (thisArg.Type == JSType.String) tag = "String";
+        else if (thisArg.Type == JSType.Symbol) tag = "Symbol";
+        else if (thisArg.Type == JSType.BigInt) tag = "BigInt";
+        else if (thisArg.IsObject)
+        {
+            var obj = thisArg.AsObject();
+            if (obj is JSArray) tag = "Array";
+            else if (obj is JSFunction or JSNativeFunction) tag = "Function";
+            else if (obj is JSRegExp) tag = "RegExp";
+            else if (obj is Error) tag = "Error";
+
+            // Check Symbol.toStringTag
+            var toStringTag = obj.TsClrGet(JSValue.FromSymbol(JSSymbol.ToStringTag));
+            if (toStringTag.Type == JSType.String) tag = toStringTag.AsString();
+        }
+
+        return new JSString($"[object {tag}]");
+    }
     public static JSValue ValueOf(JSValue thisArg, JSValue[] _) => thisArg;
     public static JSValue HasOwnProperty(JSValue thisArg, JSValue[] args)
     {

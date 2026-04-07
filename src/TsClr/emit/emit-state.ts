@@ -219,14 +219,15 @@ export class EmitState {
     this.w.emit(`call string ${JSV}::ToStr(${JSV})`);
   }
 
-  /** Call SetProp(JSValue, string, JSValue) and pop the bool result.
-   *  In strict mode, uses SetPropStrict which throws TypeError on failure. */
+  /** Call SetProp(JSValue, string, JSValue) and pop the bool result. */
   emitSetPropAndPop(): void {
-    if (this.isCurrentFunctionStrict || this.isModuleStrict) {
-      this.w.emit(`call bool ${JSV}::SetPropStrict(${JSV}, string, ${JSV})`);
-    } else {
-      this.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
-    }
+    this.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
+    this.w.emit(`pop`);
+  }
+
+  /** Strict mode SetProp — throws TypeError on failure. Used for user assignment expressions. */
+  emitSetPropStrictAndPop(): void {
+    this.w.emit(`call bool ${JSV}::SetPropStrict(${JSV}, string, ${JSV})`);
     this.w.emit(`pop`);
   }
 
@@ -238,6 +239,12 @@ export class EmitState {
   /** Call SetPropJSV(JSValue, JSValue, JSValue) and pop the bool result */
   emitSetPropJSVAndPop(): void {
     this.w.emit(`call bool ${JSV}::SetPropJSV(${JSV}, ${JSV}, ${JSV})`);
+    this.w.emit(`pop`);
+  }
+
+  /** Strict mode SetPropJSV — throws TypeError on failure. Used for user assignment expressions. */
+  emitSetPropJSVStrictAndPop(): void {
+    this.w.emit(`call bool ${JSV}::SetPropJSVStrict(${JSV}, ${JSV}, ${JSV})`);
     this.w.emit(`pop`);
   }
 

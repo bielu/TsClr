@@ -51,17 +51,24 @@ export class OperatorEmitter {
 
   emitUnaryOp(expr: { op: string; operand: IRExpression }): void {
     if (expr.op === "delete") {
+      const isStrict = this.ctx.s.isCurrentFunctionStrict || this.ctx.s.isModuleStrict;
+      const deleteMethod = isStrict ? "DeletePropStrict" : "DeleteProp";
       if (expr.operand.kind === "PropertyAccess") {
         this.ctx.emit(expr.operand.object);
         this.ctx.emitPropertyNameLoad(expr.operand.property);
         this.ctx.s.emitBoxString();
-        this.ctx.s.w.emit(`call bool ${JSV}::DeleteProp(${JSV}, ${JSV})`);
+        this.ctx.s.w.emit(`call bool ${JSV}::${deleteMethod}(${JSV}, ${JSV})`);
         this.ctx.s.emitBoxBool();
       } else if (expr.operand.kind === "ElementAccess") {
         this.ctx.emit(expr.operand.object);
         this.ctx.emit(expr.operand.index);
-        this.ctx.s.w.emit(`call bool ${JSV}::DeleteProp(${JSV}, ${JSV})`);
+        this.ctx.s.w.emit(`call bool ${JSV}::${deleteMethod}(${JSV}, ${JSV})`);
         this.ctx.s.emitBoxBool();
+      } else if (isStrict && expr.operand.kind === "Identifier") {
+        // Strict mode: delete of unqualified identifier is a SyntaxError
+        this.ctx.s.w.emit(`ldstr "Delete of an unqualified identifier in strict mode."`);
+        this.ctx.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSSyntaxError::.ctor(string)`);
+        this.ctx.s.w.emit(`throw`);
       } else {
         this.ctx.s.emitLoadTrue();
       }

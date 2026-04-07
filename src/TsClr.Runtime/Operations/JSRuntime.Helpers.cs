@@ -113,18 +113,11 @@ public static partial class JSRuntime
         }
         obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
         obj.DefineOwnProperty("callee", PropertyDescriptor.Data(callee, writable: true, enumerable: false, configurable: true));
-        // Symbol.iterator — returns an array iterator over the indexed values
+        // Symbol.iterator — use Array.prototype[Symbol.iterator] per spec
         var iterKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
-        obj.DefineMethod(iterKey, (thisArg, _) =>
-        {
-            var self = thisArg.AsObject();
-            var len = (int)self.TsClrGet("length").ToNumber();
-            var items = new List<JSValue>();
-            for (var j = 0; j < len; j++)
-                items.Add(self.TsClrGet(j.ToString()));
-            return JSValue.FromObject(
-                Builtins.IteratorHelpers.CreateIterator(realm, items, v => v));
-        });
+        var arrayIterator = realm.ArrayPrototype.GetOwnPropertyDescriptor(iterKey);
+        if (arrayIterator?.Value != null)
+            obj.DefineOwnProperty(iterKey, PropertyDescriptor.Data(arrayIterator.Value.Value, writable: true, enumerable: false, configurable: true));
         return JSValue.FromObject(obj);
     }
 
@@ -140,17 +133,11 @@ public static partial class JSRuntime
         var thrower = new CilBinding.JSNativeFunction((_, __) => throw new CilBinding.JSTypeError("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"), "%ThrowTypeError%");
         var throwerVal = JSValue.FromObject(thrower);
         obj.DefineOwnProperty("callee", new CilBinding.PropertyDescriptor { Getter = thrower, Setter = thrower, Enumerable = false, Configurable = false });
-        // Symbol.iterator
+        // Symbol.iterator — use Array.prototype[Symbol.iterator] per spec
         var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
-        obj.DefineMethod(iterKey, (thisArg, _) =>
-        {
-            var self = thisArg.AsObject();
-            var len = (int)self.TsClrGet("length").ToNumber();
-            var items = new List<JSValue>();
-            for (var j = 0; j < len; j++)
-                items.Add(self.TsClrGet(j.ToString()));
-            return JSValue.FromObject(Builtins.IteratorHelpers.CreateIterator(realm, items, v => v));
-        });
+        var arrayIterator = realm.ArrayPrototype.GetOwnPropertyDescriptor(iterKey);
+        if (arrayIterator?.Value != null)
+            obj.DefineOwnProperty(iterKey, PropertyDescriptor.Data(arrayIterator.Value.Value, writable: true, enumerable: false, configurable: true));
         return JSValue.FromObject(obj);
     }
 
@@ -164,18 +151,26 @@ public static partial class JSRuntime
         return arr;
     }
 
-    // === For-in: get enumerable own keys ===
+    // === For-in: get all enumerable keys (own + prototype chain) ===
     public static JSValue GetOwnKeys(JSValue obj)
     {
         var realm = Environment.Realm.Current;
         var arr = realm.CreateArray();
         if (obj.Type == JSType.Object && obj.AsObject() is JSObject jsObj)
         {
-            foreach (var key in jsObj.OwnPropertyKeys())
+            var seen = new HashSet<string>();
+            var current = jsObj;
+            while (current != null)
             {
-                var desc = jsObj.GetOwnPropertyDescriptor(key);
-                if (desc is { Enumerable: true })
-                    arr.Push(JSValue.FromString(key));
+                foreach (var key in current.OwnPropertyKeys())
+                {
+                    if (key.StartsWith("@@sym:")) continue; // Skip symbol keys
+                    if (!seen.Add(key)) continue; // Skip already-seen keys (shadowed)
+                    var desc = current.GetOwnPropertyDescriptor(key);
+                    if (desc is { Enumerable: true })
+                        arr.Push(JSValue.FromString(key));
+                }
+                current = current.Prototype;
             }
         }
         return arr;

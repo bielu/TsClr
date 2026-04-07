@@ -65,9 +65,10 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
   // The function's own name is local to itself (for recursion)
   localScope.add(fn.name);
 
-  // 'this' is implicitly local to every non-arrow function
+  // 'this' and 'arguments' are implicitly local to every non-arrow function
   if (!fn.isArrow) {
     localScope.add("this");
+    localScope.add("arguments");
   }
 
   // Parameters are local

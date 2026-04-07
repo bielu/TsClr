@@ -308,6 +308,18 @@ public readonly struct JSValue : IEquatable<JSValue>
         return false;
     }
 
+    /// <summary>Strict mode SetPropJSV — throws TypeError on failure.</summary>
+    public static bool SetPropJSVStrict(JSValue self, JSValue key, JSValue value)
+    {
+        if (self is { Type: JSType.Object, _ref: JSObject obj })
+        {
+            var result = obj.TsClrSet(key, value);
+            if (!result) throw new JSTypeError($"Cannot assign to read only property '{key.ToStringJS()}' of object");
+            return result;
+        }
+        throw new JSTypeError("Cannot set property on non-object");
+    }
+
     /// <summary>Set a property as non-enumerable (for class prototype methods per ES spec)</summary>
     [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
     public static void SetPropNonEnum(JSValue self, string key, JSValue value)
@@ -348,6 +360,19 @@ public readonly struct JSValue : IEquatable<JSValue>
         if (self.Type == JSType.Object)
         {
             return ((JSObject)self._ref!).TsClrDelete(key);
+        }
+        return true;
+    }
+
+    /// <summary>Strict mode delete — throws TypeError if property is non-configurable.</summary>
+    public static bool DeletePropStrict(JSValue self, JSValue key)
+    {
+        if (self.Type == JSType.Object)
+        {
+            var result = ((JSObject)self._ref!).TsClrDelete(key);
+            if (!result)
+                throw new JSTypeError($"Cannot delete property '{key.ToStringJS()}' of {self.ToStringJS()}");
+            return result;
         }
         return true;
     }

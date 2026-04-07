@@ -611,12 +611,17 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       this.emit(target.object);
       this.emitPropertyNameLoad(target.property);
       this.s.loadLocal(tmp);
-      this.s.emitSetPropAndPop();
+      if (this.s.isCurrentFunctionStrict || this.s.isModuleStrict) {
+        this.s.emitSetPropStrictAndPop();
+      } else {
+        this.s.emitSetPropAndPop();
+      }
     } else if (target.kind === "ElementAccess") {
       const tmp = "$store_tmp_" + this.s.w.newLabel("");
       if (!this.s.locals.has(tmp)) this.s.addLocal(tmp, JSV);
       this.s.storeLocal(tmp);
       this.emit(target.object);
+      const isStrict = this.s.isCurrentFunctionStrict || this.s.isModuleStrict;
       if (this.s.isKnownNumeric(target.index)) {
         this.emitAsFloat64(target.index);
         this.s.w.emit(`conv.i4`);
@@ -625,7 +630,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       } else {
         this.emit(target.index);
         this.s.loadLocal(tmp);
-        this.s.emitSetPropJSVAndPop();
+        if (isStrict) {
+          this.s.emitSetPropJSVStrictAndPop();
+        } else {
+          this.s.emitSetPropJSVAndPop();
+        }
       }
     }
   }

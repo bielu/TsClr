@@ -78,6 +78,16 @@ export function renameRefsInStmt(stmt: IRStatement, renames: Map<string, string>
       if (stmt.catchBlock) for (const s of stmt.catchBlock) renameRefsInStmt(s, renames);
       if (stmt.finallyBlock) for (const s of stmt.finallyBlock) renameRefsInStmt(s, renames);
       break;
+    case "FunctionDecl":
+      // Rename references inside function body (closures over block-scoped vars)
+      for (const s of stmt.body) renameRefsInStmt(s, renames);
+      // Also rename in closureCaptures list
+      for (let i = 0; i < stmt.closureCaptures.length; i++) {
+        if (renames.has(stmt.closureCaptures[i])) {
+          stmt.closureCaptures[i] = renames.get(stmt.closureCaptures[i])!;
+        }
+      }
+      break;
   }
 }
 
@@ -86,6 +96,14 @@ export function renameRefsInExpr(expr: any, renames: Map<string, string>): void 
   if (expr.kind === "Identifier" && renames.has(expr.name)) {
     expr.name = renames.get(expr.name)!;
     return;
+  }
+  // Handle Function expressions' closureCaptures
+  if (expr.kind === "Function" && Array.isArray(expr.closureCaptures)) {
+    for (let i = 0; i < expr.closureCaptures.length; i++) {
+      if (renames.has(expr.closureCaptures[i])) {
+        expr.closureCaptures[i] = renames.get(expr.closureCaptures[i])!;
+      }
+    }
   }
   for (const key of Object.keys(expr)) {
     const val = expr[key];

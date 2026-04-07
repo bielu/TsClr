@@ -244,7 +244,7 @@ public class ObjectStatics : ICreatePrototype
         if (args.Length < 2) return JSValue.Undefined;
         if (!args[0].IsObject) return JSValue.Undefined;
         var jsObj = args[0].AsObject();
-        var key = args[1].ToStringJS();
+        var key = args[1].Type == JSType.Symbol ? JSObject.ToPropertyKey(args[1]) : args[1].ToStringJS();
         var desc = jsObj.GetOwnPropertyDescriptor(key);
         if (desc == null) return JSValue.Undefined;
         return FromPropertyDescriptor(desc);
@@ -312,7 +312,10 @@ public class ObjectStatics : ICreatePrototype
         if (!args[0].IsObject)
             throw new JSTypeError("Object.defineProperty called on non-object");
         var target = args[0].AsObject();
-        var key = args[1].ToStringJS();
+        // Handle Symbol keys — use the internal @@sym:N format
+        var key = args[1].Type == JSType.Symbol
+            ? JSObject.ToPropertyKey(args[1])
+            : args[1].ToStringJS();
         if (!args[2].IsObject)
             throw new JSTypeError("Property description must be an object");
         var descObj = args[2].AsObject();
