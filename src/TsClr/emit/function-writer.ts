@@ -25,6 +25,7 @@ export class FunctionWriter implements FunctionHandler {
     const parentFunctionName = this.s.currentFunctionName;
     const parentDisableFloat64 = this.s.disableFloat64Promotion;
     const parentFunctionStrict = this.s.isCurrentFunctionStrict;
+    const parentParameterIndices = this.s.parameterIndices;
     this.s.currentFunctionName = fn.name;
     this.s.isCurrentFunctionStrict = !!fn.isStrict;
     this.s.disableFloat64Promotion = fn.isAsync || fn.isGenerator;
@@ -111,6 +112,16 @@ export class FunctionWriter implements FunctionHandler {
             this.s.emitUnboxDouble();
           }
           this.s.storeLocal(p.name);
+        }
+      }
+
+      // Set up mapped arguments parameter indices (non-strict, non-arrow only)
+      this.s.parameterIndices = new Map();
+      if (!fn.isArrow && !fn.isStrict) {
+        for (let i = 0; i < fn.params.length; i++) {
+          if (!fn.params[i].isRest) {
+            this.s.parameterIndices.set(fn.params[i].name, i);
+          }
         }
       }
 
@@ -244,6 +255,7 @@ export class FunctionWriter implements FunctionHandler {
     this.s.closureSlotMap = parentClosureSlotMap;
     this.s.currentFunctionName = parentFunctionName;
     this.s.isCurrentFunctionStrict = parentFunctionStrict;
+    this.s.parameterIndices = parentParameterIndices;
 
     // Write the method with header
     const sig = `.method public hidebysig static ${JSV}\n  ${sanitizeName(fn.name)}(${JSV} 'thisArg', ${JSV}[] 'args') cil managed`;

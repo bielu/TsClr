@@ -24,6 +24,9 @@ export class EmitState {
   isModuleStrict = false;
   isCurrentFunctionStrict = false;
 
+  /** Parameter name → index mapping for mapped arguments sync (non-strict only) */
+  parameterIndices = new Map<string, number>();
+
   // Local variable tracking
   locals = new Map<string, number>();
   localCount = 0;

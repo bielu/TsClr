@@ -581,6 +581,16 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
           this.s.loadLocal(target.name);
           this.s.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
         }
+        // Mapped arguments sync: parameter assignment → arguments[i] update
+        if (this.s.parameterIndices.has(target.name) && this.s.locals.has("arguments")) {
+          this.s.loadLocal("arguments");
+          this.s.w.emit(`ldstr "${this.s.parameterIndices.get(target.name)}"`);
+          this.s.loadLocal(target.name);
+          if (this.s.staticNumberLocals.has(target.name)) {
+            this.s.emitBoxDouble();
+          }
+          this.s.emitSetPropAndPop();
+        }
       } else if (this.s.moduleVarNames.has(target.name)) {
         this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(target.name)}`);
       } else {
