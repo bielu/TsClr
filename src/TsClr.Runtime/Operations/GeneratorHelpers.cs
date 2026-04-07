@@ -61,6 +61,7 @@ public static class GeneratorHelpers
         var started = false;
 
         var isReturnValue = false;
+        Exception? bodyException = null;
 
         // The yield function: called from the body to yield a value
         // Second arg (if truthy) marks this as a return value (done: true)
@@ -88,7 +89,11 @@ public static class GeneratorHelpers
                     bodyReady.Wait(); // Wait for first .next()
                     bodyFn.Call(thisArg, [JSValue.FromObject(yieldFn), genArgs]);
                 }
-                catch { /* generator body threw — treat as done */ }
+                catch (Exception ex)
+                {
+                    // Store the exception so .next() can re-throw it
+                    bodyException = ex;
+                }
                 finally
                 {
                     if (capturedEnv != null) ClosureEnv.Pop();
@@ -116,6 +121,15 @@ public static class GeneratorHelpers
 
             bodyReady.Release();    // Resume or start the body
             nextReady.Wait();       // Wait for yield or completion
+
+            // If the body threw an exception, re-throw it from .next()
+            if (bodyException != null)
+            {
+                done = true;
+                var ex = bodyException;
+                bodyException = null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex).Throw();
+            }
 
             if (done || isReturnValue)
             {
