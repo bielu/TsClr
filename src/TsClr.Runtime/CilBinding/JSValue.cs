@@ -216,7 +216,7 @@ public readonly struct JSValue : IEquatable<JSValue>
         JSType.Number => (double)self._ref!,
         JSType.String => ParseNumber((string)self._ref!),
         JSType.Symbol => throw new JSTypeError("Cannot convert a Symbol value to a number"),
-        JSType.BigInt => ((JSBigInt)self._ref!).ToNumber(),
+        JSType.BigInt => throw new JSTypeError("Cannot convert a BigInt value to a number"),
         JSType.Object => ToPrim(self, "number").ToNumber(),
         _ => double.NaN
     };

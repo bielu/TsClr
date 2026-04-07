@@ -19,10 +19,24 @@ public static partial class JSRuntime
         if (px.Type == JSType.String && py.Type == JSType.String)
             return JSValue.FromBool(string.Compare(px.ToStringJS(), py.ToStringJS(), StringComparison.Ordinal) < 0);
 
-        var nx = px.ToNumber();
-        var ny = py.ToNumber();
-        if (double.IsNaN(nx) || double.IsNaN(ny)) return JSValue.Undefined;
-        return JSValue.FromBool(nx < ny);
+        // Mixed BigInt/Number comparison (ES §7.2.14 step 4.a)
+        if (px.Type == JSType.BigInt && py.Type == JSType.Number)
+        {
+            var ny = py.AsNumber();
+            if (double.IsNaN(ny)) return JSValue.Undefined;
+            return JSValue.FromBool(px.AsBigInt().ToNumber() < ny);
+        }
+        if (px.Type == JSType.Number && py.Type == JSType.BigInt)
+        {
+            var nx = px.AsNumber();
+            if (double.IsNaN(nx)) return JSValue.Undefined;
+            return JSValue.FromBool(nx < py.AsBigInt().ToNumber());
+        }
+
+        var nx2 = px.ToNumber();
+        var ny2 = py.ToNumber();
+        if (double.IsNaN(nx2) || double.IsNaN(ny2)) return JSValue.Undefined;
+        return JSValue.FromBool(nx2 < ny2);
     }
 
     public static JSValue GreaterThan(JSValue x, JSValue y)
@@ -64,6 +78,28 @@ public static partial class JSRuntime
         if (x.Type is JSType.String or JSType.Number && y.Type == JSType.Object)
             return AbstractEquals(x, y.ToPrimitive());
         if (x.Type == JSType.Object && y.Type is JSType.String or JSType.Number)
+            return AbstractEquals(x.ToPrimitive(), y);
+
+        // BigInt == Number (and vice versa) — compare numerically
+        if (x.Type == JSType.BigInt && y.Type == JSType.Number)
+            return x.AsBigInt().ToNumber() == y.AsNumber();
+        if (x.Type == JSType.Number && y.Type == JSType.BigInt)
+            return x.AsNumber() == y.AsBigInt().ToNumber();
+        // BigInt == String — convert string to BigInt and compare
+        if (x.Type == JSType.BigInt && y.Type == JSType.String)
+        {
+            try { return x.AsBigInt().ToNumber() == double.Parse(y.AsString()); }
+            catch { return false; }
+        }
+        if (x.Type == JSType.String && y.Type == JSType.BigInt)
+        {
+            try { return double.Parse(x.AsString()) == y.AsBigInt().ToNumber(); }
+            catch { return false; }
+        }
+        // BigInt == Object — coerce object to primitive
+        if (x.Type == JSType.BigInt && y.Type == JSType.Object)
+            return AbstractEquals(x, y.ToPrimitive());
+        if (x.Type == JSType.Object && y.Type == JSType.BigInt)
             return AbstractEquals(x.ToPrimitive(), y);
 
         return false;
