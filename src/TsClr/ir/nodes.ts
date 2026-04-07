@@ -39,6 +39,7 @@ export interface IRModule {
   imports: IRImport[];
   exports: IRExport[];
   body: IRStatement[];
+  isStrict: boolean;
 }
 
 export interface IRImport {
@@ -97,6 +98,7 @@ export interface IRFunctionDecl {
   isArrow: boolean;
   isGenerator: boolean;
   isAsync: boolean;
+  isStrict?: boolean;
   closureCaptures: string[]; // names of captured variables
   strategy: EmissionStrategy;
   loc?: SourceLocation;
@@ -365,6 +367,7 @@ export interface IRFunction {
   isArrow: boolean;
   isGenerator: boolean;
   isAsync: boolean;
+  isStrict?: boolean;
   closureCaptures: string[];
   strategy: EmissionStrategy;
 }

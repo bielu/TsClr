@@ -129,6 +129,9 @@ export class AssemblyWriter {
       }
     }
 
+    // Set module strict mode from IR (detected in lowering phase)
+    this.s.isModuleStrict = mod.isStrict;
+
     // Emit functions declared at module level
     for (const stmt of mod.body) {
       if (stmt.kind === "FunctionDecl") {

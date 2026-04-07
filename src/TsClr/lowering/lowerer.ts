@@ -22,6 +22,8 @@ export interface LoweringContext {
   checker: ts.TypeChecker | null;
   /** Get the emission strategy for a TS AST node (uses TypeChecker) */
   getStrategy(node: ts.Node): EmissionStrategy;
+  /** Whether the current context is strict mode */
+  isStrictContext: boolean;
 }
 
 /** Lowers a TypeScript statement AST node to IR */

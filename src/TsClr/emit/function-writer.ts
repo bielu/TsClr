@@ -24,7 +24,9 @@ export class FunctionWriter implements FunctionHandler {
     const parentClosureSlotMap = this.s.closureSlotMap;
     const parentFunctionName = this.s.currentFunctionName;
     const parentDisableFloat64 = this.s.disableFloat64Promotion;
+    const parentFunctionStrict = this.s.isCurrentFunctionStrict;
     this.s.currentFunctionName = fn.name;
+    this.s.isCurrentFunctionStrict = !!fn.isStrict;
     this.s.disableFloat64Promotion = fn.isAsync || fn.isGenerator;
     this.s.allowFloat64Promotion = this.s.moduleVarNames.has(fn.name) && !fn.name.startsWith("$")
       && fn.closureCaptures.length === 0 && fn.params.length > 0
@@ -77,11 +79,7 @@ export class FunctionWriter implements FunctionHandler {
       this.s.w.emit(`ldarg.0`);
       // Non-strict this coercion: undefined/null → globalThis (ES §9.2.1.2)
       // Arrow functions inherit this — no coercion. Strict mode functions keep undefined.
-      const isStrict = fn.body.length > 0
-        && fn.body[0]?.kind === "ExpressionStmt"
-        && (fn.body[0] as any).expression?.kind === "Literal"
-        && (fn.body[0] as any).expression?.value === "use strict";
-      if (!fn.isArrow && !isStrict) {
+      if (!fn.isArrow && !fn.isStrict) {
         this.s.w.emit(`call ${JSV} ${JSRT}::CoerceThisValue(${JSV})`);
       }
       this.s.storeLocal("this");
@@ -120,8 +118,10 @@ export class FunctionWriter implements FunctionHandler {
       if (!fn.isArrow) {
         if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
         this.s.w.emit(`ldarg.1`); // JSValue[] args
-        // Pass the function itself as callee if accessible via module static field
-        if (this.s.moduleVarNames.has(fn.name)) {
+        if (fn.isStrict) {
+          // Strict mode: callee/caller throw TypeError
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateStrictArgumentsObject(${JSV}[])`);
+        } else if (this.s.moduleVarNames.has(fn.name)) {
           this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(fn.name)}`);
           this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObjectWithCallee(${JSV}[], ${JSV})`);
         } else {
@@ -243,6 +243,7 @@ export class FunctionWriter implements FunctionHandler {
     this.s.readsClosure = parentReadsClosure;
     this.s.closureSlotMap = parentClosureSlotMap;
     this.s.currentFunctionName = parentFunctionName;
+    this.s.isCurrentFunctionStrict = parentFunctionStrict;
 
     // Write the method with header
     const sig = `.method public hidebysig static ${JSV}\n  ${sanitizeName(fn.name)}(${JSV} 'thisArg', ${JSV}[] 'args') cil managed`;

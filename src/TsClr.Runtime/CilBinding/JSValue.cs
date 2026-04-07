@@ -289,6 +289,18 @@ public readonly struct JSValue : IEquatable<JSValue>
         return false;
     }
 
+    /// <summary>Strict mode SetProp — throws TypeError if assignment fails</summary>
+    public static bool SetPropStrict(JSValue self, string key, JSValue value)
+    {
+        if (self.Type == JSType.Object)
+        {
+            var result = ((JSObject)self._ref!).TsClrSet(key, value);
+            if (!result) throw new JSTypeError($"Cannot assign to read only property '{key}' of object");
+            return true;
+        }
+        throw new JSTypeError("Cannot set property on non-object");
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool SetPropJSV(JSValue self, JSValue key, JSValue value)
     {

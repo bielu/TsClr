@@ -88,6 +88,13 @@ export const functionExpressionLowerer: ExpressionLowerer = {
     const isGenerator = !!n.asteriskToken;
     if (isAsync) body = wrapReturnsInPromise(body);
     if (isGenerator) body = wrapGeneratorBody(body);
+    // Inherit strict from context, or detect own "use strict" directive
+    const hasOwnStrict = body.length > 0
+      && body[0]?.kind === "ExpressionStmt"
+      && (body[0] as any).expression?.kind === "Literal"
+      && (body[0] as any).expression?.value === "use strict";
+    const isStrict = ctx.isStrictContext || hasOwnStrict;
+
     return {
       kind: "Function",
       name: ts.isFunctionExpression(n) ? (n.name?.text ?? null) : null,
@@ -96,6 +103,7 @@ export const functionExpressionLowerer: ExpressionLowerer = {
       isArrow: ts.isArrowFunction(n),
       isGenerator,
       isAsync,
+      isStrict,
       closureCaptures: [], strategy: DYNAMIC,
     };
   },

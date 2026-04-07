@@ -21,6 +21,8 @@ export class EmitState {
   sourceMap = new Map<string, string>();
   importBindings = new Map<string, { moduleClass: string; exportName: string; isNative?: boolean; source?: string }>();
   isInModuleInit = false;
+  isModuleStrict = false;
+  isCurrentFunctionStrict = false;
 
   // Local variable tracking
   locals = new Map<string, number>();
@@ -217,9 +219,14 @@ export class EmitState {
     this.w.emit(`call string ${JSV}::ToStr(${JSV})`);
   }
 
-  /** Call SetProp(JSValue, string, JSValue) and pop the bool result */
+  /** Call SetProp(JSValue, string, JSValue) and pop the bool result.
+   *  In strict mode, uses SetPropStrict which throws TypeError on failure. */
   emitSetPropAndPop(): void {
-    this.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
+    if (this.isCurrentFunctionStrict || this.isModuleStrict) {
+      this.w.emit(`call bool ${JSV}::SetPropStrict(${JSV}, string, ${JSV})`);
+    } else {
+      this.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
+    }
     this.w.emit(`pop`);
   }
 

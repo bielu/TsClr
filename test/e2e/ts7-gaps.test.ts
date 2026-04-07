@@ -229,7 +229,7 @@ describe("ES: Object.freeze", () => {
   it("Object.freeze prevents mutation", async () => {
     const o = await compileAndRun(`
       const obj = Object.freeze({ x: 1 });
-      obj.x = 99;
+      try { obj.x = 99; } catch (e) { /* TypeError in strict mode */ }
       console.log(obj.x);
     `);
     expect(o.trim()).toBe("1");

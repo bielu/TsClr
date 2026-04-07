@@ -149,6 +149,7 @@ export class AstToIR implements LoweringContext {
   checker: ts.TypeChecker | null;
   private typeAnalyzer: TypeAnalyzer | null;
   private tmpCounter = 0;
+  isStrictContext = false;
 
   constructor(checker: ts.TypeChecker | null = null) {
     this.checker = checker;
@@ -209,6 +210,16 @@ export class AstToIR implements LoweringContext {
       });
     }
 
+    // Determine module strict mode before lowering body
+    const isModuleStrict = sourceFile.fileName.endsWith(".ts")
+      || sourceFile.fileName.endsWith(".mjs")
+      || sourceFile.statements.some(s => ts.isImportDeclaration(s) || ts.isExportDeclaration(s))
+      || (sourceFile.statements.length > 0
+        && ts.isExpressionStatement(sourceFile.statements[0])
+        && ts.isStringLiteral(sourceFile.statements[0].expression)
+        && sourceFile.statements[0].expression.text === "use strict");
+    this.isStrictContext = isModuleStrict;
+
     for (const stmt of sourceFile.statements) {
       if (ts.isImportDeclaration(stmt)) {
         imports.push(this.lowerImport(stmt));
@@ -234,7 +245,7 @@ export class AstToIR implements LoweringContext {
       });
     }
 
-    return { kind: "Module", name: moduleName, fileName: sourceFile.fileName, imports, exports, body };
+    return { kind: "Module", name: moduleName, fileName: sourceFile.fileName, imports, exports, body, isStrict: isModuleStrict };
   }
 
   // === Strategy-based dispatch ===

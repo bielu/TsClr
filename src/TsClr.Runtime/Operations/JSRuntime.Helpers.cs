@@ -128,6 +128,32 @@ public static partial class JSRuntime
         return JSValue.FromObject(obj);
     }
 
+    /// <summary>Strict mode arguments object — callee/caller throw TypeError on access</summary>
+    public static JSValue CreateStrictArgumentsObject(JSValue[] args)
+    {
+        var realm = Environment.Realm.Current;
+        var obj = realm.CreateObject();
+        for (var i = 0; i < args.Length; i++)
+            obj.DefineOwnProperty(i.ToString(), PropertyDescriptor.Data(args[i], writable: true, enumerable: true, configurable: true));
+        obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
+        // Strict mode: callee/caller are throwing accessors
+        var thrower = new CilBinding.JSNativeFunction((_, __) => throw new CilBinding.JSTypeError("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"), "%ThrowTypeError%");
+        var throwerVal = JSValue.FromObject(thrower);
+        obj.DefineOwnProperty("callee", new CilBinding.PropertyDescriptor { Getter = thrower, Setter = thrower, Enumerable = false, Configurable = false });
+        // Symbol.iterator
+        var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
+        obj.DefineMethod(iterKey, (thisArg, _) =>
+        {
+            var self = thisArg.AsObject();
+            var len = (int)self.TsClrGet("length").ToNumber();
+            var items = new List<JSValue>();
+            for (var j = 0; j < len; j++)
+                items.Add(self.TsClrGet(j.ToString()));
+            return JSValue.FromObject(Builtins.IteratorHelpers.CreateIterator(realm, items, v => v));
+        });
+        return JSValue.FromObject(obj);
+    }
+
     // === Rest parameters ===
     public static JSValue CreateRestArray(JSValue[] args, int startIndex)
     {

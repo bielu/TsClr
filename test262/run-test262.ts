@@ -170,7 +170,9 @@ function runSingleTest(testFile: string): TestResult {
       function $DONE(err) { if (err) throw err; $DONE_CALLED = true; }
       function print(x) { console.log(x); }
     `;
-    const fullSource = preamble + "\n" + harness + "\n" + source;
+    // Add "use strict" for onlyStrict tests
+    const useStrict = meta.flags.includes("onlyStrict") ? '"use strict";\n' : "";
+    const fullSource = useStrict + preamble + "\n" + harness + "\n" + source;
 
     // Write to temp file
     const tmpDir = fs.mkdtempSync(path.join(require("os").tmpdir(), "t262-"));

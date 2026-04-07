@@ -17,10 +17,17 @@ export const functionDeclarationLowerer: StatementLowerer = {
     if (isAsync) body = wrapReturnsInPromise(body);
     if (isGenerator) body = wrapGeneratorBody(body);
 
+    // Function is strict if parent context is strict or it has own "use strict" directive
+    const hasOwnStrict = body.length > 0
+      && body[0]?.kind === "ExpressionStmt"
+      && (body[0] as any).expression?.kind === "Literal"
+      && (body[0] as any).expression?.value === "use strict";
+    const isStrict = ctx.isStrictContext || hasOwnStrict;
+
     return {
       kind: "FunctionDecl", name,
       params: ctx.lowerParams(fn.parameters), body,
-      isArrow: false, isGenerator, isAsync,
+      isArrow: false, isGenerator, isAsync, isStrict,
       closureCaptures: [], strategy: DYNAMIC,
     };
   },
