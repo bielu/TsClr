@@ -585,16 +585,24 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(target.name)}`);
       } else {
         // Fallback: write to global scope (variable not captured or declared locally)
-        const tmp = "$gstore_" + this.s.w.newLabel("");
-        if (!this.s.locals.has(tmp)) this.s.addLocal(tmp, JSV);
-        this.s.storeLocal(tmp);
-        this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.Environment.Realm [TsClr.Runtime]TsClr.Runtime.Environment.Realm::get_Current()`);
-        this.s.w.emit(`callvirt instance class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject [TsClr.Runtime]TsClr.Runtime.Environment.Realm::get_GlobalObject()`);
-        this.s.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject)`);
-        this.s.w.emit(`ldstr "${escapeILString(target.name)}"`);
-        this.s.loadLocal(tmp);
-        this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
-        this.s.w.emit(`pop`);
+        if (this.s.isCurrentFunctionStrict || this.s.isModuleStrict) {
+          // Strict mode: assignment to undeclared variable throws ReferenceError
+          this.s.w.emit(`pop`); // discard the value
+          this.s.w.emit(`ldstr "${escapeILString(target.name)} is not defined"`);
+          this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSReferenceError::.ctor(string)`);
+          this.s.w.emit(`throw`);
+        } else {
+          const tmp = "$gstore_" + this.s.w.newLabel("");
+          if (!this.s.locals.has(tmp)) this.s.addLocal(tmp, JSV);
+          this.s.storeLocal(tmp);
+          this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.Environment.Realm [TsClr.Runtime]TsClr.Runtime.Environment.Realm::get_Current()`);
+          this.s.w.emit(`callvirt instance class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject [TsClr.Runtime]TsClr.Runtime.Environment.Realm::get_GlobalObject()`);
+          this.s.w.emit(`call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject)`);
+          this.s.w.emit(`ldstr "${escapeILString(target.name)}"`);
+          this.s.loadLocal(tmp);
+          this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
+          this.s.w.emit(`pop`);
+        }
       }
     } else if (target.kind === "PropertyAccess") {
       const tmp = "$store_tmp_" + this.s.w.newLabel("");
