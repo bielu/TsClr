@@ -78,16 +78,23 @@ export function renameRefsInStmt(stmt: IRStatement, renames: Map<string, string>
       if (stmt.catchBlock) for (const s of stmt.catchBlock) renameRefsInStmt(s, renames);
       if (stmt.finallyBlock) for (const s of stmt.finallyBlock) renameRefsInStmt(s, renames);
       break;
-    case "FunctionDecl":
-      // Rename references inside function body (closures over block-scoped vars)
-      for (const s of stmt.body) renameRefsInStmt(s, renames);
-      // Also rename in closureCaptures list
+    case "FunctionDecl": {
+      // Rename closureCaptures first
       for (let i = 0; i < stmt.closureCaptures.length; i++) {
         if (renames.has(stmt.closureCaptures[i])) {
           stmt.closureCaptures[i] = renames.get(stmt.closureCaptures[i])!;
         }
       }
+      // Filter out renames that match function parameter names (they're local)
+      const paramNames = new Set((stmt.params ?? []).map((p: any) => p.name));
+      const filteredRenames = paramNames.size > 0
+        ? new Map([...renames].filter(([k]) => !paramNames.has(k)))
+        : renames;
+      if (filteredRenames.size > 0) {
+        for (const s of stmt.body) renameRefsInStmt(s, filteredRenames);
+      }
       break;
+    }
   }
 }
 
@@ -97,12 +104,34 @@ export function renameRefsInExpr(expr: any, renames: Map<string, string>): void 
     expr.name = renames.get(expr.name)!;
     return;
   }
-  // Handle Function expressions' closureCaptures
-  if (expr.kind === "Function" && Array.isArray(expr.closureCaptures)) {
-    for (let i = 0; i < expr.closureCaptures.length; i++) {
-      if (renames.has(expr.closureCaptures[i])) {
-        expr.closureCaptures[i] = renames.get(expr.closureCaptures[i])!;
+  // Handle Function expressions: rename closureCaptures but DON'T rename
+  // identifiers inside the body that shadow the renamed variable with a parameter
+  if (expr.kind === "Function") {
+    if (Array.isArray(expr.closureCaptures)) {
+      for (let i = 0; i < expr.closureCaptures.length; i++) {
+        if (renames.has(expr.closureCaptures[i])) {
+          expr.closureCaptures[i] = renames.get(expr.closureCaptures[i])!;
+        }
       }
+    }
+    // Filter out renames that match function parameter names (they're local to the function)
+    const paramNames = new Set((expr.params ?? []).map((p: any) => p.name));
+    if (paramNames.size > 0) {
+      const filteredRenames = new Map<string, string>();
+      for (const [k, v] of renames) {
+        if (!paramNames.has(k)) filteredRenames.set(k, v);
+      }
+      // Also filter out the function's own name (for named function expressions)
+      if (expr.name) filteredRenames.delete(expr.name);
+      if (filteredRenames.size > 0) {
+        // Recurse into function body with filtered renames
+        for (const s of expr.body ?? []) {
+          if (s && typeof s === "object" && s.kind) {
+            renameRefsInExpr(s, filteredRenames);
+          }
+        }
+      }
+      return; // Don't use the generic walker for this function
     }
   }
   for (const key of Object.keys(expr)) {
