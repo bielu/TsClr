@@ -11,18 +11,25 @@ export const functionDeclarationLowerer: StatementLowerer = {
     const name = fn.name?.text ?? "<anonymous>";
     const isAsync = !!fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
     const isGenerator = !!fn.asteriskToken;
+
+    // Detect strict mode BEFORE lowering body so inner functions inherit it
+    const hasOwnStrict = fn.body && fn.body.statements.length > 0
+      && ts.isExpressionStatement(fn.body.statements[0])
+      && ts.isStringLiteral(fn.body.statements[0].expression)
+      && fn.body.statements[0].expression.text === "use strict";
+    const isStrict = ctx.isStrictContext || !!hasOwnStrict;
+
+    // Temporarily set strict context for body lowering
+    const prevStrict = ctx.isStrictContext;
+    if (isStrict) ctx.isStrictContext = true;
+
     let body = fn.body ? ctx.lowerStatements(fn.body.statements) : [];
     body = ctx.injectParamDestructuring(fn.parameters, body);
 
+    ctx.isStrictContext = prevStrict;
+
     if (isAsync) body = wrapReturnsInPromise(body);
     if (isGenerator) body = wrapGeneratorBody(body);
-
-    // Function is strict if parent context is strict or it has own "use strict" directive
-    const hasOwnStrict = body.length > 0
-      && body[0]?.kind === "ExpressionStmt"
-      && (body[0] as any).expression?.kind === "Literal"
-      && (body[0] as any).expression?.value === "use strict";
-    const isStrict = ctx.isStrictContext || hasOwnStrict;
 
     return {
       kind: "FunctionDecl", name,

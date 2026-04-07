@@ -77,6 +77,23 @@ export const functionExpressionLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isFunctionExpression(node) || ts.isArrowFunction(node),
   lower: (node, ctx) => {
     const n = node as ts.FunctionExpression | ts.ArrowFunction;
+    const isAsync = !!n.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
+    const isGenerator = !!n.asteriskToken;
+
+    // Detect strict mode BEFORE lowering body so inner functions inherit it
+    let hasOwnStrict = false;
+    if (ts.isBlock(n.body) && n.body.statements.length > 0) {
+      const first = n.body.statements[0];
+      hasOwnStrict = ts.isExpressionStatement(first)
+        && ts.isStringLiteral(first.expression)
+        && first.expression.text === "use strict";
+    }
+    const isStrict = ctx.isStrictContext || hasOwnStrict;
+
+    // Temporarily set strict context for body lowering
+    const prevStrict = ctx.isStrictContext;
+    if (isStrict && !ts.isArrowFunction(n)) ctx.isStrictContext = true;
+
     let body: IRStatement[] = [];
     if (ts.isBlock(n.body)) {
       body.push(...ctx.lowerStatements(n.body.statements));
@@ -84,16 +101,11 @@ export const functionExpressionLowerer: ExpressionLowerer = {
       body.push({ kind: "Return", value: ctx.lowerExpression(n.body) });
     }
     body = ctx.injectParamDestructuring(n.parameters, body);
-    const isAsync = !!n.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
-    const isGenerator = !!n.asteriskToken;
+
+    ctx.isStrictContext = prevStrict;
+
     if (isAsync) body = wrapReturnsInPromise(body);
     if (isGenerator) body = wrapGeneratorBody(body);
-    // Inherit strict from context, or detect own "use strict" directive
-    const hasOwnStrict = body.length > 0
-      && body[0]?.kind === "ExpressionStmt"
-      && (body[0] as any).expression?.kind === "Literal"
-      && (body[0] as any).expression?.value === "use strict";
-    const isStrict = ctx.isStrictContext || hasOwnStrict;
 
     return {
       kind: "Function",
