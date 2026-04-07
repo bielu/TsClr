@@ -65,8 +65,11 @@ public class ObjectStatics : ICreatePrototype
             return Environment.Realm.Current.CreateObject();
         if (args[0].Type == JSType.Object)
             return args[0];
-        // For primitives, wrap in object (simplified: just return as-is for now)
-        return Environment.Realm.Current.CreateObject();
+        // For primitives, wrap in a wrapper object with [[PrimitiveValue]]
+        var realm = Environment.Realm.Current;
+        var wrapper = realm.CreateObject();
+        wrapper.SetInternalSlot("[[PrimitiveValue]]", args[0]);
+        return wrapper;
     }
 
     public static JSValue ConstructTarget(JSValue[] args, JSValue? _)
