@@ -104,7 +104,19 @@ export const functionExpressionLowerer: ExpressionLowerer = {
 
     ctx.isStrictContext = prevStrict;
 
-    if (isAsync) body = wrapReturnsInPromise(body);
+    if (isAsync) {
+      body = wrapReturnsInPromise(body);
+      // Add implicit Promise.resolve(undefined) for async functions without explicit return
+      body.push({
+        kind: "Return",
+        value: {
+          kind: "Call", strategy: DYNAMIC,
+          callee: { kind: "PropertyAccess", property: "resolve", strategy: DYNAMIC, object: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC } },
+          thisArg: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC },
+          args: [{ kind: "Literal", value: undefined, strategy: DYNAMIC }],
+        },
+      });
+    }
     if (isGenerator) body = wrapGeneratorBody(body);
 
     return {
