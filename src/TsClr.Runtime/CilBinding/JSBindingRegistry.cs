@@ -330,7 +330,13 @@ public static class JSBindingRegistry
         foreach (var prop in type.GetProperties(bindingFlags))
         {
             if (prop.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
-            target.TsClrSet(GetJSName(prop), ConvertToJSValue(prop.GetValue(instance)));
+            var jsName = GetJSName(prop);
+            var value = ConvertToJSValue(prop.GetValue(instance));
+            // Read-only C# properties (no setter) → non-writable JS property
+            if (prop.GetSetMethod() == null)
+                target.DefineOwnProperty(jsName, PropertyDescriptor.Data(value, writable: false, enumerable: false, configurable: false));
+            else
+                target.TsClrSet(jsName, value);
         }
 
         foreach (var field in type.GetFields(bindingFlags))
