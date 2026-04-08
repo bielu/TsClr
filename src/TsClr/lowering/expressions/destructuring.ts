@@ -12,34 +12,8 @@ function lowerNestedArrayDestructuring(
   ctx: LoweringContext,
 ): void {
   const tmp = ctx.tmpName("narr");
-  stmts.push({ kind: "VarDecl", name: tmp, declKind, strategy: DYNAMIC, init: source });
-  for (let i = 0; i < pattern.elements.length; i++) {
-    const el = pattern.elements[i];
-    if (ts.isOmittedExpression(el)) continue;
-    const bindEl = el as ts.BindingElement;
-    const elemAccess: IRExpression = {
-      kind: "ElementAccess", strategy: DYNAMIC,
-      object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
-      index: { kind: "Literal", value: i, strategy: DYNAMIC },
-    };
-    if (bindEl.dotDotDotToken && ts.isIdentifier(bindEl.name)) {
-      stmts.push({
-        kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC,
-        init: {
-          kind: "Call", strategy: DYNAMIC,
-          thisArg: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
-          callee: { kind: "PropertyAccess", strategy: DYNAMIC, object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC }, property: "slice" },
-          args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
-        },
-      });
-    } else if (ts.isIdentifier(bindEl.name)) {
-      stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: elemAccess, strategy: DYNAMIC });
-    } else if (ts.isArrayBindingPattern(bindEl.name)) {
-      lowerNestedArrayDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
-    } else if (ts.isObjectBindingPattern(bindEl.name)) {
-      lowerNestedObjectDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
-    }
-  }
+  stmts.push({ kind: "VarDecl", name: tmp, declKind: "const", strategy: DYNAMIC, init: source });
+  lowerArrayDestructuringFromIdent(pattern, tmp, declKind, stmts, ctx);
 }
 
 /** Lower nested object destructuring from an already-lowered IR expression */
@@ -290,7 +264,7 @@ export function lowerArrayDestructuringFromIdent(
   }
 }
 
-/** Lower array destructuring pattern to a series of element accesses */
+/** Lower array destructuring pattern using iterator protocol */
 export function lowerArrayDestructuring(
   pattern: ts.ArrayBindingPattern,
   init: ts.Expression | undefined,
@@ -300,47 +274,8 @@ export function lowerArrayDestructuring(
 ): void {
   const tmp = ctx.tmpName("arr");
   stmts.push({
-    kind: "VarDecl", name: tmp, declKind, strategy: DYNAMIC,
+    kind: "VarDecl", name: tmp, declKind: "const", strategy: DYNAMIC,
     init: init ? ctx.lowerExpression(init) : null,
   });
-
-  for (let i = 0; i < pattern.elements.length; i++) {
-    const el = pattern.elements[i];
-    if (ts.isOmittedExpression(el)) continue;
-    const bindEl = el as ts.BindingElement;
-
-    if (bindEl.dotDotDotToken) {
-      if (ts.isIdentifier(bindEl.name)) {
-        stmts.push({
-          kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC,
-          init: {
-            kind: "Call", strategy: DYNAMIC,
-            thisArg: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
-            callee: {
-              kind: "PropertyAccess", strategy: DYNAMIC,
-              object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
-              property: "slice",
-            },
-            args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
-          },
-        });
-      }
-    } else {
-      const elemAccess: IRExpression = {
-        kind: "ElementAccess", strategy: DYNAMIC,
-        object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
-        index: { kind: "Literal", value: i, strategy: DYNAMIC },
-      };
-      if (ts.isIdentifier(bindEl.name)) {
-        const initExpr = bindEl.initializer
-          ? { kind: "BinaryOp" as const, op: "??" as const, strategy: DYNAMIC, left: elemAccess, right: ctx.lowerExpression(bindEl.initializer) }
-          : elemAccess;
-        stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, init: initExpr, strategy: DYNAMIC });
-      } else if (ts.isArrayBindingPattern(bindEl.name)) {
-        lowerNestedArrayDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
-      } else if (ts.isObjectBindingPattern(bindEl.name)) {
-        lowerNestedObjectDestructuring(bindEl.name, elemAccess, declKind, stmts, ctx);
-      }
-    }
-  }
+  lowerArrayDestructuringFromIdent(pattern, tmp, declKind, stmts, ctx);
 }
