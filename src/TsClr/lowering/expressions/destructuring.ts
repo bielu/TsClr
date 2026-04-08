@@ -131,6 +131,12 @@ export function lowerObjectDestructuringFromIdent(
 
     let value: IRExpression = access;
     if (el.initializer) {
+      let defaultVal = ctx.lowerExpression(el.initializer);
+      // Infer function name from binding identifier (ES §14.1.20)
+      if (ts.isIdentifier(el.name) && defaultVal.kind === "Function"
+          && (!defaultVal.name || defaultVal.name === "")) {
+        defaultVal = { ...defaultVal, name: el.name.text };
+      }
       value = {
         kind: "Conditional", strategy: DYNAMIC,
         condition: {
@@ -138,7 +144,7 @@ export function lowerObjectDestructuringFromIdent(
           left: access,
           right: { kind: "Literal", value: undefined, strategy: DYNAMIC },
         },
-        consequent: ctx.lowerExpression(el.initializer),
+        consequent: defaultVal,
         alternate: access,
       };
     }
@@ -235,7 +241,12 @@ export function lowerArrayDestructuringFromIdent(
     let initExpr = valueExpr;
     if (bindEl.initializer) {
       // If value is undefined and there's a default, use the default
-      const defaultExpr = ctx.lowerExpression(bindEl.initializer);
+      let defaultExpr = ctx.lowerExpression(bindEl.initializer);
+      // Infer function name from binding identifier (ES §14.1.20)
+      if (ts.isIdentifier(bindEl.name) && defaultExpr.kind === "Function"
+          && (!defaultExpr.name || defaultExpr.name === "")) {
+        defaultExpr = { ...defaultExpr, name: bindEl.name.text };
+      }
       const tmpVal = ctx.tmpName("dstr_val");
       stmts.push({ kind: "VarDecl", name: tmpVal, declKind: "const", init: valueExpr, strategy: DYNAMIC });
       initExpr = {
