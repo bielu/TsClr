@@ -190,15 +190,23 @@ export function lowerArrayDestructuringFromIdent(
 
     if (bindEl?.dotDotDotToken) {
       // Rest element: collect remaining values into array
+      const restExpr: IRExpression = {
+        kind: "Call", strategy: DYNAMIC, thisArg: null,
+        callee: { kind: "Identifier", name: "$runtime_iteratorRest", binding: "global", strategy: DYNAMIC },
+        args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
+      };
       if (ts.isIdentifier(bindEl.name)) {
-        stmts.push({
-          kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC,
-          init: {
-            kind: "Call", strategy: DYNAMIC, thisArg: null,
-            callee: { kind: "Identifier", name: "$runtime_iteratorRest", binding: "global", strategy: DYNAMIC },
-            args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
-          },
-        });
+        stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC, init: restExpr });
+      } else if (ts.isArrayBindingPattern(bindEl.name)) {
+        // ...[a, b] — rest into nested array destructuring
+        const tmpRest = ctx.tmpName("dstr_rest");
+        stmts.push({ kind: "VarDecl", name: tmpRest, declKind: "const", strategy: DYNAMIC, init: restExpr });
+        lowerArrayDestructuringFromIdent(bindEl.name, tmpRest, declKind, stmts, ctx);
+      } else if (ts.isObjectBindingPattern(bindEl.name)) {
+        // ...{a, b} — rest into nested object destructuring
+        const tmpRest = ctx.tmpName("dstr_rest");
+        stmts.push({ kind: "VarDecl", name: tmpRest, declKind: "const", strategy: DYNAMIC, init: restExpr });
+        lowerObjectDestructuringFromIdent(bindEl.name, tmpRest, declKind, stmts, ctx);
       }
       continue;
     }
