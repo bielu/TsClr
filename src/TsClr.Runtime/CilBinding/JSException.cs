@@ -4,9 +4,15 @@ namespace TsClr.Runtime.CilBinding;
 /// .NET exception wrapping a JavaScript thrown value.
 /// Spec reference: 03-runtime-library.md §7
 /// </summary>
-public class JSException(JSValue value) : Exception(value.ToStringJS())
+public class JSException(JSValue value) : Exception(SafeToString(value))
 {
     public JSValue ErrorValue { get; } = value;
+
+    private static string SafeToString(JSValue value)
+    {
+        try { return value.ToStringJS(); }
+        catch { return "[object]"; }
+    }
 }
 
 public class JSTypeError(string message) : JSException(JSErrorHelper.CreateErrorObject("TypeError", message));
