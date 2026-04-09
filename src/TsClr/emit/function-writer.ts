@@ -153,6 +153,10 @@ export class FunctionWriter implements FunctionHandler {
           }
           this.s.syncVarToEnv("this");
         }
+        // Sync 'arguments' to env if captured by inner arrows
+        if (this.s.capturedVars.has("arguments") && this.s.locals.has("arguments")) {
+          this.s.syncVarToEnv("arguments");
+        }
         for (const p of fn.params) {
           if (this.s.capturedVars.has(p.name)) {
             this.s.syncVarToEnv(p.name);
