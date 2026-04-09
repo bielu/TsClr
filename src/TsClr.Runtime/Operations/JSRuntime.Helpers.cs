@@ -354,11 +354,24 @@ public static partial class JSRuntime
     // === instanceof (ES §7.3.22) ===
     public static bool InstanceOf(JSValue obj, JSValue constructor)
     {
+        // Check @@hasInstance first (ES §7.3.22 step 2-4)
+        if (constructor.IsObject)
+        {
+            var hasInstanceKey = "@@sym:" + CilBinding.JSSymbol.HasInstance.SymbolId;
+            var hasInstanceFn = constructor.TsClrGet(JSValue.FromSymbol(CilBinding.JSSymbol.HasInstance));
+            if (!hasInstanceFn.IsNullOrUndefined)
+            {
+                if (!hasInstanceFn.IsCallable)
+                    throw new CilBinding.JSTypeError("Right-hand side of 'instanceof' is not callable");
+                return JSValue.ToBool(hasInstanceFn.Call(constructor, [obj]));
+            }
+        }
+
         // Right-hand side must be callable (ES §12.10.4)
         if (!constructor.IsCallable)
             throw new CilBinding.JSTypeError("Right-hand side of 'instanceof' is not callable");
 
-        // Walk prototype chain
+        // OrdinaryHasInstance: Walk prototype chain
         if (!obj.IsObject) return false;
 
         var proto = constructor.TsClrGet("prototype");
