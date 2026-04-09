@@ -296,6 +296,15 @@ public static partial class JSRuntime
         throw new JSTypeError($"{iterable.ToStringJS()} is not iterable");
     }
 
+    /// <summary>Close an iterator by calling its return() method if present.</summary>
+    public static JSValue IteratorClose(JSValue iterator)
+    {
+        var returnFn = iterator.TsClrGet("return");
+        if (returnFn.IsCallable)
+            returnFn.Call(iterator, []);
+        return JSValue.Undefined;
+    }
+
     /// <summary>Collect remaining iterator values into an array (for rest destructuring).</summary>
     public static JSValue IteratorRest(JSValue iterator)
     {

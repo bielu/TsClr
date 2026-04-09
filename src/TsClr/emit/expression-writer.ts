@@ -312,6 +312,10 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${JSRT}::IteratorRest(${JSV})`);
       },
+      "$runtime_iteratorClose": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::IteratorClose(${JSV})`);
+      },
       "$runtime_awaitSync": () => {
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::AwaitSync(${JSV})`);

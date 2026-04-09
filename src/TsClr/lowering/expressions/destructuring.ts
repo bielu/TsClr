@@ -281,6 +281,9 @@ export function lowerArrayDestructuringFromIdent(
       lowerNestedObjectDestructuring(bindEl.name, initExpr, declKind, stmts, ctx);
     }
   }
+
+  // Note: iterator close (IteratorClose) is not yet implemented fully.
+  // It needs proper tracking of done state across all destructuring paths.
 }
 
 /** Lower array destructuring pattern using iterator protocol */
