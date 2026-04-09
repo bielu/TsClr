@@ -112,10 +112,17 @@ function lowerBinaryExpression(node: ts.BinaryExpression, ctx: LoweringContext):
   }
 
   // Assignment
-  if (op.kind === ts.SyntaxKind.EqualsToken || op.kind === ts.SyntaxKind.PlusEqualsToken ||
-      op.kind === ts.SyntaxKind.MinusEqualsToken || op.kind === ts.SyntaxKind.AsteriskEqualsToken ||
-      op.kind === ts.SyntaxKind.SlashEqualsToken || op.kind === ts.SyntaxKind.PercentEqualsToken) {
-
+  const assignmentOps: Record<number, string> = {
+    [ts.SyntaxKind.EqualsToken]: "=",
+    [ts.SyntaxKind.PlusEqualsToken]: "+=", [ts.SyntaxKind.MinusEqualsToken]: "-=",
+    [ts.SyntaxKind.AsteriskEqualsToken]: "*=", [ts.SyntaxKind.SlashEqualsToken]: "/=",
+    [ts.SyntaxKind.PercentEqualsToken]: "%=", [ts.SyntaxKind.AsteriskAsteriskEqualsToken]: "**=",
+    [ts.SyntaxKind.BarEqualsToken]: "|=", [ts.SyntaxKind.AmpersandEqualsToken]: "&=",
+    [ts.SyntaxKind.CaretEqualsToken]: "^=", [ts.SyntaxKind.LessThanLessThanEqualsToken]: "<<=",
+    [ts.SyntaxKind.GreaterThanGreaterThanEqualsToken]: ">>=",
+    [ts.SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken]: ">>>=",
+  };
+  if (assignmentOps[op.kind]) {
     // Destructuring assignment: ({x, y} = ...) or ([a, b] = ...)
     if (op.kind === ts.SyntaxKind.EqualsToken) {
       if (ts.isObjectLiteralExpression(node.left) || ts.isArrayLiteralExpression(node.left)) {
@@ -123,12 +130,7 @@ function lowerBinaryExpression(node: ts.BinaryExpression, ctx: LoweringContext):
       }
     }
 
-    const opMap: Record<number, string> = {
-      [ts.SyntaxKind.EqualsToken]: "=", [ts.SyntaxKind.PlusEqualsToken]: "+=",
-      [ts.SyntaxKind.MinusEqualsToken]: "-=", [ts.SyntaxKind.AsteriskEqualsToken]: "*=",
-      [ts.SyntaxKind.SlashEqualsToken]: "/=", [ts.SyntaxKind.PercentEqualsToken]: "%=",
-    };
-    return { kind: "Assignment", op: opMap[op.kind] as any, target: ctx.lowerExpression(node.left), value: ctx.lowerExpression(node.right), strategy: DYNAMIC };
+    return { kind: "Assignment", op: assignmentOps[op.kind] as any, target: ctx.lowerExpression(node.left), value: ctx.lowerExpression(node.right), strategy: DYNAMIC };
   }
 
   // Logical

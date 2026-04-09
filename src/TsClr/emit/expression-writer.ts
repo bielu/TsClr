@@ -565,6 +565,8 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       this.emit(expr.value);
       const runtimeOps: Record<string, string> = {
         "+": "Add", "-": "Subtract", "*": "Multiply", "/": "Divide", "%": "Remainder",
+        "**": "Exponentiate", "|": "BitwiseOr", "&": "BitwiseAnd", "^": "BitwiseXor",
+        "<<": "LeftShift", ">>": "SignedRightShift", ">>>": "UnsignedRightShift",
       };
       this.s.w.emit(`call ${JSV} ${JSRT}::${runtimeOps[binaryOp]}(${JSV}, ${JSV})`);
       this.s.w.emit(`dup`);
