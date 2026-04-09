@@ -262,9 +262,9 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
     this.s.emitWrapObject();
 
-    // In strict mode, throw ReferenceError for undeclared variables
-    // (but NOT for typeof operands — typeof undeclaredVar returns "undefined")
-    if ((this.s.isCurrentFunctionStrict || this.s.isModuleStrict) && !this._skipStrictUndeclaredCheck) {
+    // Throw ReferenceError for unresolvable references (ES §6.2.4.5 GetValue step 3)
+    // typeof operands bypass this check — typeof undeclaredVar returns "undefined"
+    if (!this._skipStrictUndeclaredCheck) {
       this.s.w.emit(`dup`);
       this.emitPropertyNameLoad(id.name);
       this.s.w.emit(`call bool ${JSV}::HasPropStr(${JSV}, string)`);
