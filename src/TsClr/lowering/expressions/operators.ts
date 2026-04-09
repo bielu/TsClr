@@ -333,6 +333,11 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
           const restTmp = `$dnest_${_destructTmpId++}`;
           assignments.push({ kind: "VarDecl" as any, name: restTmp, declKind: "const", strategy: DYNAMIC, init: sliceExpr } as any);
           emitArrayDestructAssignments(elem.expression, restTmp, assignments, ctx);
+        } else if (ts.isObjectLiteralExpression(elem.expression)) {
+          // ...{0: x, length} — spread into nested object destructuring
+          const restTmp = `$dnest_${_destructTmpId++}`;
+          assignments.push({ kind: "VarDecl" as any, name: restTmp, declKind: "const", strategy: DYNAMIC, init: sliceExpr } as any);
+          emitObjectDestructAssignments(elem.expression, restTmp, assignments, ctx);
         } else {
           assignments.push({
             kind: "Assignment", op: "=", strategy: DYNAMIC,

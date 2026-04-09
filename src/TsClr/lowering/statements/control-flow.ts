@@ -431,18 +431,31 @@ function emitArrayDestructStmts(
         }
       }
     } else if (ts.isSpreadElement(el)) {
-      stmts.push({
-        kind: "ExpressionStmt",
-        expression: {
-          kind: "Assignment", op: "=", strategy: DYNAMIC,
-          target: ctx.lowerExpression(el.expression),
-          value: {
-            kind: "Call", strategy: DYNAMIC, thisArg: null,
-            callee: { kind: "PropertyAccess", object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC }, property: "slice", strategy: DYNAMIC },
-            args: [{ kind: "Literal", value: j, strategy: DYNAMIC }],
+      const restValue: IRExpression = {
+        kind: "Call", strategy: DYNAMIC, thisArg: null,
+        callee: { kind: "PropertyAccess", object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC }, property: "slice", strategy: DYNAMIC },
+        args: [{ kind: "Literal", value: j, strategy: DYNAMIC }],
+      };
+      if (ts.isObjectLiteralExpression(el.expression)) {
+        // ...{0: x, length} = spread into object destructuring
+        const tmp = ctx.tmpName("spread_obj");
+        stmts.push({ kind: "VarDecl", name: tmp, declKind: "const" as const, strategy: DYNAMIC, init: restValue });
+        emitObjectDestructStmts(el.expression, tmp, stmts, ctx);
+      } else if (ts.isArrayLiteralExpression(el.expression)) {
+        // ...[a, b] = spread into array destructuring
+        const tmp = ctx.tmpName("spread_arr");
+        stmts.push({ kind: "VarDecl", name: tmp, declKind: "const" as const, strategy: DYNAMIC, init: restValue });
+        emitArrayDestructStmts(el.expression, tmp, stmts, ctx);
+      } else {
+        stmts.push({
+          kind: "ExpressionStmt",
+          expression: {
+            kind: "Assignment", op: "=", strategy: DYNAMIC,
+            target: ctx.lowerExpression(el.expression),
+            value: restValue,
           },
-        },
-      });
+        });
+      }
     } else {
       stmts.push({
         kind: "ExpressionStmt",
@@ -450,6 +463,38 @@ function emitArrayDestructStmts(
           kind: "Assignment", op: "=", strategy: DYNAMIC,
           target: ctx.lowerExpression(el),
           value: access,
+        },
+      });
+    }
+  }
+}
+
+/** Emit object destructuring assignment as statements (for expression-level `...{0: x, length} = arr`) */
+function emitObjectDestructStmts(
+  pattern: ts.ObjectLiteralExpression, sourceVar: string,
+  stmts: IRStatement[], ctx: LoweringContext,
+): void {
+  for (const prop of pattern.properties) {
+    if (ts.isShorthandPropertyAssignment(prop)) {
+      const name = (prop.name as any).text || prop.name.getText();
+      stmts.push({
+        kind: "ExpressionStmt",
+        expression: {
+          kind: "Assignment", op: "=", strategy: DYNAMIC,
+          target: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
+          value: { kind: "PropertyAccess", object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC },
+        },
+      });
+    } else if (ts.isPropertyAssignment(prop)) {
+      const key = ts.isNumericLiteral(prop.name) ? prop.name.text
+        : ts.isStringLiteral(prop.name) ? prop.name.text
+        : (prop.name as any).text || prop.name.getText();
+      stmts.push({
+        kind: "ExpressionStmt",
+        expression: {
+          kind: "Assignment", op: "=", strategy: DYNAMIC,
+          target: ctx.lowerExpression(prop.initializer),
+          value: { kind: "PropertyAccess", object: { kind: "Identifier", name: sourceVar, binding: "local", strategy: DYNAMIC }, property: key, strategy: DYNAMIC },
         },
       });
     }
@@ -494,6 +539,11 @@ export const expressionStatementLowerer: StatementLowerer = {
             const restTmp = ctx.tmpName("rst");
             stmts.push({ kind: "VarDecl", name: restTmp, declKind: "const" as const, strategy: DYNAMIC, init: sliceValue });
             emitArrayDestructStmts(el.expression, restTmp, stmts, ctx);
+          } else if (ts.isObjectLiteralExpression(el.expression)) {
+            // ...{0: x, length} = $tmp.slice(i) → destructure as object
+            const restTmp = ctx.tmpName("rst");
+            stmts.push({ kind: "VarDecl", name: restTmp, declKind: "const" as const, strategy: DYNAMIC, init: sliceValue });
+            emitObjectDestructStmts(el.expression, restTmp, stmts, ctx);
           } else {
             stmts.push({
               kind: "ExpressionStmt",
