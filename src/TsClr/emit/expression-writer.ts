@@ -23,6 +23,7 @@ const GLOBAL_NAMES = new Set([
 
 export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContext {
   private operators: OperatorEmitter;
+  private _skipStrictUndeclaredCheck = false;
 
   constructor(public s: EmitState) {
     this.operators = new OperatorEmitter(this);
@@ -127,7 +128,10 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emitTemplateLiteral(expr);
         break;
       case "TypeOf":
+        // typeof undeclaredVar should return "undefined", not throw ReferenceError
+        this._skipStrictUndeclaredCheck = true;
         this.emit(expr.operand);
+        this._skipStrictUndeclaredCheck = false;
         this.s.w.emit(`call ${JSV} ${JSRT}::TypeOf(${JSV})`);
         break;
       case "InstanceOf":
@@ -257,6 +261,22 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.s.emitRealmCurrent();
     this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
     this.s.emitWrapObject();
+
+    // In strict mode, throw ReferenceError for undeclared variables
+    // (but NOT for typeof operands — typeof undeclaredVar returns "undefined")
+    if ((this.s.isCurrentFunctionStrict || this.s.isModuleStrict) && !this._skipStrictUndeclaredCheck) {
+      this.s.w.emit(`dup`);
+      this.emitPropertyNameLoad(id.name);
+      this.s.w.emit(`call bool ${JSV}::HasPropStr(${JSV}, string)`);
+      const hasGlobal = this.s.w.newLabel("HAS_GLOBAL");
+      this.s.w.emit(`brtrue ${hasGlobal}`);
+      this.s.w.emit(`pop`); // pop the global object
+      this.s.w.emit(`ldstr "${escapeILString(id.name)} is not defined"`);
+      this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSReferenceError::.ctor(string)`);
+      this.s.w.emit(`throw`);
+      this.s.w.emit(`${hasGlobal}:`);
+    }
+
     this.emitPropertyNameLoad(id.name);
     this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
   }

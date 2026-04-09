@@ -56,7 +56,7 @@ export const classDeclarationLowerer: StatementLowerer = {
           kind: "FunctionDecl", name: "constructor",
           params: ctx.lowerParams(member.parameters),
           body,
-          isArrow: false, isGenerator: false, isAsync: false,
+          isArrow: false, isGenerator: false, isAsync: false, isStrict: true,
           closureCaptures: [], strategy: DYNAMIC,
         };
       } else if (ts.isMethodDeclaration(member)) {
@@ -131,7 +131,7 @@ export const classDeclarationLowerer: StatementLowerer = {
             args: [{ kind: "Spread", argument: { kind: "Identifier", name: "$passthrough_args", binding: "local", strategy: DYNAMIC }, strategy: DYNAMIC }],
           },
         }],
-        isArrow: false, isGenerator: false, isAsync: false,
+        isArrow: false, isGenerator: false, isAsync: false, isStrict: true,
         closureCaptures: [], strategy: DYNAMIC,
       };
     }
