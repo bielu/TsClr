@@ -55,8 +55,10 @@ public class JSObject
         var exoticToPrim = GetOwnPropertyDescriptor(toPrimKey)?.Value ?? JSValue.Undefined;
         if (exoticToPrim.IsNullOrUndefined && Prototype != null)
             exoticToPrim = Prototype.TsClrGet(toPrimKey);
-        if (exoticToPrim.IsCallable)
+        if (!exoticToPrim.IsNullOrUndefined)
         {
+            if (!exoticToPrim.IsCallable)
+                throw new JSTypeError("@@toPrimitive must be callable");
             var result = exoticToPrim.Call(JSValue.FromObject(this), [JSValue.FromString(hint)]);
             if (result.Type != JSType.Object) return result;
             throw new JSTypeError("Cannot convert object to primitive value");
