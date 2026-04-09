@@ -1,8 +1,36 @@
 import * as ts from "typescript";
-import type { IRStatement } from "../../ir/nodes";
+import type { IRExpression, IRStatement } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 import { lowerObjectDestructuring, lowerArrayDestructuring } from "../expressions/destructuring";
+
+/**
+ * Infer class expression name from variable/binding name.
+ * Class expressions produce an IIFE wrapping a ClassDecl.
+ * If the ClassDecl has name "$ClassExpr", rename it to the inferred name.
+ */
+export function inferClassExpressionName(expr: IRExpression, name: string): void {
+  // Pattern: Call(Function(name: "$ClassExpr", body: [ClassDecl(name: "$ClassExpr"), ...]))
+  if (expr.kind !== "Call") return;
+  const callee = (expr as any).callee;
+  if (!callee || callee.kind !== "Function") return;
+  const body = callee.body as IRStatement[] | undefined;
+  if (!body) return;
+  for (const stmt of body) {
+    if (stmt.kind === "ClassDecl" && stmt.name === "$ClassExpr") {
+      (stmt as any).name = name;
+      // Also rename the return value identifier
+      for (const s of body) {
+        if (s.kind === "Return" && (s as any).value?.kind === "Identifier" && (s as any).value.name === "$ClassExpr") {
+          (s as any).value.name = name;
+        }
+      }
+      // Rename the IIFE function name
+      if (callee.name === "$ClassExpr") callee.name = name;
+      break;
+    }
+  }
+}
 
 export const variableStatementLowerer: StatementLowerer = {
   isMatch: (node) => ts.isVariableStatement(node),
@@ -34,6 +62,8 @@ export const variableStatementLowerer: StatementLowerer = {
       if (init && init.kind === "Function" && init.isArrow && (init.name === null || init.name === "")) {
         init = { ...init, name: decl.name.text };
       }
+      // Infer class expression name from variable name
+      if (init) inferClassExpressionName(init, decl.name.text);
       stmts.push({
         kind: "VarDecl",
         name: decl.name.text,

@@ -2,6 +2,7 @@ import * as ts from "typescript";
 import type { IRStatement, IRExpression } from "../../ir/nodes";
 import type { LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
+import { inferClassExpressionName } from "../statements/variables";
 
 /** Lower nested array destructuring from an already-lowered IR expression */
 function lowerNestedArrayDestructuring(
@@ -132,10 +133,12 @@ export function lowerObjectDestructuringFromIdent(
     let value: IRExpression = access;
     if (el.initializer) {
       let defaultVal = ctx.lowerExpression(el.initializer);
-      // Infer function name from binding identifier (ES §14.1.20)
-      if (ts.isIdentifier(el.name) && defaultVal.kind === "Function"
-          && (!defaultVal.name || defaultVal.name === "")) {
-        defaultVal = { ...defaultVal, name: el.name.text };
+      // Infer function/class name from binding identifier (ES §14.1.20)
+      if (ts.isIdentifier(el.name)) {
+        if (defaultVal.kind === "Function" && (!defaultVal.name || defaultVal.name === "")) {
+          defaultVal = { ...defaultVal, name: el.name.text };
+        }
+        inferClassExpressionName(defaultVal, el.name.text);
       }
       value = {
         kind: "Conditional", strategy: DYNAMIC,
@@ -250,10 +253,12 @@ export function lowerArrayDestructuringFromIdent(
     if (bindEl.initializer) {
       // If value is undefined and there's a default, use the default
       let defaultExpr = ctx.lowerExpression(bindEl.initializer);
-      // Infer function name from binding identifier (ES §14.1.20)
-      if (ts.isIdentifier(bindEl.name) && defaultExpr.kind === "Function"
-          && (!defaultExpr.name || defaultExpr.name === "")) {
-        defaultExpr = { ...defaultExpr, name: bindEl.name.text };
+      // Infer function/class name from binding identifier (ES §14.1.20)
+      if (ts.isIdentifier(bindEl.name)) {
+        if (defaultExpr.kind === "Function" && (!defaultExpr.name || defaultExpr.name === "")) {
+          defaultExpr = { ...defaultExpr, name: bindEl.name.text };
+        }
+        inferClassExpressionName(defaultExpr, bindEl.name.text);
       }
       const tmpVal = ctx.tmpName("dstr_val");
       stmts.push({ kind: "VarDecl", name: tmpVal, declKind: "const", init: valueExpr, strategy: DYNAMIC });
