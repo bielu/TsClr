@@ -318,93 +318,103 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
       }
     }
   } else if (ts.isArrayLiteralExpression(node.left)) {
-    // Array destructuring: ([a, b] = arr) → $tmp = arr; a = $tmp[0]; b = $tmp[1]
+    // Array destructuring using iterator protocol: ([a, b] = arr) → iter = GetIterator(arr); a = iter.next().value; ...
+    const iterName = `$diter_${_destructTmpId++}`;
+    assignments.push({ kind: "VarDecl" as any, name: iterName, declKind: "const", strategy: DYNAMIC,
+      init: { kind: "Call", strategy: DYNAMIC, thisArg: null,
+        callee: { kind: "Identifier", name: "$runtime_getIterator", binding: "global", strategy: DYNAMIC },
+        args: [{ kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }],
+      },
+    } as any);
+
     for (let i = 0; i < node.left.elements.length; i++) {
       const elem = node.left.elements[i];
-      if (ts.isOmittedExpression(elem)) continue;
+      if (ts.isOmittedExpression(elem)) {
+        // Elision — advance iterator but discard value
+        const stepTmp = `$dstep_${_destructTmpId++}`;
+        assignments.push({ kind: "VarDecl" as any, name: stepTmp, declKind: "const", strategy: DYNAMIC,
+          init: { kind: "Call", strategy: DYNAMIC,
+            thisArg: { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC },
+            callee: { kind: "PropertyAccess", strategy: DYNAMIC, object: { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }, property: "next" },
+            args: [],
+          },
+        } as any);
+        continue;
+      }
       if (ts.isSpreadElement(elem)) {
-        const sliceExpr: IRExpression = {
-          kind: "Call", strategy: DYNAMIC, thisArg: null,
-          callee: { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: "slice", strategy: DYNAMIC },
-          args: [{ kind: "Literal", value: i, strategy: DYNAMIC }],
+        // Rest element: collect remaining values
+        const restExpr: IRExpression = { kind: "Call", strategy: DYNAMIC, thisArg: null,
+          callee: { kind: "Identifier", name: "$runtime_iteratorRest", binding: "global", strategy: DYNAMIC },
+          args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
         };
         if (ts.isArrayLiteralExpression(elem.expression)) {
-          // ...[x, y] — spread into nested array destructuring
           const restTmp = `$dnest_${_destructTmpId++}`;
-          assignments.push({ kind: "VarDecl" as any, name: restTmp, declKind: "const", strategy: DYNAMIC, init: sliceExpr } as any);
+          assignments.push({ kind: "VarDecl" as any, name: restTmp, declKind: "const", strategy: DYNAMIC, init: restExpr } as any);
           emitArrayDestructAssignments(elem.expression, restTmp, assignments, ctx);
         } else if (ts.isObjectLiteralExpression(elem.expression)) {
-          // ...{0: x, length} — spread into nested object destructuring
           const restTmp = `$dnest_${_destructTmpId++}`;
-          assignments.push({ kind: "VarDecl" as any, name: restTmp, declKind: "const", strategy: DYNAMIC, init: sliceExpr } as any);
+          assignments.push({ kind: "VarDecl" as any, name: restTmp, declKind: "const", strategy: DYNAMIC, init: restExpr } as any);
           emitObjectDestructAssignments(elem.expression, restTmp, assignments, ctx);
         } else {
-          assignments.push({
-            kind: "Assignment", op: "=", strategy: DYNAMIC,
-            target: ctx.lowerExpression(elem.expression),
-            value: sliceExpr,
-          });
+          assignments.push({ kind: "Assignment", op: "=", strategy: DYNAMIC,
+            target: ctx.lowerExpression(elem.expression), value: restExpr });
         }
+        continue;
+      }
+
+      // Call iterator.next()
+      const stepTmp = `$dstep_${_destructTmpId++}`;
+      assignments.push({ kind: "VarDecl" as any, name: stepTmp, declKind: "const", strategy: DYNAMIC,
+        init: { kind: "Call", strategy: DYNAMIC,
+          thisArg: { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC },
+          callee: { kind: "PropertyAccess", strategy: DYNAMIC, object: { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }, property: "next" },
+          args: [],
+        },
+      } as any);
+
+      // Extract value: done ? undefined : result.value
+      const valueExpr: IRExpression = {
+        kind: "Conditional", strategy: DYNAMIC,
+        condition: { kind: "PropertyAccess", strategy: DYNAMIC,
+          object: { kind: "Identifier", name: stepTmp, binding: "local", strategy: DYNAMIC }, property: "done" },
+        consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+        alternate: { kind: "PropertyAccess", strategy: DYNAMIC,
+          object: { kind: "Identifier", name: stepTmp, binding: "local", strategy: DYNAMIC }, property: "value" },
+      };
+
+      // Handle default values and nested patterns
+      let target: IRExpression;
+      let defaultValue: IRExpression | null = null;
+      if (ts.isBinaryExpression(elem) && elem.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        target = ctx.lowerExpression(elem.left);
+        defaultValue = ctx.lowerExpression(elem.right);
+      } else if (ts.isArrayLiteralExpression(elem)) {
+        const nestedTmp = `$dnest_${_destructTmpId++}`;
+        assignments.push({ kind: "VarDecl" as any, name: nestedTmp, declKind: "const", strategy: DYNAMIC, init: valueExpr } as any);
+        emitArrayDestructAssignments(elem, nestedTmp, assignments, ctx);
+        continue;
+      } else if (ts.isObjectLiteralExpression(elem)) {
+        const nestedTmp = `$dnest_${_destructTmpId++}`;
+        assignments.push({ kind: "VarDecl" as any, name: nestedTmp, declKind: "const", strategy: DYNAMIC, init: valueExpr } as any);
+        emitObjectDestructAssignments(elem, nestedTmp, assignments, ctx);
+        continue;
       } else {
-        // Handle default values: [x = defaultVal] = arr
-        let target: IRExpression;
-        let defaultValue: IRExpression | null = null;
-        if (ts.isBinaryExpression(elem) && elem.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-          target = ctx.lowerExpression(elem.left);
-          defaultValue = ctx.lowerExpression(elem.right);
-        } else if (ts.isArrayLiteralExpression(elem)) {
-          // Nested array destructuring: [[a, b]] = [[1, 2]]
-          const nestedTmpVar = `$dnest_${_destructTmpId++}`;
-          assignments.push({
-            kind: "VarDecl" as any, name: nestedTmpVar, declKind: "const", strategy: DYNAMIC,
-            init: {
-              kind: "ElementAccess", strategy: DYNAMIC,
-              object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC },
-              index: { kind: "Literal", value: i, strategy: DYNAMIC },
-            },
-          } as any);
-          emitArrayDestructAssignments(elem, nestedTmpVar, assignments, ctx);
-          continue;
-        } else if (ts.isObjectLiteralExpression(elem)) {
-          // Nested object destructuring in array: [{x, y}] = [{x: 1, y: 2}]
-          const nestedTmpVar = `$dnest_${_destructTmpId++}`;
-          assignments.push({
-            kind: "VarDecl" as any, name: nestedTmpVar, declKind: "const", strategy: DYNAMIC,
-            init: {
-              kind: "ElementAccess", strategy: DYNAMIC,
-              object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC },
-              index: { kind: "Literal", value: i, strategy: DYNAMIC },
-            },
-          } as any);
-          emitObjectDestructAssignments(elem, nestedTmpVar, assignments, ctx);
-          continue;
-        } else {
-          target = ctx.lowerExpression(elem);
-        }
+        target = ctx.lowerExpression(elem);
+      }
 
-        const elemAccess: IRExpression = {
-          kind: "ElementAccess", strategy: DYNAMIC,
-          object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC },
-          index: { kind: "Literal", value: i, strategy: DYNAMIC },
-        };
-
-        if (defaultValue) {
-          // x = $tmp[i] === undefined ? defaultVal : $tmp[i]
-          assignments.push({
-            kind: "Assignment", op: "=", strategy: DYNAMIC, target,
-            value: {
-              kind: "Conditional", strategy: DYNAMIC,
-              condition: { kind: "BinaryOp", op: "===", strategy: DYNAMIC, left: elemAccess, right: { kind: "Literal", value: undefined, strategy: DYNAMIC } },
-              consequent: defaultValue,
-              alternate: { ...elemAccess }, // duplicate for the non-undefined branch
-            },
-          });
-        } else {
-          assignments.push({
-            kind: "Assignment", op: "=", strategy: DYNAMIC, target,
-            value: elemAccess,
-          });
-        }
+      if (defaultValue) {
+        const valTmp = `$dval_${_destructTmpId++}`;
+        assignments.push({ kind: "VarDecl" as any, name: valTmp, declKind: "const", strategy: DYNAMIC, init: valueExpr } as any);
+        assignments.push({ kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+          value: { kind: "Conditional", strategy: DYNAMIC,
+            condition: { kind: "BinaryOp", op: "===", strategy: DYNAMIC,
+              left: { kind: "Identifier", name: valTmp, binding: "local", strategy: DYNAMIC },
+              right: { kind: "Literal", value: undefined, strategy: DYNAMIC } },
+            consequent: defaultValue,
+            alternate: { kind: "Identifier", name: valTmp, binding: "local", strategy: DYNAMIC } },
+        });
+      } else {
+        assignments.push({ kind: "Assignment", op: "=", strategy: DYNAMIC, target, value: valueExpr });
       }
     }
   }
