@@ -198,7 +198,10 @@ public static partial class JSRuntime
                 if (exclude.Contains(key)) continue;
                 var desc = sourceObj.GetOwnPropertyDescriptor(key);
                 if (desc is { Enumerable: true })
-                    result.TsClrSet(key, desc.Value ?? JSValue.Undefined);
+                {
+                    // Use TsClrGet to invoke getters (not desc.Value which skips accessors)
+                    result.TsClrSet(key, sourceObj.TsClrGet(key));
+                }
             }
         }
         return result;
