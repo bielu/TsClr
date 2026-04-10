@@ -30,6 +30,8 @@ public static partial class JSRuntime
         // Iterator protocol — try Symbol.iterator first
         var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
         var iteratorFn = source.IsObject ? source.TsClrGet(iterKey) : JSValue.Undefined;
+        if (!iteratorFn.IsNullOrUndefined && !iteratorFn.IsCallable)
+            throw new CilBinding.JSTypeError("object is not iterable (Symbol.iterator is not callable)");
         if (iteratorFn.IsCallable)
         {
             // Has Symbol.iterator — call it and iterate (let errors propagate)
@@ -212,6 +214,8 @@ public static partial class JSRuntime
     {
         // Check for Symbol.iterator method first
         var symbolIteratorMethod = iterable.TsClrGet(JSValue.FromSymbol(JSSymbol.Iterator));
+        if (!symbolIteratorMethod.IsNullOrUndefined && !symbolIteratorMethod.IsCallable)
+            throw new CilBinding.JSTypeError($"{iterable.ToStringJS()} is not iterable");
         if (symbolIteratorMethod.IsCallable)
         {
             return symbolIteratorMethod.Call(iterable, []);
@@ -267,30 +271,6 @@ public static partial class JSRuntime
         if (iterable.Type == JSType.Object && iterable.AsObject() is Builtins.Set set)
         {
             return set.Values([]); // Values() returns an iterator
-        }
-
-        // Array fallback (for arrays without Symbol.iterator)
-        if (iterable.AsArray() is { } arr)
-        {
-            var realm = Environment.Realm.Current;
-            var index = 0;
-            var iter = realm.CreateObject();
-            iter.DefineMethod("next", (_, __) =>
-            {
-                var result = realm.CreateObject();
-                if (index < arr.ArrayLength)
-                {
-                    result.TsClrSet("value", arr.GetIndex(index++));
-                    result.TsClrSet("done", JSValue.False);
-                }
-                else
-                {
-                    result.TsClrSet("value", JSValue.Undefined);
-                    result.TsClrSet("done", JSValue.True);
-                }
-                return result;
-            });
-            return iter;
         }
 
         throw new JSTypeError($"{iterable.ToStringJS()} is not iterable");
