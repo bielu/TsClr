@@ -296,6 +296,17 @@ public static partial class JSRuntime
         throw new JSTypeError($"{iterable.ToStringJS()} is not iterable");
     }
 
+    /// <summary>RequireObjectCoercible: throw TypeError for null/undefined (ES §7.2.1)</summary>
+    public static JSValue RequireObjectCoercible(JSValue value)
+    {
+        if (value.IsNullOrUndefined)
+            throw new CilBinding.JSTypeError(
+                value.Type == CilBinding.JSType.Null
+                    ? "Cannot destructure 'null' as it is null."
+                    : "Cannot destructure 'undefined' as it is undefined.");
+        return value;
+    }
+
     /// <summary>Close an iterator by calling its return() method if present.</summary>
     public static JSValue IteratorClose(JSValue iterator)
     {

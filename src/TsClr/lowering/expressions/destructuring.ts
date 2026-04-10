@@ -69,6 +69,16 @@ export function lowerObjectDestructuringFromIdent(
   stmts: IRStatement[],
   ctx: LoweringContext,
 ): void {
+  // RequireObjectCoercible: throw TypeError for null/undefined (ES §13.3.3.5)
+  stmts.push({
+    kind: "ExpressionStmt",
+    expression: {
+      kind: "Call", strategy: DYNAMIC, thisArg: null,
+      callee: { kind: "Identifier", name: "$runtime_requireObjectCoercible", binding: "global", strategy: DYNAMIC },
+      args: [{ kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC }],
+    },
+  });
+
   // Collect the names of non-rest properties (for building rest objects)
   const namedKeys: string[] = [];
   for (const el of pattern.elements) {
