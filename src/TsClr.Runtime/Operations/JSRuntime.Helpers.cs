@@ -307,12 +307,17 @@ public static partial class JSRuntime
         return value;
     }
 
-    /// <summary>Close an iterator by calling its return() method if present.</summary>
+    /// <summary>Close an iterator by calling its return() method if present (ES §7.4.6).</summary>
     public static JSValue IteratorClose(JSValue iterator)
     {
         var returnFn = iterator.TsClrGet("return");
         if (returnFn.IsCallable)
-            returnFn.Call(iterator, []);
+        {
+            var innerResult = returnFn.Call(iterator, []);
+            // Step 9: If Type(innerResult.[[value]]) is not Object, throw TypeError
+            if (!innerResult.IsObject)
+                throw new CilBinding.JSTypeError("Iterator result is not an object");
+        }
         return JSValue.Undefined;
     }
 

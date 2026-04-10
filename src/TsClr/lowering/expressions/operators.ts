@@ -417,6 +417,16 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
         assignments.push({ kind: "Assignment", op: "=", strategy: DYNAMIC, target, value: valueExpr });
       }
     }
+
+    // Iterator close: if no rest element, close the iterator
+    const hasSpread = node.left.elements.some((e: any) => ts.isSpreadElement(e));
+    if (!hasSpread && node.left.elements.length > 0) {
+      assignments.push({
+        kind: "Call", strategy: DYNAMIC, thisArg: null,
+        callee: { kind: "Identifier", name: "$runtime_iteratorClose", binding: "global", strategy: DYNAMIC },
+        args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
+      } as any);
+    }
   }
 
   // Wrap in a Call to an IIFE that performs the destructuring
