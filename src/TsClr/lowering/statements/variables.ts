@@ -18,6 +18,10 @@ export function inferClassExpressionName(expr: IRExpression, name: string): void
   if (!body) return;
   for (const stmt of body) {
     if (stmt.kind === "ClassDecl" && stmt.name === "$ClassExpr") {
+      // Don't rename if the class has a static 'name' property/method
+      const hasStaticName = ((stmt as any).staticMethods ?? []).some((m: any) => m.name === "name")
+        || ((stmt as any).staticProperties ?? []).some((p: any) => p.name === "name");
+      if (hasStaticName) break;
       (stmt as any).name = name;
       // Also rename the return value identifier
       for (const s of body) {
