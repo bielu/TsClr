@@ -105,23 +105,6 @@ public static partial class JSRuntime
     public static JSValue CreateArgumentsObject(JSValue[] args)
         => CreateArgumentsObjectWithCallee(args, JSValue.Undefined);
 
-    /// <summary>Create a mapped arguments object with shared parameter backing store.</summary>
-    public static JSValue CreateMappedArgumentsObject(JSValue[] paramStore, int mappedCount, JSValue callee)
-    {
-        var realm = Environment.Realm.Current;
-        var obj = new CilBinding.MappedArgumentsObject(paramStore, mappedCount);
-        obj.Prototype = realm.ObjectPrototype;
-        for (var i = 0; i < paramStore.Length; i++)
-            obj.DefineOwnProperty(i.ToString(), CilBinding.PropertyDescriptor.Data(paramStore[i], writable: true, enumerable: true, configurable: true));
-        obj.DefineOwnProperty("length", CilBinding.PropertyDescriptor.Data(JSNumber.Create(paramStore.Length), writable: true, enumerable: false, configurable: true));
-        obj.DefineOwnProperty("callee", CilBinding.PropertyDescriptor.Data(callee, writable: true, enumerable: false, configurable: true));
-        var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
-        var arrayIterator = realm.ArrayPrototype.GetOwnPropertyDescriptor(iterKey);
-        if (arrayIterator?.Value != null)
-            obj.DefineOwnProperty(iterKey, CilBinding.PropertyDescriptor.Data(arrayIterator.Value.Value, writable: true, enumerable: false, configurable: true));
-        return JSValue.FromObject(obj);
-    }
-
     public static JSValue CreateArgumentsObjectWithCallee(JSValue[] args, JSValue callee)
     {
         var realm = Environment.Realm.Current;

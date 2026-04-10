@@ -26,8 +26,6 @@ export class EmitState {
 
   /** Parameter name → index mapping for mapped arguments sync (non-strict only) */
   parameterIndices = new Map<string, number>();
-  /** Whether this function uses mapped arguments (shared $paramStore backing array) */
-  usesMappedArguments = false;
 
   // Local variable tracking
   constLocals = new Set<string>();
