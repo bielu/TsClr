@@ -237,6 +237,17 @@ export class LocalClassEmitter {
         this.s.loadLocal(cls.name);
         if (sm.isComputed && sm.computedKey) {
           this.s.expressions.emit(sm.computedKey);
+          // Static computed property named "prototype" is a TypeError (ES §14.5.14)
+          this.s.w.emit(`dup`);
+          this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
+          this.s.w.emit(`ldstr "prototype"`);
+          this.s.w.emit(`call bool [System.Runtime]System.String::op_Equality(string, string)`);
+          const notProto = this.s.w.newLabel("NOT_PROTO");
+          this.s.w.emit(`brfalse ${notProto}`);
+          this.s.w.emit(`ldstr "Classes may not have a static property named 'prototype'"`);
+          this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSTypeError::.ctor(string)`);
+          this.s.w.emit(`throw`);
+          this.s.w.emit(`${notProto}:`);
         } else {
           this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
         }
@@ -258,6 +269,17 @@ export class LocalClassEmitter {
         this.s.loadLocal(cls.name);
         if (isComputedSAcc && computedSKey) {
           this.s.expressions.emit(computedSKey);
+          // Static computed accessor named "prototype" is a TypeError
+          this.s.w.emit(`dup`);
+          this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
+          this.s.w.emit(`ldstr "prototype"`);
+          this.s.w.emit(`call bool [System.Runtime]System.String::op_Equality(string, string)`);
+          const notProtoAcc = this.s.w.newLabel("NOT_PROTO_ACC");
+          this.s.w.emit(`brfalse ${notProtoAcc}`);
+          this.s.w.emit(`ldstr "Classes may not have a static property named 'prototype'"`);
+          this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSTypeError::.ctor(string)`);
+          this.s.w.emit(`throw`);
+          this.s.w.emit(`${notProtoAcc}:`);
         } else {
           this.s.w.emit(`ldstr "${escapeILString(name)}"`);
         }
