@@ -297,9 +297,9 @@ export function lowerArrayDestructuringFromIdent(
     }
   }
 
-  // Note: Iterator close is not wired here because the done-state comparison
-  // (checking if result.done === false) doesn't correctly handle all cases
-  // and causes regressions with some Array.prototype[Symbol.iterator] patterns.
+  // Note: Binding-level IteratorClose is not wired because unconditional close
+  // causes regressions with Array iterators. The expression-level destructuring
+  // in operators.ts handles close for assignment patterns only.
 }
 
 /** Lower array destructuring pattern using iterator protocol */
