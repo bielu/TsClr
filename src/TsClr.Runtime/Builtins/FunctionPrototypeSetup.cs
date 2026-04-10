@@ -15,6 +15,15 @@ public class FunctionPrototypeSetup : ICreatePrototype
         realm.FunctionPrototype.DefineMethod("call", Call, 1);
         realm.FunctionPrototype.DefineMethod("apply", Apply, 2);
         realm.FunctionPrototype.DefineMethod("bind", Bind, 1);
+
+        // %ThrowTypeError% for caller/arguments (ES §10.2.4)
+        var thrower = new JSNativeFunction((_, __) =>
+            throw new JSTypeError("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"),
+            "%ThrowTypeError%");
+        realm.FunctionPrototype.DefineOwnProperty("caller",
+            new PropertyDescriptor { Getter = thrower, Setter = thrower, Enumerable = false, Configurable = true });
+        realm.FunctionPrototype.DefineOwnProperty("arguments",
+            new PropertyDescriptor { Getter = thrower, Setter = thrower, Enumerable = false, Configurable = true });
     }
 
     public static JSValue Call(JSValue thisArg, JSValue[] args)

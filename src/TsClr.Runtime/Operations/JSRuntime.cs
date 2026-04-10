@@ -59,7 +59,12 @@ public static partial class JSRuntime
         var rprim = rhs.ToPrimitive();
 
         if (lprim.Type == JSType.String || rprim.Type == JSType.String)
+        {
+            // Symbol cannot be converted to string (ES §7.1.12)
+            if (lprim.Type == JSType.Symbol) throw new CilBinding.JSTypeError("Cannot convert a Symbol value to a string");
+            if (rprim.Type == JSType.Symbol) throw new CilBinding.JSTypeError("Cannot convert a Symbol value to a string");
             return JSValue.FromString(lprim.ToStringJS() + rprim.ToStringJS());
+        }
 
         // Check BigInt again after ToPrimitive (e.g. Object(2n) unwraps to BigInt)
         if (lprim.Type == JSType.BigInt && rprim.Type == JSType.BigInt)
