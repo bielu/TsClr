@@ -13,6 +13,7 @@ public class JSFunction : JSObject
 
     public string FunctionName { get; }
     public int Length { get; }
+    public bool IsArrow { get; set; }
 
     public ClosureEnv? ClosureEnv { get; set; }
 
@@ -124,6 +125,9 @@ public class JSFunction : JSObject
 
     public JSValue Construct(JSValue[] args, JSValue? newTarget = null)
     {
+        if (IsArrow)
+            throw new JSTypeError($"{(string.IsNullOrEmpty(FunctionName) ? "(intermediate value)" : FunctionName)} is not a constructor");
+
         if (_constructTarget != null)
             return _constructTarget(args, newTarget ?? JSValue.FromObject(this));
 

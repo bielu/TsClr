@@ -267,6 +267,13 @@ export class EmitState {
     this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
   }
 
+  /** Mark the JSFunction on top of stack as an arrow function (non-constructable) */
+  emitMarkArrow(): void {
+    this.w.emit(`dup`);
+    this.w.emit(`ldc.i4.1`);
+    this.w.emit(`callvirt instance void ${JSFN}::set_IsArrow(bool)`);
+  }
+
   /** Emit newarr JSValue. Stack must have count (int32). */
   emitNewJSValueArray(): void {
     this.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);

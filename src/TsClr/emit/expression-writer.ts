@@ -916,6 +916,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.s.w.emit(`ldc.i4 ${expr.params.length}`);
     this.s.emitNewJSFunctionFromStack();
 
+    // Mark arrow functions as non-constructable
+    if (expr.isArrow) {
+      this.s.emitMarkArrow();
+    }
+
     if (hasClosure) {
       this.s.w.emit(`dup`);
       this.s.loadLocal("$env");
