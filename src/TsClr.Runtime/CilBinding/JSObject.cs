@@ -160,10 +160,14 @@ public class JSObject
 
         if (ownDesc != null)
         {
-            if (ownDesc is { IsAccessorDescriptor: true, Setter: not null })
+            if (ownDesc.IsAccessorDescriptor)
             {
-                ownDesc.Setter.Call(JSValue.FromObject(this), [value]);
-                return true;
+                if (ownDesc.Setter != null)
+                {
+                    ownDesc.Setter.Call(JSValue.FromObject(this), [value]);
+                    return true;
+                }
+                return false; // Accessor without setter — fails silently (or throws in strict)
             }
             if (!ownDesc.Writable) return false;
             ownDesc.Value = value;
@@ -177,10 +181,14 @@ public class JSObject
             var protoDesc = proto.GetOwnPropertyDescriptor(key);
             if (protoDesc != null)
             {
-                if (protoDesc is { IsAccessorDescriptor: true, Setter: not null })
+                if (protoDesc.IsAccessorDescriptor)
                 {
-                    protoDesc.Setter.Call(JSValue.FromObject(this), [value]);
-                    return true;
+                    if (protoDesc.Setter != null)
+                    {
+                        protoDesc.Setter.Call(JSValue.FromObject(this), [value]);
+                        return true;
+                    }
+                    return false; // Accessor without setter on prototype
                 }
                 // If prototype has a non-writable data property, fail silently in non-strict
                 if (!protoDesc.Writable) return false;
@@ -234,6 +242,14 @@ public class JSObject
         }
         else
         {
+            // For new properties via Object.defineProperty, unspecified attributes
+            // default to false per ES spec §6.2.6
+            if (desc.IsPartial)
+            {
+                if (!desc.HasWritable) desc.Writable = false;
+                if (!desc.HasEnumerable) desc.Enumerable = false;
+                if (!desc.HasConfigurable) desc.Configurable = false;
+            }
             Properties[key] = desc;
         }
         return true;
