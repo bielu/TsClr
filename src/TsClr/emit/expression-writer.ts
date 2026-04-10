@@ -222,6 +222,13 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
 
     // Check for local variable
     if (this.s.locals.has(id.name)) {
+      // Mapped arguments: read from $paramStore for parameter locals
+      if (this.s.usesMappedArguments && this.s.parameterIndices.has(id.name)) {
+        this.s.loadLocal("$paramStore");
+        this.s.w.emit(`ldc.i4 ${this.s.parameterIndices.get(id.name)}`);
+        this.s.w.emit(`ldelem [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
+        return;
+      }
       this.s.loadLocal(id.name);
       return;
     }
@@ -617,6 +624,18 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         return;
       }
       if (this.s.locals.has(target.name)) {
+        // Mapped arguments: write to $paramStore instead of CIL local
+        if (this.s.usesMappedArguments && this.s.parameterIndices.has(target.name)) {
+          const paramIdx = this.s.parameterIndices.get(target.name)!;
+          const tmpStore = "$ps_tmp_" + paramIdx;
+          if (!this.s.locals.has(tmpStore)) this.s.addLocal(tmpStore, JSV);
+          this.s.storeLocal(tmpStore);
+          this.s.loadLocal("$paramStore");
+          this.s.w.emit(`ldc.i4 ${paramIdx}`);
+          this.s.loadLocal(tmpStore);
+          this.s.w.emit(`stelem [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
+          return;
+        }
         if (this.s.staticNumberLocals.has(target.name)) {
           this.s.emitUnboxDouble();
         }
@@ -626,16 +645,6 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
           this.s.w.emit(`ldc.i4 ${this.s.capturedVars.get(target.name)}`);
           this.s.loadLocal(target.name);
           this.s.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
-        }
-        // Mapped arguments sync: parameter assignment → arguments[i] update
-        if (this.s.parameterIndices.has(target.name) && this.s.locals.has("arguments")) {
-          this.s.loadLocal("arguments");
-          this.s.w.emit(`ldstr "${this.s.parameterIndices.get(target.name)}"`);
-          this.s.loadLocal(target.name);
-          if (this.s.staticNumberLocals.has(target.name)) {
-            this.s.emitBoxDouble();
-          }
-          this.s.emitSetPropAndPop();
         }
       } else if (this.s.moduleVarNames.has(target.name)) {
         this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(target.name)}`);
