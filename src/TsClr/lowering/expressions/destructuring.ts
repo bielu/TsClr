@@ -287,8 +287,9 @@ export function lowerArrayDestructuringFromIdent(
     }
   }
 
-  // Note: iterator close (IteratorClose) is not yet implemented fully.
-  // It needs proper tracking of done state across all destructuring paths.
+  // Note: Iterator close is not wired here because the done-state comparison
+  // (checking if result.done === false) doesn't correctly handle all cases
+  // and causes regressions with some Array.prototype[Symbol.iterator] patterns.
 }
 
 /** Lower array destructuring pattern using iterator protocol */

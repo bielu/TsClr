@@ -680,6 +680,9 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
           this.s.emitSetPropJSVAndPop();
         }
       }
+      // Note: mapped arguments reverse sync (arguments[i] → parameter) is not
+      // implemented because it interacts with Object.defineProperty on arguments
+      // in complex ways that cause regressions.
     }
   }
 
