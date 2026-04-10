@@ -604,6 +604,14 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
 
   emitStoreTarget(target: IRExpression): void {
     if (target.kind === "Identifier") {
+      // const assignment enforcement — throw TypeError
+      if (this.s.constLocals.has(target.name)) {
+        this.s.w.emit(`pop`);
+        this.s.w.emit(`ldstr "Assignment to constant variable '${escapeILString(target.name)}'"`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSTypeError::.ctor(string)`);
+        this.s.w.emit(`throw`);
+        return;
+      }
       if (this.s.readsClosure.includes(target.name)) {
         this.emitClosureWrite(target.name);
         return;

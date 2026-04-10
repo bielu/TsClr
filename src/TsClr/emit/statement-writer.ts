@@ -142,7 +142,9 @@ export class StatementWriter implements StatementHandler {
     }
   }
 
-  private emitVarDecl(decl: { kind: "VarDecl"; name: string; init: IRExpression | null; strategy: any }): void {
+  private emitVarDecl(decl: { kind: "VarDecl"; name: string; declKind?: string; init: IRExpression | null; strategy: any }): void {
+    // Track const declarations for assignment enforcement
+    if (decl.declKind === "const") this.s.constLocals.add(decl.name);
     // Check if we can promote to a native float64 local
     if (decl.init && this.s.canPromoteToFloat64(decl.name, decl.strategy)) {
       this.s.addLocal(decl.name, "float64");

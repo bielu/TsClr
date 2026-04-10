@@ -28,6 +28,7 @@ export class EmitState {
   parameterIndices = new Map<string, number>();
 
   // Local variable tracking
+  constLocals = new Set<string>();
   locals = new Map<string, number>();
   localCount = 0;
   currentLocals: string[] = [];
