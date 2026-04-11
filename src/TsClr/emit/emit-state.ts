@@ -26,8 +26,6 @@ export class EmitState {
 
   /** Parameter name → index mapping for mapped arguments sync (non-strict only) */
   parameterIndices = new Map<string, number>();
-  /** Whether this function uses mapped arguments ($paramStore shared backing) */
-  usesMappedArguments = false;
 
   // Local variable tracking
   constLocals = new Set<string>();
@@ -423,33 +421,6 @@ export class EmitState {
         if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
       }
     }
-  }
-
-  /** Check if a function body references 'arguments' identifier */
-  referencesArguments(stmts: IRStatement[]): boolean {
-    for (const stmt of stmts) {
-      if (!stmt) continue;
-      if (this.stmtRefsArguments(stmt)) return true;
-    }
-    return false;
-  }
-
-  private stmtRefsArguments(stmt: any): boolean {
-    if (!stmt || typeof stmt !== "object") return false;
-    if (stmt.kind === "Identifier" && stmt.name === "arguments") return true;
-    // Don't recurse into nested function declarations (they have their own arguments)
-    if (stmt.kind === "FunctionDecl" || (stmt.kind === "Function" && !stmt.isArrow)) return false;
-    for (const key of Object.keys(stmt)) {
-      const val = stmt[key];
-      if (val && typeof val === "object") {
-        if (Array.isArray(val)) {
-          for (const item of val) {
-            if (item && typeof item === "object" && this.stmtRefsArguments(item)) return true;
-          }
-        } else if (val.kind && this.stmtRefsArguments(val)) return true;
-      }
-    }
-    return false;
   }
 
   isPureNumericBody(body: IRStatement[], funcName: string): boolean {

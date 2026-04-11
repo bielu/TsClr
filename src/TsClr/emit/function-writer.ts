@@ -26,7 +26,6 @@ export class FunctionWriter implements FunctionHandler {
     const parentDisableFloat64 = this.s.disableFloat64Promotion;
     const parentFunctionStrict = this.s.isCurrentFunctionStrict;
     const parentParameterIndices = this.s.parameterIndices;
-    const parentUsesMappedArgs = this.s.usesMappedArguments;
     this.s.currentFunctionName = fn.name;
     this.s.isCurrentFunctionStrict = !!fn.isStrict;
     this.s.disableFloat64Promotion = fn.isAsync || fn.isGenerator;
@@ -99,30 +98,6 @@ export class FunctionWriter implements FunctionHandler {
         this.s.storeLocal("$env");
       }
 
-      // Determine if we need mapped arguments (only when body references 'arguments')
-      const nonRestParams = fn.params.filter(p => !p.isRest);
-      const bodyRefsArgs = !fn.isArrow && !fn.isStrict && nonRestParams.length > 0
-        && this.s.referencesArguments(fn.body);
-      this.s.usesMappedArguments = bodyRefsArgs;
-
-      // Set up parameter indices
-      this.s.parameterIndices = new Map();
-      if (!fn.isArrow && !fn.isStrict) {
-        for (let i = 0; i < fn.params.length; i++) {
-          if (!fn.params[i].isRest) {
-            this.s.parameterIndices.set(fn.params[i].name, i);
-          }
-        }
-      }
-
-      // If mapped arguments: allocate $paramStore shared backing array
-      if (bodyRefsArgs) {
-        this.s.addLocal("$paramStore", `${JSV}[]`);
-        this.s.w.emit(`ldc.i4 ${fn.params.length}`);
-        this.s.w.emit(`newarr [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
-        this.s.storeLocal("$paramStore");
-      }
-
       // Extract parameters from args array
       for (let i = 0; i < fn.params.length; i++) {
         const p = fn.params[i];
@@ -136,19 +111,16 @@ export class FunctionWriter implements FunctionHandler {
           if (this.s.staticNumberLocals.has(p.name)) {
             this.s.emitUnboxDouble();
           }
-          if (bodyRefsArgs) {
-            // Store to both CIL local and $paramStore
-            this.s.w.emit(`dup`);
-            this.s.storeLocal(p.name);
-            const tmpInit = "$ps_init_" + i;
-            if (!this.s.locals.has(tmpInit)) this.s.addLocal(tmpInit, JSV);
-            this.s.storeLocal(tmpInit);
-            this.s.loadLocal("$paramStore");
-            this.s.w.emit(`ldc.i4 ${i}`);
-            this.s.loadLocal(tmpInit);
-            this.s.w.emit(`stelem [TsClr.Runtime]TsClr.Runtime.CilBinding.JSValue`);
-          } else {
-            this.s.storeLocal(p.name);
+          this.s.storeLocal(p.name);
+        }
+      }
+
+      // Set up mapped arguments parameter indices (non-strict, non-arrow only)
+      this.s.parameterIndices = new Map();
+      if (!fn.isArrow && !fn.isStrict) {
+        for (let i = 0; i < fn.params.length; i++) {
+          if (!fn.params[i].isRest) {
+            this.s.parameterIndices.set(fn.params[i].name, i);
           }
         }
       }
@@ -156,27 +128,15 @@ export class FunctionWriter implements FunctionHandler {
       // Create 'arguments' local from the args array (non-arrow functions only)
       if (!fn.isArrow) {
         if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
+        this.s.w.emit(`ldarg.1`); // JSValue[] args
         if (fn.isStrict) {
-          this.s.w.emit(`ldarg.1`);
+          // Strict mode: callee/caller throw TypeError
           this.s.w.emit(`call ${JSV} ${JSRT}::CreateStrictArgumentsObject(${JSV}[])`);
-        } else if (bodyRefsArgs) {
-          // Mapped arguments with shared $paramStore
-          this.s.loadLocal("$paramStore");
-          this.s.w.emit(`ldc.i4 ${nonRestParams.length}`);
-          if (this.s.moduleVarNames.has(fn.name)) {
-            this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(fn.name)}`);
-          } else {
-            this.s.emitLoadUndefined();
-          }
-          this.s.w.emit(`call ${JSV} ${JSRT}::CreateMappedArgumentsObject(${JSV}[], int32, ${JSV})`);
+        } else if (this.s.moduleVarNames.has(fn.name)) {
+          this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(fn.name)}`);
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObjectWithCallee(${JSV}[], ${JSV})`);
         } else {
-          this.s.w.emit(`ldarg.1`);
-          if (this.s.moduleVarNames.has(fn.name)) {
-            this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(fn.name)}`);
-            this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObjectWithCallee(${JSV}[], ${JSV})`);
-          } else {
-            this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObject(${JSV}[])`);
-          }
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObject(${JSV}[])`);
         }
         this.s.storeLocal("arguments");
       }
@@ -300,7 +260,6 @@ export class FunctionWriter implements FunctionHandler {
     this.s.currentFunctionName = parentFunctionName;
     this.s.isCurrentFunctionStrict = parentFunctionStrict;
     this.s.parameterIndices = parentParameterIndices;
-    this.s.usesMappedArguments = parentUsesMappedArgs;
 
     // Write the method with header
     const sig = `.method public hidebysig static ${JSV}\n  ${sanitizeName(fn.name)}(${JSV} 'thisArg', ${JSV}[] 'args') cil managed`;
