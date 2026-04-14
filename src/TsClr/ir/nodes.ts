@@ -351,6 +351,7 @@ export interface IRObjectProperty {
   value: IRExpression;
   isComputed: boolean;
   isSpread: boolean;
+  computedKey?: IRExpression | null; // for computed getters/setters: the key expression
 }
 
 export interface IRArrayLiteral {

@@ -100,6 +100,20 @@ public class JSArray : JSObject
         return base.TsClrSet(JSValue.FromString(key), value);
     }
 
+    /// <summary>Override to include array indices stored in _elements</summary>
+    public override PropertyDescriptor? GetOwnPropertyDescriptor(string key)
+    {
+        if (uint.TryParse(key, out var index) && index < (uint)_elements.Count)
+        {
+            return PropertyDescriptor.Data(_elements[(int)index], writable: true, enumerable: true, configurable: true);
+        }
+        if (key == "length")
+        {
+            return PropertyDescriptor.Data(JSNumber.Create(_elements.Count), writable: true, enumerable: false, configurable: false);
+        }
+        return base.GetOwnPropertyDescriptor(key);
+    }
+
     public void SetIndex(int index, JSValue value)
     {
         while (_elements.Count <= index)

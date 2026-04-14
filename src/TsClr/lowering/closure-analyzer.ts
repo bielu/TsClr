@@ -65,10 +65,11 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
   // The function's own name is local to itself (for recursion)
   localScope.add(fn.name);
 
-  // 'this' and 'arguments' are implicitly local to every non-arrow function
+  // 'this', 'arguments', and '$newTarget' are implicitly local to every non-arrow function
   if (!fn.isArrow) {
     localScope.add("this");
     localScope.add("arguments");
+    localScope.add("$newTarget");
   }
 
   // Parameters are local
@@ -143,13 +144,20 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
   switch (stmt.kind) {
     case "Block": walkStatementsForFunctions(stmt.body, outerScope, mld, pp); break;
     case "If":
+      walkExpressionForFunctions(stmt.condition, outerScope, mld, pp);
       walkStatementForFunctions(stmt.then, outerScope, mld, pp);
       if (stmt.else_) walkStatementForFunctions(stmt.else_, outerScope, mld, pp); break;
-    case "While": case "DoWhile": walkStatementForFunctions(stmt.body, outerScope, mld, pp); break;
+    case "While": case "DoWhile":
+      walkExpressionForFunctions(stmt.condition, outerScope, mld, pp);
+      walkStatementForFunctions(stmt.body, outerScope, mld, pp); break;
     case "For":
       if (stmt.init) walkStatementForFunctions(stmt.init, outerScope, mld, pp);
+      if (stmt.condition) walkExpressionForFunctions(stmt.condition, outerScope, mld, pp);
+      if (stmt.update) walkExpressionForFunctions(stmt.update, outerScope, mld, pp);
       walkStatementForFunctions(stmt.body, outerScope, mld, pp); break;
-    case "ForOf": walkStatementForFunctions(stmt.body, outerScope, mld, pp); break;
+    case "ForOf":
+      walkExpressionForFunctions(stmt.iterable, outerScope, mld, pp);
+      walkStatementForFunctions(stmt.body, outerScope, mld, pp); break;
     case "ExpressionStmt": walkExpressionForFunctions(stmt.expression, outerScope, mld, pp); break;
     case "VarDecl": if (stmt.init) walkExpressionForFunctions(stmt.init, outerScope, mld, pp); break;
     case "Return": if (stmt.value) walkExpressionForFunctions(stmt.value, outerScope, mld, pp); break;

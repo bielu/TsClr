@@ -94,6 +94,7 @@ public class ObjectStatics : ICreatePrototype
         var result = realm.CreateArray();
         foreach (var key in jsObj.OwnPropertyKeys())
         {
+            if (key.StartsWith("@@sym:")) continue; // Symbol keys not included in Object.keys
             var desc = jsObj.GetOwnPropertyDescriptor(key);
             if (desc is { Enumerable: true })
                 result.Push(JSValue.FromString(key));
@@ -112,6 +113,7 @@ public class ObjectStatics : ICreatePrototype
         var result = realm.CreateArray();
         foreach (var entry in jsObj.OwnPropertyEntries())
         {
+            if (entry.Key.StartsWith("@@sym:")) continue;
             if (entry.Value.Enumerable)
                 result.Push(entry.Value.Value ?? JSValue.Undefined);
         }
@@ -129,6 +131,7 @@ public class ObjectStatics : ICreatePrototype
         var result = realm.CreateArray();
         foreach (var entry in jsObj.OwnPropertyEntries())
         {
+            if (entry.Key.StartsWith("@@sym:")) continue;
             if (entry.Value.Enumerable)
             {
                 var pair = realm.CreateArray();
@@ -328,7 +331,8 @@ public class ObjectStatics : ICreatePrototype
             throw new JSTypeError("Property description must be an object");
         var descObj = args[2].AsObject();
         var desc = ToPropertyDescriptor(descObj);
-        target.DefineOwnProperty(key, desc);
+        if (!target.DefineOwnProperty(key, desc))
+            throw new JSTypeError($"Cannot redefine property: {args[1].ToStringJS()}");
         return JSValue.FromObject(target);
     }
 

@@ -128,4 +128,23 @@ public static partial class JSRuntime
         if (double.IsNaN(x) || double.IsNaN(y)) return false;
         return x == y; // handles +0 == -0
     }
+
+    /// <summary>ES §7.2.10 SameValue — used by Object.defineProperty validation</summary>
+    public static bool SameValue(JSValue x, JSValue y)
+    {
+        if (x.Type != y.Type) return false;
+        if (x.Type == JSType.Number)
+        {
+            var nx = x.AsNumber();
+            var ny = y.AsNumber();
+            if (double.IsNaN(nx) && double.IsNaN(ny)) return true;
+            if (nx == 0 && ny == 0) return double.IsNegative(nx) == double.IsNegative(ny);
+            return nx == ny;
+        }
+        if (x.Type == JSType.String) return x.AsString() == y.AsString();
+        if (x.Type == JSType.Boolean) return x.ToBoolean() == y.ToBoolean();
+        if (x.Type == JSType.Undefined || x.Type == JSType.Null) return true;
+        // Object/Symbol: reference equality
+        return ReferenceEquals(x.AsObject(), y.AsObject());
+    }
 }

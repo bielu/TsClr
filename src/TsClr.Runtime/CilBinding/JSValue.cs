@@ -26,6 +26,19 @@ public readonly struct JSValue : IEquatable<JSValue>
     public static readonly JSValue True = new(JSType.Boolean, (object)(double)1.0);
     public static readonly JSValue False = new(JSType.Boolean, (object)(double)0.0);
 
+    /// <summary>Sentinel for temporal dead zone (let/const before initialization)</summary>
+    private static readonly object TDZ_SENTINEL = new object();
+    public static readonly JSValue TDZ = new(JSType.Undefined, TDZ_SENTINEL);
+    public bool IsTDZ => Type == JSType.Undefined && _ref == TDZ_SENTINEL;
+
+    /// <summary>Check if value is in TDZ; if so, throw ReferenceError</summary>
+    public static JSValue CheckTDZ(JSValue value, string name)
+    {
+        if (value.Type == JSType.Undefined && value._ref == TDZ_SENTINEL)
+            throw new JSReferenceError($"Cannot access '{name}' before initialization");
+        return value;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private JSValue(JSType type, object? @ref = null)
     {
@@ -51,7 +64,8 @@ public readonly struct JSValue : IEquatable<JSValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue FromDouble(double d)
     {
-        if (d is >= CacheMin and <= CacheMax)
+        // Skip cache for -0 to preserve sign
+        if (d is >= CacheMin and <= CacheMax && !(d == 0 && double.IsNegative(d)))
         {
             var i = (int)d;
             if (i == d)
@@ -248,6 +262,7 @@ public readonly struct JSValue : IEquatable<JSValue>
         JSType.String => GetStringProp((string)self._ref!, key),
         JSType.Number => GetNumberProp((double)self._ref!, key),
         JSType.Boolean => GetBooleanProp((double)self._ref!, key),
+        JSType.Symbol => GetSymbolProp((JSSymbol)self._ref!, key),
         JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{key}')"),
         JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{key}')"),
         _ => Undefined
@@ -286,7 +301,10 @@ public readonly struct JSValue : IEquatable<JSValue>
     public static bool SetProp(JSValue self, string key, JSValue value)
     {
         if (self.Type == JSType.Object) return ((JSObject)self._ref!).TsClrSet(key, value);
-        return false;
+        // Setting property on null/undefined always throws TypeError (ES §6.2.4.5 PutValue step 5a)
+        if (self.Type == JSType.Null || self.Type == JSType.Undefined)
+            throw new JSTypeError($"Cannot set properties of {(self.Type == JSType.Null ? "null" : "undefined")} (setting '{key}')");
+        return false; // Silently fail for primitives (string, number, etc.)
     }
 
     /// <summary>Strict mode SetProp — throws TypeError if assignment fails</summary>
@@ -305,6 +323,8 @@ public readonly struct JSValue : IEquatable<JSValue>
     public static bool SetPropJSV(JSValue self, JSValue key, JSValue value)
     {
         if (self is { Type: JSType.Object, _ref: JSObject obj }) return obj.TsClrSet(key, value);
+        if (self.Type == JSType.Null || self.Type == JSType.Undefined)
+            throw new JSTypeError($"Cannot set properties of {(self.Type == JSType.Null ? "null" : "undefined")}");
         return false;
     }
 
@@ -330,6 +350,11 @@ public readonly struct JSValue : IEquatable<JSValue>
                 PropertyDescriptor.Data(value, writable: true, enumerable: false, configurable: true));
         }
     }
+
+    /// <summary>Set a property as non-enumerable using a JSValue key (for computed class methods)</summary>
+    public static void SetPropNonEnumJSV(JSValue self, JSValue key, JSValue value)
+        => SetPropNonEnum(self, JSObject.ToPropertyKey(key), value);
+
 
     public static bool HasPropStr(JSValue self, string key)
     {
@@ -497,8 +522,108 @@ public readonly struct JSValue : IEquatable<JSValue>
         if (double.IsNaN(value)) return "NaN";
         if (double.IsPositiveInfinity(value)) return "Infinity";
         if (double.IsNegativeInfinity(value)) return "-Infinity";
-        if (value == 0) return "0";
-        return value.ToString("G");
+        if (value == 0) return double.IsNegative(value) ? "0" : "0";
+
+        // ES Number::toString(10) — use exponential only for |value| >= 1e21 or when
+        // the "R" representation already uses 'E' for very small numbers AND the
+        // exponent < -6 (JS keeps 0.000001 as "0.000001" but 0.0000001 as "1e-7").
+        var abs = Math.Abs(value);
+
+        // Integer check — if the value is an integer that fits in a long, emit without decimal point
+        if (abs < 1e15 && value == Math.Truncate(value))
+        {
+            return ((long)value).ToString();
+        }
+
+        // Use "R" (round-trip) to get full precision
+        var s = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+        if (s.Contains('E') || s.Contains('e'))
+        {
+            // Parse the exponent to decide JS formatting
+            var eIdx = s.IndexOfAny(['E', 'e']);
+            var mantissa = s.Substring(0, eIdx);
+            var exponent = int.Parse(s.Substring(eIdx + 1));
+
+            if (exponent >= 0 && exponent < 21)
+            {
+                // Expand positive exponent: e.g. 1E+20 → "100000000000000000000"
+                return ExpandPositiveExponent(mantissa, exponent, value < 0);
+            }
+            if (exponent < 0 && exponent >= -6)
+            {
+                // Expand small negative exponent: e.g. 1E-06 → "0.000001"
+                return ExpandNegativeExponent(mantissa, exponent, value < 0);
+            }
+            // True exponential notation for JS (very large or very small)
+            // Format: {significand}e{+/-}{exponent}
+            return FormatJSExponential(mantissa, exponent, value < 0);
+        }
+
+        return s;
+    }
+
+    private static string ExpandPositiveExponent(string mantissa, int exponent, bool negative)
+    {
+        var sign = negative ? "-" : "";
+        var m = mantissa.TrimStart('-');
+        var dotIdx = m.IndexOf('.');
+        string digits;
+        int currentDecimalDigits;
+        if (dotIdx >= 0)
+        {
+            digits = m.Remove(dotIdx, 1);
+            currentDecimalDigits = m.Length - dotIdx - 1;
+        }
+        else
+        {
+            digits = m;
+            currentDecimalDigits = 0;
+        }
+        var shift = exponent - currentDecimalDigits;
+        if (shift > 0)
+            digits = digits + new string('0', shift);
+        else if (shift < 0)
+            digits = digits.Insert(digits.Length + shift, ".");
+        return sign + digits;
+    }
+
+    private static string ExpandNegativeExponent(string mantissa, int exponent, bool negative)
+    {
+        var sign = negative ? "-" : "";
+        var m = mantissa.TrimStart('-');
+        var dotIdx = m.IndexOf('.');
+        string digits;
+        if (dotIdx >= 0)
+            digits = m.Remove(dotIdx, 1);
+        else
+            digits = m;
+        // Number of zeros after decimal point before first significant digit
+        var zerosNeeded = -exponent - 1;
+        return sign + "0." + new string('0', zerosNeeded) + digits;
+    }
+
+    private static string FormatJSExponential(string mantissa, int exponent, bool negative)
+    {
+        var sign = negative ? "-" : "";
+        var m = mantissa.TrimStart('-');
+        // Normalize mantissa to have exactly one digit before decimal
+        var dotIdx = m.IndexOf('.');
+        string significand;
+        if (dotIdx >= 0)
+        {
+            significand = m;
+            // Remove trailing zeros from significand
+            significand = significand.TrimEnd('0').TrimEnd('.');
+            if (!significand.Contains('.'))
+                significand = significand; // single digit
+        }
+        else
+        {
+            significand = m;
+        }
+        var expSign = exponent >= 0 ? "+" : "-";
+        return $"{sign}{significand}e{expSign}{Math.Abs(exponent)}";
     }
 
     private static JSValue GetStringProp(string str, string key)
@@ -548,6 +673,33 @@ public readonly struct JSValue : IEquatable<JSValue>
         {
             var thisBool = FromBool(numVal != 0);
             return FromObject(new JSFunction((_, args) => protoMethod.Call(thisBool, args), key, 0));
+        }
+        return Undefined;
+    }
+
+    private static JSValue GetSymbolProp(JSSymbol sym, string key)
+    {
+        if (key == "toString")
+        {
+            var thisSym = FromSymbol(sym);
+            return FromObject(new JSFunction((_, __) => FromString(sym.ToStringJS()), "toString", 0));
+        }
+        if (key == "description")
+        {
+            return sym.Description != null ? FromString(sym.Description) : Undefined;
+        }
+        if (key == "valueOf")
+        {
+            var thisSym = FromSymbol(sym);
+            return FromObject(new JSFunction((_, __) => thisSym, "valueOf", 0));
+        }
+        // Check Object.prototype
+        var realm = Environment.Realm.Current;
+        var protoMethod = realm.ObjectPrototype.TsClrGet(key);
+        if (protoMethod is { IsNullOrUndefined: false, IsCallable: true })
+        {
+            var thisSym = FromSymbol(sym);
+            return FromObject(new JSFunction((_, args) => protoMethod.Call(thisSym, args), key, 0));
         }
         return Undefined;
     }

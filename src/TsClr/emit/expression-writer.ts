@@ -7,9 +7,40 @@ import type { IRExpression, IRParam, IRFunctionDecl, IRStatement } from "../ir/n
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, GENERATOR_HELPERS, MODULE_RESOLVER } from "./constants";
-import { EmitState, type ExpressionHandler } from "./emit-state";
+import { EmitState, type ExpressionHandler, expectedArgumentCount } from "./emit-state";
 import type { ExpressionEmitContext } from "./expression-emit-context";
 import { OperatorEmitter } from "./expressions/operator-emitter";
+
+/**
+ * Format a JS number for CIL `ldc.r8`. ilasm can struggle with very large
+ * integer literals (>15 significant digits) because it parses them as
+ * decimal and loses precision. For safety, emit such values in scientific
+ * notation which ilasm handles correctly.
+ */
+function formatDoubleForIL(value: number): string {
+  if (Object.is(value, -0)) return "-0.0";
+  if (!Number.isFinite(value)) {
+    // NaN / Infinity / -Infinity are handled elsewhere, but just in case:
+    if (Number.isNaN(value)) return "(00 00 00 00 00 00 F8 7F)";
+    return value > 0 ? "(00 00 00 00 00 00 F0 7F)" : "(00 00 00 00 00 00 F0 FF)";
+  }
+  const s = String(value);
+  // If JavaScript already uses exponential notation (e.g. "1e+20"), ilasm
+  // doesn't understand the '+' sign in the exponent — rewrite as e.g. "1e20".
+  // Also handle negative exponents which ilasm does understand.
+  if (/[eE]/.test(s)) {
+    // Rewrite to a form ilasm accepts: strip '+' from positive exponent
+    return s.replace(/[eE]\+?/, 'e');
+  }
+  // If the decimal string is too long (>15 digits), precision may be lost
+  // by ilasm. Use toPrecision to get a scientific notation form.
+  const digits = s.replace(/[-.]/, '');
+  if (digits.length > 15) {
+    // Use exponential form
+    return value.toExponential().replace(/[eE]\+?/, 'e');
+  }
+  return s;
+}
 
 // Names that are always resolved from the global object (not module fields)
 const GLOBAL_NAMES = new Set([
@@ -166,7 +197,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         if (lit.value) { this.s.emitLoadTrue(); } else { this.s.emitLoadFalse(); }
       }
     } else if (typeof lit.value === "number") {
-      this.s.w.emit(`ldc.r8 ${lit.value}`);
+      this.s.w.emit(`ldc.r8 ${formatDoubleForIL(lit.value)}`);
       // Only box if dynamic path
       if (lit.strategy?.mode !== "static") {
         this.s.emitBoxDouble();
@@ -220,6 +251,14 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       return;
     }
 
+    // Mapped arguments: read parameter from $paramStore to reflect arguments[i] writes
+    if (this.s.usesMappedArguments && this.s.parameterIndices.has(id.name) && this.s.locals.has("$paramStore")) {
+      this.s.loadLocal("$paramStore");
+      this.s.w.emit(`ldc.i4 ${this.s.parameterIndices.get(id.name)}`);
+      this.s.w.emit(`ldelem ${JSV}`);
+      return;
+    }
+
     // Check for local variable
     if (this.s.locals.has(id.name)) {
       this.s.loadLocal(id.name);
@@ -254,6 +293,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     // Check for module-level variable (static field)
     if (this.s.moduleVarNames.has(id.name)) {
       this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(id.name)}`);
+      // TDZ check for let/const module vars
+      if (this.s.moduleTDZVars.has(id.name)) {
+        this.s.w.emit(`ldstr "${escapeILString(id.name)}"`);
+        this.s.w.emit(`call ${JSV} ${JSV}::CheckTDZ(${JSV}, string)`);
+      }
       return;
     }
 
@@ -336,9 +380,19 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${JSRT}::IteratorClose(${JSV})`);
       },
+      "$runtime_iteratorCloseSafe": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::IteratorCloseSafe(${JSV})`);
+      },
       "$runtime_requireObjectCoercible": () => {
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${JSRT}::RequireObjectCoercible(${JSV})`);
+      },
+      "$runtime_throwTypeError": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSTypeError::.ctor(string)`);
+        this.s.w.emit(`throw`);
       },
       "$runtime_awaitSync": () => {
         this.emit(call.args[0]);
@@ -412,7 +466,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         }
         this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName("$new_" + this.s.currentSuperClassName)}(${JSV}, ${JSV}[])`);
       }
-      this.s.w.emit(`call void ${JSRT}::CopyProperties(${JSOBJ}, ${JSV})`);
+      this.s.w.emit(`call void ${JSRT}::CopyAllProperties(${JSOBJ}, ${JSV})`);
       this.s.loadLocal("$obj");
       this.s.emitWrapObject();
       return;
@@ -584,9 +638,15 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
 
   private emitAssignment(expr: { op: string; target: IRExpression; value: IRExpression }): void {
     if (expr.op === "=") {
+      // Per spec (13.15.2), the LHS reference is evaluated BEFORE the RHS value.
+      // For PropertyAccess/ElementAccess targets, pre-evaluate the base object
+      // (and index for ElementAccess) into temp locals before evaluating the RHS.
+      // The actual PutValue (which may throw TypeError for null/undefined base)
+      // happens after both sides are evaluated.
+      const target = this.preEvaluateAssignmentTarget(expr.target);
       this.emit(expr.value);
       this.s.w.emit(`dup`);
-      this.emitStoreTarget(expr.target);
+      this.emitStoreTarget(target);
     } else {
       const binaryOp = expr.op.slice(0, -1);
       this.emit(expr.target);
@@ -600,6 +660,41 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       this.s.w.emit(`dup`);
       this.emitStoreTarget(expr.target);
     }
+  }
+
+  /**
+   * Pre-evaluate the base (and index for ElementAccess) of a member expression
+   * assignment target into temp locals, returning a modified target that uses
+   * Identifier references to those temps. This ensures correct left-to-right
+   * evaluation order per spec: base and key are evaluated before the RHS value.
+   */
+  preEvaluateAssignmentTarget(target: IRExpression): IRExpression {
+    if (target.kind === "PropertyAccess") {
+      const baseTmp = "$lhs_base_" + this.s.w.newLabel("");
+      if (!this.s.locals.has(baseTmp)) this.s.addLocal(baseTmp, JSV);
+      this.emit(target.object);
+      this.s.storeLocal(baseTmp);
+      return {
+        ...target,
+        object: { kind: "Identifier", name: baseTmp, binding: "local" as const, strategy: DYNAMIC },
+      };
+    }
+    if (target.kind === "ElementAccess") {
+      const baseTmp = "$lhs_base_" + this.s.w.newLabel("");
+      if (!this.s.locals.has(baseTmp)) this.s.addLocal(baseTmp, JSV);
+      this.emit(target.object);
+      this.s.storeLocal(baseTmp);
+      const idxTmp = "$lhs_idx_" + this.s.w.newLabel("");
+      if (!this.s.locals.has(idxTmp)) this.s.addLocal(idxTmp, JSV);
+      this.emit(target.index);
+      this.s.storeLocal(idxTmp);
+      return {
+        ...target,
+        object: { kind: "Identifier", name: baseTmp, binding: "local" as const, strategy: DYNAMIC },
+        index: { kind: "Identifier", name: idxTmp, binding: "local" as const, strategy: DYNAMIC },
+      };
+    }
+    return target;
   }
 
   emitStoreTarget(target: IRExpression): void {
@@ -617,27 +712,34 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         return;
       }
       if (this.s.locals.has(target.name)) {
-        if (this.s.staticNumberLocals.has(target.name)) {
-          this.s.emitUnboxDouble();
+        // Mapped arguments: write to $paramStore (the single source of truth)
+        if (this.s.usesMappedArguments && this.s.parameterIndices.has(target.name) && this.s.locals.has("$paramStore")) {
+          // Store to $paramStore[i] — this automatically syncs with arguments object
+          this.s.storeLocal(target.name); // keep local in sync too
+          this.s.loadLocal("$paramStore");
+          this.s.w.emit(`ldc.i4 ${this.s.parameterIndices.get(target.name)}`);
+          this.s.loadLocal(target.name);
+          this.s.w.emit(`stelem ${JSV}`);
+        } else {
+          if (this.s.staticNumberLocals.has(target.name)) {
+            this.s.emitUnboxDouble();
+          }
+          this.s.storeLocal(target.name);
         }
-        this.s.storeLocal(target.name);
         if (this.s.capturedVars.has(target.name) && this.s.locals.has("$env")) {
           this.s.loadLocal("$env");
           this.s.w.emit(`ldc.i4 ${this.s.capturedVars.get(target.name)}`);
           this.s.loadLocal(target.name);
           this.s.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
         }
-        // Mapped arguments sync: parameter assignment → arguments[i] update
-        if (this.s.parameterIndices.has(target.name) && this.s.locals.has("arguments")) {
-          this.s.loadLocal("arguments");
-          this.s.w.emit(`ldstr "${this.s.parameterIndices.get(target.name)}"`);
-          this.s.loadLocal(target.name);
-          if (this.s.staticNumberLocals.has(target.name)) {
-            this.s.emitBoxDouble();
-          }
-          this.s.emitSetPropAndPop();
-        }
       } else if (this.s.moduleVarNames.has(target.name)) {
+        // TDZ check for let/const writes: loading current value to check TDZ before storing
+        if (this.s.moduleTDZVars.has(target.name)) {
+          this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(target.name)}`);
+          this.s.w.emit(`ldstr "${escapeILString(target.name)}"`);
+          this.s.w.emit(`call ${JSV} ${JSV}::CheckTDZ(${JSV}, string)`);
+          this.s.w.emit(`pop`);
+        }
         this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(target.name)}`);
       } else {
         // Fallback: write to global scope (variable not captured or declared locally)
@@ -734,7 +836,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.s.w.emit(`${shortCircuit}:`);
   }
 
-  private emitObjectLiteral(expr: { properties: Array<{ key: string | IRExpression; value: IRExpression; isComputed: boolean; isSpread: boolean }> }): void {
+  private emitObjectLiteral(expr: { properties: Array<{ key: string | IRExpression; value: IRExpression; isComputed: boolean; isSpread: boolean; computedKey?: IRExpression | null }> }): void {
     // Count non-spread, non-accessor properties for capacity hint
     const propCount = expr.properties.filter(p => !p.isSpread && typeof p.key === "string"
         && !((p.key as string).startsWith("$getter$") || (p.key as string).startsWith("$setter$"))).length;
@@ -746,18 +848,28 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     }
 
     // Collect getters/setters by property name so we can pair them
-    const accessors = new Map<string, { getter?: any; setter?: any }>();
+    const accessors = new Map<string, { getter?: any; setter?: any; isComputed?: boolean; computedKey?: any }>();
     const normalProps: typeof expr.properties = [];
 
     for (const prop of expr.properties) {
       if (typeof prop.key === "string" && prop.key.startsWith("$getter$")) {
         const name = prop.key.slice(8);
         if (!accessors.has(name)) accessors.set(name, {});
-        accessors.get(name)!.getter = prop.value;
+        const entry = accessors.get(name)!;
+        entry.getter = prop.value;
+        if (prop.isComputed && prop.computedKey) {
+          entry.isComputed = true;
+          entry.computedKey = prop.computedKey;
+        }
       } else if (typeof prop.key === "string" && prop.key.startsWith("$setter$")) {
         const name = prop.key.slice(8);
         if (!accessors.has(name)) accessors.set(name, {});
-        accessors.get(name)!.setter = prop.value;
+        const entry = accessors.get(name)!;
+        entry.setter = prop.value;
+        if (prop.isComputed && prop.computedKey) {
+          entry.isComputed = true;
+          entry.computedKey = prop.computedKey;
+        }
       } else {
         normalProps.push(prop);
       }
@@ -809,7 +921,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     for (const [name, acc] of accessors) {
       this.s.w.emit(`dup`);
       this.s.emitWrapObject();
-      this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+      if (acc.isComputed && acc.computedKey) {
+        this.emit(acc.computedKey);
+      } else {
+        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+      }
       if (acc.getter) {
         this.emit(acc.getter);
       } else {
@@ -820,7 +936,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       } else {
         this.s.emitLoadUndefined();
       }
-      this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+      if (acc.isComputed && acc.computedKey) {
+        this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+      } else {
+        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+      }
     }
 
     // Wrap the final JSObject to JSValue
@@ -913,7 +1033,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.s.w.emit(`ldftn ${JSV} ${this.s.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
     this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
     this.s.w.emit(`ldstr "${escapeILString(expr.name ?? "")}"`);
-    this.s.w.emit(`ldc.i4 ${expr.params.length}`);
+    this.s.w.emit(`ldc.i4 ${expectedArgumentCount(expr.params)}`);
     this.s.emitNewJSFunctionFromStack();
 
     // Mark arrow functions as non-constructable

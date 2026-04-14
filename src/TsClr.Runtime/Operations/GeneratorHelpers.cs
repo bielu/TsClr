@@ -3,6 +3,17 @@ using TsClr.Runtime.CilBinding;
 namespace TsClr.Runtime.Operations;
 
 /// <summary>
+/// Internal exception used to implement generator return() — thrown from the yield
+/// function when the generator is being closed, so the body unwinds and any
+/// cleanup code (e.g. IteratorClose in destructuring) runs normally.
+/// </summary>
+internal class GeneratorReturnException : Exception
+{
+    public JSValue ReturnValue { get; }
+    public GeneratorReturnException(JSValue value) : base("generator return") => ReturnValue = value;
+}
+
+/// <summary>
 /// Generator support: provides a JSObject that implements the iterator protocol.
 /// Uses thread-based coroutines to lazily execute the generator body.
 /// The body only runs when .next() is called, pausing at each yield.
@@ -61,6 +72,9 @@ public static class GeneratorHelpers
         var started = false;
 
         var isReturnValue = false;
+        // When return() is called, this is set so the yield function throws GeneratorReturnException
+        var returnRequested = false;
+        var returnRequestValue = JSValue.Undefined;
         Exception? bodyException = null;
 
         // The yield function: called from the body to yield a value
@@ -71,6 +85,11 @@ public static class GeneratorHelpers
             isReturnValue = args.Length > 1 && args[1].ToBoolean();
             nextReady.Release();    // Signal that a value is ready
             if (!isReturnValue) bodyReady.Wait(); // Wait for next .next() call (unless returning)
+            // If return() was called while we were suspended, throw to unwind the body
+            if (returnRequested)
+            {
+                throw new GeneratorReturnException(returnRequestValue);
+            }
             return JSValue.Undefined;
         }, "$yield");
 
@@ -89,9 +108,13 @@ public static class GeneratorHelpers
                     bodyReady.Wait(); // Wait for first .next()
                     bodyFn.Call(thisArg, [JSValue.FromObject(yieldFn), genArgs]);
                 }
+                catch (GeneratorReturnException)
+                {
+                    // Normal generator return — body unwound successfully
+                }
                 catch (Exception ex)
                 {
-                    // Store the exception so .next() can re-throw it
+                    // Store the exception so .next()/.return() can re-throw it
                     bodyException = ex;
                 }
                 finally
@@ -148,12 +171,39 @@ public static class GeneratorHelpers
 
         iterator.DefineMethod("return", (_, args) =>
         {
-            done = true;
-            var result = realm.CreateObject();
-            result.TsClrSet("value", args.Length > 0 ? args[0] : JSValue.Undefined);
-            result.TsClrSet("done", JSValue.True);
-            // Unblock body thread if waiting
+            var returnValue = args.Length > 0 ? args[0] : JSValue.Undefined;
+
+            if (done || !started)
+            {
+                // Generator already completed or never started — just return
+                done = true;
+                var r = realm.CreateObject();
+                r.TsClrSet("value", returnValue);
+                r.TsClrSet("done", JSValue.True);
+                return r;
+            }
+
+            // Generator is suspended at a yield — signal it to throw
+            // GeneratorReturnException so the body unwinds. Any cleanup code
+            // (e.g. IteratorClose in destructuring) will run during unwinding.
+            returnRequested = true;
+            returnRequestValue = returnValue;
             try { bodyReady.Release(); } catch { }
+            nextReady.Wait(); // Wait for body to complete
+
+            // If the body threw a real exception during cleanup (not GeneratorReturnException),
+            // propagate it. GeneratorReturnException is caught in the body thread.
+            if (bodyException != null)
+            {
+                done = true;
+                var ex = bodyException;
+                bodyException = null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex).Throw();
+            }
+
+            var result = realm.CreateObject();
+            result.TsClrSet("value", returnValue);
+            result.TsClrSet("done", JSValue.True);
             return result;
         });
 

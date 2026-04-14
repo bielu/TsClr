@@ -11,7 +11,7 @@ import { DYNAMIC } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { LocalClassEmitter } from "./local-class-emitter";
 import { JSV, JSSTR, JSRT, JSFN, CLOSURE_ENV, FUNC3, JSEXCEPTION, ASYNC_HELPERS } from "./constants";
-import { EmitState, type StatementHandler } from "./emit-state";
+import { EmitState, type StatementHandler, expectedArgumentCount } from "./emit-state";
 
 export class StatementWriter implements StatementHandler {
   constructor(private s: EmitState) {}
@@ -45,8 +45,10 @@ export class StatementWriter implements StatementHandler {
         // For assignments in statement position, avoid dup+pop of large JSValue struct
         if (stmt.expression.kind === "Assignment" && (stmt.expression as any).op === "=") {
           const assign = stmt.expression as any;
+          // Per spec, LHS reference (base + key) must be evaluated BEFORE RHS value
+          const target = this.s.expressions.preEvaluateAssignmentTarget(assign.target);
           this.s.expressions.emit(assign.value);
-          this.s.expressions.emitStoreTarget(assign.target);
+          this.s.expressions.emitStoreTarget(target);
         } else {
           this.s.expressions.emit(stmt.expression);
           this.s.w.emit(`pop`);
@@ -273,7 +275,7 @@ export class StatementWriter implements StatementHandler {
     }
 
     // Detect per-iteration let scoping: is the init a let/const VarDecl that's captured?
-    const perIterationVars = this.getPerIterationVars(stmt.init);
+    const perIterationVars = this.getPerIterationVars(stmt.init, stmt.body);
     let perIterSavedSlots: Map<string, number> | null = null;
 
     if (stmt.init) this.emit(stmt.init);
@@ -384,18 +386,29 @@ export class StatementWriter implements StatementHandler {
     }
   }
 
-  /** Find variables declared in a for-init that are captured by closures in the body */
-  private getPerIterationVars(init: IRStatement | null): string[] {
-    if (!init) return [];
+  /** Find variables declared in a for-init or first body VarDecl that are captured by closures */
+  private getPerIterationVars(init: IRStatement | null, body?: IRStatement): string[] {
     const vars: string[] = [];
-    if (init.kind === "Block") {
-      for (const s of init.body) {
-        if (s.kind === "VarDecl" && s.declKind === "let" && this.s.capturedVars.has(s.name)) {
+    // Check init
+    if (init) {
+      if (init.kind === "Block") {
+        for (const s of init.body) {
+          if (s.kind === "VarDecl" && s.declKind === "let" && this.s.capturedVars.has(s.name)) {
+            vars.push(s.name);
+          }
+        }
+      } else if (init.kind === "VarDecl" && init.declKind === "let" && this.s.capturedVars.has(init.name)) {
+        vars.push(init.name);
+      }
+    }
+    // Also check body for let/const VarDecls (for-in lowering puts the loop var here)
+    if (body && body.kind === "Block") {
+      for (const s of (body as any).body) {
+        if (s.kind === "VarDecl" && (s.declKind === "let" || s.declKind === "const")
+            && this.s.capturedVars.has(s.name)) {
           vars.push(s.name);
         }
       }
-    } else if (init.kind === "VarDecl" && init.declKind === "let" && this.s.capturedVars.has(init.name)) {
-      vars.push(init.name);
     }
     return vars;
   }
@@ -590,7 +603,7 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`ldftn ${JSV} ${this.s.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
     this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
     this.s.w.emit(`ldstr "${escapeILString(fn.name)}"`);
-    this.s.w.emit(`ldc.i4 ${fn.params.length}`);
+    this.s.w.emit(`ldc.i4 ${expectedArgumentCount(fn.params)}`);
     this.s.emitNewJSFunctionFromStack();
 
     // If the function captures variables from the enclosing scope, set the ClosureEnv

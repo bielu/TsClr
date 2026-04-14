@@ -7,7 +7,7 @@ import type { IRModule, IRStatement, IRExpression, IRExport } from "../ir/nodes"
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, BOOTSTRAPPER, TSCLR_CONFIG, MODULE_RESOLVER } from "./constants";
-import { EmitState } from "./emit-state";
+import { EmitState, expectedArgumentCount } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
 import { ClassWriter } from "./class-writer";
 import { findCapturedVars } from "./closure-analysis";
@@ -79,6 +79,9 @@ export class AssemblyWriter {
 
     // Static fields for module-level variables
     const moduleVars = this.collectModuleVars(mod.body);
+    // Track let/const vars that need TDZ initialization
+    const tdzVars = this.collectTDZVars(mod.body);
+    this.s.moduleTDZVars = new Set(tdzVars);
     for (const stmt of mod.body) {
       if (stmt.kind === "FunctionDecl" && !moduleVars.includes(stmt.name)) {
         moduleVars.push(stmt.name);
@@ -132,9 +135,18 @@ export class AssemblyWriter {
     // Set module strict mode from IR (detected in lowering phase)
     this.s.isModuleStrict = mod.isStrict;
 
-    // Emit functions declared at module level
-    for (const stmt of mod.body) {
+    // Emit functions declared at module level.
+    // Deduplicate: when a function name appears multiple times (redeclaration),
+    // only emit the last one (JS hoisting semantics — last declaration wins).
+    const lastFuncDeclIndex = new Map<string, number>();
+    for (let i = 0; i < mod.body.length; i++) {
+      const stmt = mod.body[i];
+      if (stmt.kind === "FunctionDecl") lastFuncDeclIndex.set(stmt.name, i);
+    }
+    for (let i = 0; i < mod.body.length; i++) {
+      const stmt = mod.body[i];
       if (stmt.kind === "FunctionDecl") {
+        if (lastFuncDeclIndex.get(stmt.name) !== i) continue; // skip earlier redeclarations
         this.s.functions.emitModuleFunction(stmt);
       } else if (stmt.kind === "ClassDecl") {
         this.classWriter.emitClassAsFunction(stmt);
@@ -197,6 +209,11 @@ export class AssemblyWriter {
     for (const [propName, fieldName] of this.s.propertyNameConstants) {
       this.s.w.emit(`ldstr "${escapeILString(propName)}"`);
       this.s.w.emit(`stsfld string ${sanitizeName(className)}::${fieldName}`);
+    }
+    // Initialize let/const module vars with TDZ sentinel
+    for (const name of tdzVars) {
+      this.s.w.emit(`ldsfld ${JSV} ${JSV}::TDZ`);
+      this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(name)}`);
     }
     this.s.w.emit(`ret`);
     this.s.w.dedent();
@@ -270,25 +287,26 @@ export class AssemblyWriter {
         this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}(${JSV}, ${JSV}[])`);
         this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
         this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
-        this.s.w.emit(`ldc.i4 ${stmt.params.length}`);
+        this.s.w.emit(`ldc.i4 ${expectedArgumentCount(stmt.params)}`);
         this.s.emitNewJSFunctionFromStack();
         this.s.emitWrapObject();
         this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
       }
     }
 
-    // Register class constructors as module-level variables
+    // Emit class declarations and top-level statements in source order.
+    // Classes with computed property names must be registered at the point they
+    // appear so computed key expressions can reference preceding variables.
     const classReg = new ModuleClassRegistration(this.s, className);
-    for (const stmt of mod.body) {
-      if (stmt.kind === "ClassDecl") {
-        classReg.emitClassRegistration(stmt);
-      }
-    }
-    // Emit top-level statements (excluding function/class declarations)
     this.s.isInModuleInit = true;
     this.s.allowFloat64Promotion = true;
     for (const stmt of mod.body) {
-      if (stmt.kind !== "FunctionDecl" && stmt.kind !== "ClassDecl") {
+      if (stmt.kind === "FunctionDecl") {
+        // Already registered above
+        continue;
+      } else if (stmt.kind === "ClassDecl") {
+        classReg.emitClassRegistration(stmt as any);
+      } else {
         this.s.statements.emit(stmt);
       }
     }
@@ -465,6 +483,24 @@ export class AssemblyWriter {
         // where let/const should be block-scoped.
         for (const s of stmt.body) {
           if (s.kind === "VarDecl") addVar(s.name);
+        }
+      }
+    }
+    return vars;
+  }
+
+  /** Collect let/const module-level variable names that need TDZ initialization */
+  collectTDZVars(body: IRStatement[]): string[] {
+    const vars: string[] = [];
+    const seen = new Set<string>();
+    for (const stmt of body) {
+      if (stmt.kind === "VarDecl" && (stmt.declKind === "let" || stmt.declKind === "const")) {
+        if (!seen.has(stmt.name)) { seen.add(stmt.name); vars.push(stmt.name); }
+      } else if (stmt.kind === "Block") {
+        for (const s of stmt.body) {
+          if (s.kind === "VarDecl" && (s.declKind === "let" || s.declKind === "const")) {
+            if (!seen.has(s.name)) { seen.add(s.name); vars.push(s.name); }
+          }
         }
       }
     }

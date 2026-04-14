@@ -170,7 +170,7 @@ export class LocalClassEmitter {
           body: methodBody, isArrow: false, isGenerator: method.isGenerator ?? false,
           isAsync: method.isAsync ?? false, closureCaptures: methodCaptures, strategy: DYNAMIC,
         });
-        this.s.emitSetPropJSVAndPop();
+        this.s.emitSetPropNonEnumJSV();
       } else {
         this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
         this.s.expressions.emit({
@@ -257,9 +257,9 @@ export class LocalClassEmitter {
           isAsync: sm.isAsync ?? false, closureCaptures: [], strategy: DYNAMIC,
         });
         if (sm.isComputed && sm.computedKey) {
-          this.s.emitSetPropJSVAndPop();
+          this.s.emitSetPropNonEnumJSV();
         } else {
-          this.s.emitSetPropAndPop();
+          this.s.emitSetPropNonEnum();
         }
       }
 

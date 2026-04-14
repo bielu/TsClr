@@ -336,6 +336,12 @@ async function main(): Promise<void> {
   console.log(`Total:   ${tests.length}`);
   console.log(`Pass rate: ${((passed / (passed + failed)) * 100).toFixed(1)}%`);
 
+  // Dump all failures to file for analysis
+  if (failures.length > 0 && process.env.DUMP_FAILURES) {
+    const fs2 = require("fs");
+    fs2.writeFileSync("/tmp/test262-all-failures.txt", failures.map((f: any) => `${f.file}\t${(f.error || "").substring(0, 200)}`).join("\n"));
+  }
+
   if (failures.length > 0) {
     // Group failures by error pattern
     const errorGroups = new Map<string, number>();

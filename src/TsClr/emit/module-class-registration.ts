@@ -10,7 +10,7 @@ import { DYNAMIC } from "../ir/nodes";
 import { rewriteSuperCalls } from "./super-rewriter";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, REALM, FUNC3 } from "./constants";
-import { EmitState } from "./emit-state";
+import { EmitState, expectedArgumentCount } from "./emit-state";
 
 const GLOBAL_NAMES = new Set([
   "console", "Math", "globalThis", "undefined", "NaN", "Infinity",
@@ -41,6 +41,14 @@ export class ModuleClassRegistration {
     this.s.emitWrapObject();
     this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
 
+    // Set C.prototype.constructor = C (non-enumerable, per ES spec)
+    this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+    this.s.w.emit(`ldstr "prototype"`);
+    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+    this.s.w.emit(`ldstr "constructor"`);
+    this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+    this.s.w.emit(`call void ${JSV}::SetPropNonEnum(${JSV}, string, ${JSV})`);
+
     this.emitStaticProperties(stmt, className);
     this.emitPrototypeMethods(stmt, className);
     this.emitDecorators(stmt, className);
@@ -50,7 +58,8 @@ export class ModuleClassRegistration {
     const { normalMethods, accessors } = this.separateAccessors(stmt.staticMethods);
 
     for (const sm of normalMethods) {
-      const smLambda = `$static_${stmt.name}_${sm.name}_${this.s.functionCounter++}`;
+      const safeName = sm.name.replace(/[^a-zA-Z0-9_]/g, '_');
+      const smLambda = `$static_${stmt.name}_${safeName}_${this.s.functionCounter++}`;
       this.s.pendingFunctions.push({
         name: smLambda,
         decl: {
@@ -71,13 +80,13 @@ export class ModuleClassRegistration {
       this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(smLambda)}(${JSV}, ${JSV}[])`);
       this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
       this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
-      this.s.w.emit(`ldc.i4 ${sm.params.length}`);
+      this.s.w.emit(`ldc.i4 ${expectedArgumentCount(sm.params)}`);
       this.s.emitNewJSFunctionFromStack();
       this.s.emitWrapObject();
       if (sm.isComputed && sm.computedKey) {
-        this.s.emitSetPropJSVAndPop();
+        this.s.emitSetPropNonEnumJSV();
       } else {
-        this.s.emitSetPropAndPop();
+        this.s.emitSetPropNonEnum();
       }
     }
 
@@ -171,8 +180,10 @@ export class ModuleClassRegistration {
     this.s.w.emit(`ldstr "prototype"`);
     this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
 
-    for (const method of stmt.methods) {
-      if (method.name.startsWith("$getter$") || method.name.startsWith("$setter$")) continue;
+    // Separate prototype accessors from normal methods
+    const { normalMethods: protoNormal, accessors: protoAccessors } = this.separateAccessors(stmt.methods);
+
+    for (const method of protoNormal) {
       const safeName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
       const protoLambda = `$proto_${stmt.name}_${safeName}_${this.s.functionCounter++}`;
       const methodBody = stmt.superClass && stmt.superClass.kind === "Identifier"
@@ -187,15 +198,68 @@ export class ModuleClassRegistration {
       });
 
       this.s.w.emit(`dup`);
-      this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+      if (method.isComputed && method.computedKey) {
+        this.s.expressions.emit(method.computedKey);
+      } else {
+        this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
+      }
       this.s.w.emit(`ldnull`);
       this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(protoLambda)}(${JSV}, ${JSV}[])`);
       this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
       this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
-      this.s.w.emit(`ldc.i4 ${method.params.length}`);
+      this.s.w.emit(`ldc.i4 ${expectedArgumentCount(method.params)}`);
       this.s.emitNewJSFunctionFromStack();
       this.s.emitWrapObject();
-      this.s.emitSetPropNonEnum();
+      if (method.isComputed && method.computedKey) {
+        this.s.emitSetPropNonEnumJSV();
+      } else {
+        this.s.emitSetPropNonEnum();
+      }
+    }
+
+    // Prototype accessor properties
+    for (const [name, acc] of protoAccessors) {
+      const isComputedAcc = !!(acc.getter?.isComputed || acc.setter?.isComputed);
+      const computedKey = acc.getter?.computedKey || acc.setter?.computedKey;
+
+      // Load prototype for DefineAccessor
+      this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
+      this.s.w.emit(`ldstr "prototype"`);
+      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      if (isComputedAcc && computedKey) {
+        this.s.expressions.emit(computedKey);
+      } else {
+        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+      }
+
+      for (const type of ["getter", "setter"] as const) {
+        const accMethod = acc[type];
+        if (accMethod) {
+          const lambdaName = `$proto_${stmt.name}_${type === "getter" ? "get" : "set"}_${name.replace(/[^a-zA-Z0-9_]/g, '_')}_${this.s.functionCounter++}`;
+          this.s.pendingFunctions.push({
+            name: lambdaName,
+            decl: {
+              kind: "FunctionDecl", name: lambdaName, params: accMethod.params, body: accMethod.body,
+              isArrow: false, isGenerator: false, isAsync: false, closureCaptures: [], strategy: DYNAMIC,
+            }
+          });
+          this.s.w.emit(`ldnull`);
+          this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
+          this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+          this.s.w.emit(`ldstr "${type === "getter" ? "get" : "set"} ${escapeILString(name)}"`);
+          this.s.w.emit(`ldc.i4.${type === "getter" ? "0" : "1"}`);
+          this.s.emitNewJSFunctionFromStack();
+          this.s.emitWrapObject();
+        } else {
+          this.s.emitLoadUndefined();
+        }
+      }
+
+      if (isComputedAcc && computedKey) {
+        this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+      } else {
+        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+      }
     }
     this.s.w.emit(`pop`);
   }

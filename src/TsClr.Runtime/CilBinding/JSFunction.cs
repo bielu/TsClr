@@ -13,9 +13,30 @@ public class JSFunction : JSObject
 
     public string FunctionName { get; }
     public int Length { get; }
-    public bool IsArrow { get; set; }
+    private bool _isArrow;
+    public bool IsArrow
+    {
+        get => _isArrow;
+        set
+        {
+            _isArrow = value;
+            if (value)
+            {
+                // Arrow functions don't have .prototype (ES §14.2.17)
+                Properties.Remove("prototype");
+            }
+        }
+    }
 
     public ClosureEnv? ClosureEnv { get; set; }
+    /// <summary>Lexically bound `this` for arrow functions</summary>
+    public JSValue? BoundThisValue { get; set; }
+
+    /// <summary>Thread-local current callee for arguments.callee support</summary>
+    [ThreadStatic] public static JSFunction? CurrentCallee;
+
+    /// <summary>Thread-local new.target value: the constructor function when called with new, undefined otherwise</summary>
+    [ThreadStatic] public static JSValue CurrentNewTarget;
 
     [ThreadStatic] private static JSValue[]? _buf1;
     [ThreadStatic] private static JSValue[]? _buf2;
@@ -29,8 +50,8 @@ public class JSFunction : JSObject
         _callTarget = callTarget;
         FunctionName = name;
         Length = length;
-        Properties["name"] = PropertyDescriptor.Data(JSValue.FromString(name), writable: false, enumerable: false, configurable: true);
         Properties["length"] = PropertyDescriptor.Data(JSValue.FromDouble(length), writable: false, enumerable: false, configurable: true);
+        Properties["name"] = PropertyDescriptor.Data(JSValue.FromString(name), writable: false, enumerable: false, configurable: true);
 
         // Set Function.prototype for call/apply/bind support
         try {
@@ -40,6 +61,7 @@ public class JSFunction : JSObject
         // Every non-arrow function gets a .prototype property (ES spec §10.2.5)
         // with a .constructor back-reference
         var proto = new JSObject();
+        try { proto.Prototype = Realm.Current.ObjectPrototype; } catch { /* Realm not yet initialized */ }
         proto.DefineOwnProperty("constructor", PropertyDescriptor.Data(
             JSValue.FromObject(this), writable: true, enumerable: false, configurable: true));
         Properties["prototype"] = PropertyDescriptor.Data(
@@ -57,70 +79,110 @@ public class JSFunction : JSObject
 
     public JSValue Call(JSValue thisArg, JSValue[] args)
     {
+        var effectiveThis = _isArrow && BoundThisValue.HasValue ? BoundThisValue.Value : thisArg;
+        var prevCallee = CurrentCallee;
+        var prevNewTarget = CurrentNewTarget;
+        CurrentCallee = this;
+        if (!_isArrow) CurrentNewTarget = JSValue.Undefined;
         if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
-        try { return _callTarget(thisArg, args); }
-        finally { if (ClosureEnv != null) ClosureEnv.Pop(); }
+        try { return _callTarget(effectiveThis, args); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
     }
 
     public JSValue Call(JSValue thisArg)
     {
+        var effectiveThis = _isArrow && BoundThisValue.HasValue ? BoundThisValue.Value : thisArg;
+        var prevCallee = CurrentCallee;
+        var prevNewTarget = CurrentNewTarget;
+        CurrentCallee = this;
+        if (!_isArrow) CurrentNewTarget = JSValue.Undefined;
         if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
-        try { return _callTarget(thisArg, Array.Empty<JSValue>()); }
-        finally { if (ClosureEnv != null) ClosureEnv.Pop(); }
+        try { return _callTarget(effectiveThis, Array.Empty<JSValue>()); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
     }
 
     public JSValue Call(JSValue thisArg, JSValue arg0)
     {
         var buf = _buf1 ??= new JSValue[1];
         buf[0] = arg0;
+        var effectiveThis = _isArrow && BoundThisValue.HasValue ? BoundThisValue.Value : thisArg;
+        var prevCallee = CurrentCallee;
+        var prevNewTarget = CurrentNewTarget;
+        CurrentCallee = this;
+        if (!_isArrow) CurrentNewTarget = JSValue.Undefined;
         if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
-        try { return _callTarget(thisArg, buf); }
-        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; }
+        try { return _callTarget(effectiveThis, buf); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
     }
 
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1)
     {
         var buf = _buf2 ??= new JSValue[2];
         buf[0] = arg0; buf[1] = arg1;
+        var effectiveThis = _isArrow && BoundThisValue.HasValue ? BoundThisValue.Value : thisArg;
+        var prevCallee = CurrentCallee;
+        var prevNewTarget = CurrentNewTarget;
+        CurrentCallee = this;
+        if (!_isArrow) CurrentNewTarget = JSValue.Undefined;
         if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
-        try { return _callTarget(thisArg, buf); }
-        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; }
+        try { return _callTarget(effectiveThis, buf); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
     }
 
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2)
     {
         var buf = _buf3 ??= new JSValue[3];
         buf[0] = arg0; buf[1] = arg1; buf[2] = arg2;
+        var effectiveThis = _isArrow && BoundThisValue.HasValue ? BoundThisValue.Value : thisArg;
+        var prevCallee = CurrentCallee;
+        var prevNewTarget = CurrentNewTarget;
+        CurrentCallee = this;
+        if (!_isArrow) CurrentNewTarget = JSValue.Undefined;
         if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
-        try { return _callTarget(thisArg, buf); }
-        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; }
+        try { return _callTarget(effectiveThis, buf); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
     }
 
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3)
     {
         var buf = _buf4 ??= new JSValue[4];
         buf[0] = arg0; buf[1] = arg1; buf[2] = arg2; buf[3] = arg3;
+        var effectiveThis = _isArrow && BoundThisValue.HasValue ? BoundThisValue.Value : thisArg;
+        var prevCallee = CurrentCallee;
+        var prevNewTarget = CurrentNewTarget;
+        CurrentCallee = this;
+        if (!_isArrow) CurrentNewTarget = JSValue.Undefined;
         if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
-        try { return _callTarget(thisArg, buf); }
-        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; }
+        try { return _callTarget(effectiveThis, buf); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
     }
 
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3, JSValue arg4)
     {
         var buf = _buf5 ??= new JSValue[5];
         buf[0] = arg0; buf[1] = arg1; buf[2] = arg2; buf[3] = arg3; buf[4] = arg4;
+        var effectiveThis = _isArrow && BoundThisValue.HasValue ? BoundThisValue.Value : thisArg;
+        var prevCallee = CurrentCallee;
+        var prevNewTarget = CurrentNewTarget;
+        CurrentCallee = this;
+        if (!_isArrow) CurrentNewTarget = JSValue.Undefined;
         if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
-        try { return _callTarget(thisArg, buf); }
-        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; buf[4] = default; }
+        try { return _callTarget(effectiveThis, buf); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; buf[4] = default; CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
     }
 
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3, JSValue arg4, JSValue arg5)
     {
         var buf = _buf6 ??= new JSValue[6];
         buf[0] = arg0; buf[1] = arg1; buf[2] = arg2; buf[3] = arg3; buf[4] = arg4; buf[5] = arg5;
+        var effectiveThis = _isArrow && BoundThisValue.HasValue ? BoundThisValue.Value : thisArg;
+        var prevCallee = CurrentCallee;
+        var prevNewTarget = CurrentNewTarget;
+        CurrentCallee = this;
+        if (!_isArrow) CurrentNewTarget = JSValue.Undefined;
         if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
-        try { return _callTarget(thisArg, buf); }
-        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; buf[4] = default; buf[5] = default; }
+        try { return _callTarget(effectiveThis, buf); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; buf[4] = default; buf[5] = default; CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
     }
 
     public JSValue Construct(JSValue[] args, JSValue? newTarget = null)
@@ -128,15 +190,26 @@ public class JSFunction : JSObject
         if (IsArrow)
             throw new JSTypeError($"{(string.IsNullOrEmpty(FunctionName) ? "(intermediate value)" : FunctionName)} is not a constructor");
 
+        var effectiveNewTarget = newTarget ?? JSValue.FromObject(this);
+
         if (_constructTarget != null)
-            return _constructTarget(args, newTarget ?? JSValue.FromObject(this));
+            return _constructTarget(args, effectiveNewTarget);
 
         var obj = new JSObject();
         var proto = TsClrGet("prototype");
         if (proto.Type == JSType.Object)
             obj.Prototype = proto.AsObject();
 
-        var result = Call(JSValue.FromObject(obj), args);
+        // Call the function body directly (not via Call()) so we can control CurrentNewTarget
+        var prevCallee = CurrentCallee;
+        var prevNewTarget = CurrentNewTarget;
+        CurrentCallee = this;
+        CurrentNewTarget = effectiveNewTarget;
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
+        JSValue result;
+        try { result = _callTarget(JSValue.FromObject(obj), args); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
+
         if (result.Type == JSType.Object) return result;
         return JSValue.FromObject(obj);
     }

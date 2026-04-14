@@ -30,8 +30,9 @@ public static partial class JSRuntime
         // Iterator protocol — try Symbol.iterator first
         var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
         var iteratorFn = source.IsObject ? source.TsClrGet(iterKey) : JSValue.Undefined;
-        if (!iteratorFn.IsNullOrUndefined && !iteratorFn.IsCallable)
-            throw new CilBinding.JSTypeError("object is not iterable (Symbol.iterator is not callable)");
+        // If Symbol.iterator is not undefined but not callable, throw TypeError
+        if (iteratorFn.Type != JSType.Undefined && !iteratorFn.IsCallable)
+            throw new CilBinding.JSTypeError($"{source.ToStringJS()} is not iterable");
         if (iteratorFn.IsCallable)
         {
             // Has Symbol.iterator — call it and iterate (let errors propagate)
@@ -99,11 +100,16 @@ public static partial class JSRuntime
 
     /// <summary>DefineAccessor with a JSValue key (for computed property names)</summary>
     public static void DefineAccessorJSV(JSValue obj, JSValue key, JSValue getter, JSValue setter)
-        => DefineAccessor(obj, key.ToStringJS(), getter, setter);
+        => DefineAccessor(obj, JSObject.ToPropertyKey(key), getter, setter);
 
     // === Arguments object ===
     public static JSValue CreateArgumentsObject(JSValue[] args)
-        => CreateArgumentsObjectWithCallee(args, JSValue.Undefined);
+    {
+        var callee = JSFunction.CurrentCallee != null
+            ? JSValue.FromObject(JSFunction.CurrentCallee)
+            : JSValue.Undefined;
+        return CreateArgumentsObjectWithCallee(args, callee);
+    }
 
     public static JSValue CreateArgumentsObjectWithCallee(JSValue[] args, JSValue callee)
     {
@@ -116,6 +122,41 @@ public static partial class JSRuntime
         obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
         obj.DefineOwnProperty("callee", PropertyDescriptor.Data(callee, writable: true, enumerable: false, configurable: true));
         // Symbol.iterator — use Array.prototype[Symbol.iterator] per spec
+        var iterKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+        var arrayIterator = realm.ArrayPrototype.GetOwnPropertyDescriptor(iterKey);
+        if (arrayIterator?.Value != null)
+            obj.DefineOwnProperty(iterKey, PropertyDescriptor.Data(arrayIterator.Value.Value, writable: true, enumerable: false, configurable: true));
+        return JSValue.FromObject(obj);
+    }
+
+    /// <summary>
+    /// Create a mapped arguments object (ES §10.4.4) with bidirectional parameter aliasing.
+    /// The paramStore array is shared between the arguments object and the function's parameter locals.
+    /// </summary>
+    public static JSValue CreateMappedArgumentsObject(JSValue[] args, JSValue[] paramStore)
+    {
+        var realm = Environment.Realm.Current;
+        var mappedCount = paramStore.Length;
+        var obj = new MappedArgumentsObject(paramStore, mappedCount);
+        obj.Prototype = realm.ObjectPrototype;
+
+        // Initialize properties from args (which may be longer than paramStore for extra args)
+        for (var i = 0; i < args.Length; i++)
+        {
+            obj.DefineOwnProperty(i.ToString(), PropertyDescriptor.Data(args[i], writable: true, enumerable: true, configurable: true));
+        }
+        // Also ensure paramStore is initialized from args for mapped indices
+        for (var i = 0; i < mappedCount && i < args.Length; i++)
+        {
+            paramStore[i] = args[i];
+        }
+
+        var callee = JSFunction.CurrentCallee != null
+            ? JSValue.FromObject(JSFunction.CurrentCallee)
+            : JSValue.Undefined;
+        obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
+        obj.DefineOwnProperty("callee", PropertyDescriptor.Data(callee, writable: true, enumerable: false, configurable: true));
+        // Symbol.iterator
         var iterKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
         var arrayIterator = realm.ArrayPrototype.GetOwnPropertyDescriptor(iterKey);
         if (arrayIterator?.Value != null)
@@ -164,6 +205,16 @@ public static partial class JSRuntime
             var current = jsObj;
             while (current != null)
             {
+                // For arrays, include numeric indices first (they're stored in _elements, not Properties)
+                if (current is JSArray currentArr)
+                {
+                    for (var i = 0; i < currentArr.ArrayLength; i++)
+                    {
+                        var indexKey = i.ToString();
+                        if (seen.Add(indexKey))
+                            arr.Push(JSValue.FromString(indexKey));
+                    }
+                }
                 foreach (var key in current.OwnPropertyKeys())
                 {
                     if (key.StartsWith("@@sym:")) continue; // Skip symbol keys
@@ -183,18 +234,19 @@ public static partial class JSRuntime
     {
         var realm = Environment.Realm.Current;
         var result = realm.CreateObject();
+
+        var exclude = new HashSet<string>();
+        if (excludeKeys.AsArray() is { } exArr)
+        {
+            for (var i = 0; i < exArr.ArrayLength; i++)
+            {
+                var key = exArr.GetIndex(i);
+                exclude.Add(key.ToStringJS());
+            }
+        }
+
         if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj)
         {
-            var exclude = new HashSet<string>();
-            if (excludeKeys.AsArray() is { } exArr)
-            {
-                for (var i = 0; i < exArr.ArrayLength; i++)
-                {
-                    var key = exArr.GetIndex(i);
-                    exclude.Add(key.ToStringJS());
-                }
-            }
-
             foreach (var key in sourceObj.OwnPropertyKeys())
             {
                 if (exclude.Contains(key)) continue;
@@ -206,6 +258,19 @@ public static partial class JSRuntime
                 }
             }
         }
+        else if (source.Type == JSType.String)
+        {
+            // String primitives have indexed character properties (enumerable own)
+            var str = source.ToStringJS();
+            for (var i = 0; i < str.Length; i++)
+            {
+                var key = i.ToString();
+                if (exclude.Contains(key)) continue;
+                result.TsClrSet(key, JSValue.FromString(str[i].ToString()));
+            }
+        }
+        // Number, Boolean, Symbol primitives have no own enumerable properties → result stays empty
+
         return result;
     }
 
@@ -214,7 +279,7 @@ public static partial class JSRuntime
     {
         // Check for Symbol.iterator method first
         var symbolIteratorMethod = iterable.TsClrGet(JSValue.FromSymbol(JSSymbol.Iterator));
-        if (!symbolIteratorMethod.IsNullOrUndefined && !symbolIteratorMethod.IsCallable)
+        if (symbolIteratorMethod.Type != JSType.Undefined && !symbolIteratorMethod.IsCallable)
             throw new CilBinding.JSTypeError($"{iterable.ToStringJS()} is not iterable");
         if (symbolIteratorMethod.IsCallable)
         {
@@ -301,6 +366,25 @@ public static partial class JSRuntime
         return JSValue.Undefined;
     }
 
+    /// <summary>
+    /// IteratorClose that suppresses its own errors. Used in finally blocks where
+    /// a body error may already be in flight. Per ES spec, when the body threw,
+    /// IteratorClose errors are suppressed and the original body error propagates.
+    /// </summary>
+    public static JSValue IteratorCloseSafe(JSValue iterator)
+    {
+        try
+        {
+            return IteratorClose(iterator);
+        }
+        catch
+        {
+            // Suppress — if we're in a finally block with an active exception,
+            // the runtime will propagate the original exception, not this one.
+            return JSValue.Undefined;
+        }
+    }
+
     /// <summary>Collect remaining iterator values into an array (for rest destructuring).</summary>
     public static JSValue IteratorRest(JSValue iterator)
     {
@@ -319,6 +403,25 @@ public static partial class JSRuntime
 
     // === Object property copying (for class inheritance super() calls) ===
     public static void CopyProperties(JSObject target, JSValue source)
+    {
+        if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj)
+        {
+            // Use OwnPropertyKeys() to get ES spec [[OwnPropertyKeys]] order:
+            // integer indices (ascending), then string keys (insertion order), then symbols
+            foreach (var key in sourceObj.OwnPropertyKeys())
+            {
+                var desc = sourceObj.GetOwnPropertyDescriptor(key);
+                // Object spread only copies enumerable own properties (ES §14.18.1 CopyDataProperties)
+                if (desc is not { Enumerable: true }) continue;
+                // Use TsClrGet to invoke getters
+                var value = sourceObj.TsClrGet(key);
+                target.DefineOwnProperty(key, PropertyDescriptor.Data(value));
+            }
+        }
+    }
+
+    /// <summary>Copy ALL own properties (including non-enumerable) for class inheritance</summary>
+    public static void CopyAllProperties(JSObject target, JSValue source)
     {
         if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj)
         {
@@ -344,7 +447,7 @@ public static partial class JSRuntime
     public static void CopyPropertiesFromJSValue(JSValue target, JSValue source)
     {
         if (target.Type == JSType.Object && target.AsObject() is JSObject targetObj)
-            CopyProperties(targetObj, source);
+            CopyAllProperties(targetObj, source);
     }
 
     // === Object.setPrototypeOf (static helper for emitter) ===

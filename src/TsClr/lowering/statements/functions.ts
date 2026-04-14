@@ -1,7 +1,7 @@
 import * as ts from "typescript";
 import type { IRStatement } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
-import { DYNAMIC } from "../lowerer";
+import { DYNAMIC, hasStrictDirective } from "../lowerer";
 import { wrapReturnsInPromise } from "../async-helpers";
 
 export const functionDeclarationLowerer: StatementLowerer = {
@@ -13,11 +13,8 @@ export const functionDeclarationLowerer: StatementLowerer = {
     const isGenerator = !!fn.asteriskToken;
 
     // Detect strict mode BEFORE lowering body so inner functions inherit it
-    const hasOwnStrict = fn.body && fn.body.statements.length > 0
-      && ts.isExpressionStatement(fn.body.statements[0])
-      && ts.isStringLiteral(fn.body.statements[0].expression)
-      && fn.body.statements[0].expression.text === "use strict";
-    const isStrict = ctx.isStrictContext || !!hasOwnStrict;
+    const hasOwnStrict = fn.body ? hasStrictDirective(fn.body.statements) : false;
+    const isStrict = ctx.isStrictContext || hasOwnStrict;
 
     // Temporarily set strict context for body lowering
     const prevStrict = ctx.isStrictContext;

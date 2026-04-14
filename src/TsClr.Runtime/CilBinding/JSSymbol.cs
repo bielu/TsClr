@@ -14,7 +14,11 @@ public class JSSymbol
     {
         SymbolId = Interlocked.Increment(ref _nextId);
         Description = description;
+        _allSymbols[SymbolId] = this;
     }
+
+    // All symbols by ID (for getOwnPropertySymbols)
+    private static readonly Dictionary<long, JSSymbol> _allSymbols = new();
 
     public bool ToBoolean() => true;
     public double ToNumber() => throw new JSTypeError("Cannot convert a Symbol value to a number");
@@ -41,10 +45,11 @@ public class JSSymbol
         [AsyncDispose.SymbolId] = AsyncDispose,
     };
 
-    /// <summary>Look up a symbol by its numeric ID. Returns null if not a well-known or registered symbol.</summary>
+    /// <summary>Look up a symbol by its numeric ID.</summary>
     public static JSSymbol? GetById(long id)
     {
-        if (_wellKnown.TryGetValue(id, out var sym)) return sym;
+        if (_allSymbols.TryGetValue(id, out var sym)) return sym;
+        if (_wellKnown.TryGetValue(id, out sym)) return sym;
         foreach (var kv in _registry)
             if (kv.Value.SymbolId == id) return kv.Value;
         return null;

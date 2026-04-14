@@ -1,3 +1,5 @@
+using TsClr.Runtime.Operations;
+
 namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
@@ -51,10 +53,10 @@ public class JSObject
             return (JSValue)pv;
 
         // 1. Check @@toPrimitive first (ES §7.1.1)
+        // Use TsClrGet (which invokes accessor getters) rather than
+        // GetOwnPropertyDescriptor?.Value (which skips them).
         var toPrimKey = "@@sym:" + JSSymbol.ToPrimitive.SymbolId;
-        var exoticToPrim = GetOwnPropertyDescriptor(toPrimKey)?.Value ?? JSValue.Undefined;
-        if (exoticToPrim.IsNullOrUndefined && Prototype != null)
-            exoticToPrim = Prototype.TsClrGet(toPrimKey);
+        var exoticToPrim = TsClrGet(toPrimKey);
         if (!exoticToPrim.IsNullOrUndefined)
         {
             if (!exoticToPrim.IsCallable)
@@ -222,26 +224,81 @@ public class JSObject
     // === Own property operations ===
     internal OrderedDictionary<string, PropertyDescriptor> GetProperties() => Properties;
 
-    public PropertyDescriptor? GetOwnPropertyDescriptor(string key)
+    public virtual PropertyDescriptor? GetOwnPropertyDescriptor(string key)
     {
         Properties.TryGetValue(key, out var desc);
         return desc;
     }
 
-    public bool DefineOwnProperty(string key, PropertyDescriptor desc)
+    public virtual bool DefineOwnProperty(string key, PropertyDescriptor desc)
     {
-        // If property already exists, merge: only overwrite fields explicitly set in desc
-        if (Properties.TryGetValue(key, out var existing) && desc.IsPartial)
+        if (Properties.TryGetValue(key, out var existing))
         {
-            if (desc.Value != null) existing.Value = desc.Value;
-            if (desc.HasWritable) existing.Writable = desc.Writable;
-            if (desc.HasEnumerable) existing.Enumerable = desc.Enumerable;
-            if (desc.HasConfigurable) existing.Configurable = desc.Configurable;
-            if (desc.Getter != null) existing.Getter = desc.Getter;
-            if (desc.Setter != null) existing.Setter = desc.Setter;
+            // ES §9.1.6.3 ValidateAndApplyPropertyDescriptor
+            if (!existing.Configurable)
+            {
+                // Cannot make non-configurable → configurable
+                if (desc.HasConfigurable && desc.Configurable) return false;
+                // Cannot change enumerable of non-configurable
+                if (desc.HasEnumerable && desc.Enumerable != existing.Enumerable) return false;
+
+                if (desc.IsAccessorDescriptor)
+                {
+                    // Cannot convert data → accessor for non-configurable
+                    if (!existing.IsAccessorDescriptor) return false;
+                    // Cannot change getter/setter of non-configurable accessor
+                    if (desc.Getter != null && desc.Getter != existing.Getter) return false;
+                    if (desc.Setter != null && desc.Setter != existing.Setter) return false;
+                }
+                else if (existing.IsAccessorDescriptor)
+                {
+                    // Cannot convert accessor → data for non-configurable
+                    if (desc.Value != null || desc.HasWritable) return false;
+                }
+                else
+                {
+                    // Both are data descriptors
+                    if (!existing.Writable)
+                    {
+                        // Cannot make non-writable → writable on non-configurable
+                        if (desc.HasWritable && desc.Writable) return false;
+                        // Cannot change value of non-configurable non-writable
+                        if (desc.Value != null)
+                        {
+                            // Check SameValue
+                            var oldVal = existing.Value ?? JSValue.Undefined;
+                            var newVal = desc.Value.Value;
+                            if (!JSRuntime.SameValue(oldVal, newVal)) return false;
+                        }
+                    }
+                }
+            }
+
+            // Apply changes — always merge into existing descriptor
+            if (desc.IsAccessorDescriptor && !existing.IsAccessorDescriptor)
+            {
+                // Converting data to accessor — clear data fields
+                existing.Value = null;
+                existing.Writable = false;
+                existing.HasWritable = false;
+                if (desc.Getter != null) existing.Getter = desc.Getter;
+                if (desc.Setter != null) existing.Setter = desc.Setter;
+                if (desc.HasEnumerable) existing.Enumerable = desc.Enumerable;
+                if (desc.HasConfigurable) existing.Configurable = desc.Configurable;
+            }
+            else
+            {
+                if (desc.Value != null) existing.Value = desc.Value;
+                if (desc.HasWritable) existing.Writable = desc.Writable;
+                if (desc.HasEnumerable) existing.Enumerable = desc.Enumerable;
+                if (desc.HasConfigurable) existing.Configurable = desc.Configurable;
+                if (desc.Getter != null) existing.Getter = desc.Getter;
+                if (desc.Setter != null) existing.Setter = desc.Setter;
+            }
         }
         else
         {
+            if (!Extensible) return false;
             // For new properties via Object.defineProperty, unspecified attributes
             // default to false per ES spec §6.2.6
             if (desc.IsPartial)

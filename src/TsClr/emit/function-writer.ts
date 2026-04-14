@@ -5,8 +5,8 @@
 
 import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
 import { ILWriter, sanitizeName } from "./il-writer";
-import { JSV, JSRT, CLOSURE_ENV } from "./constants";
-import { EmitState, type FunctionHandler } from "./emit-state";
+import { JSV, JSRT, JSFN, CLOSURE_ENV } from "./constants";
+import { EmitState, type FunctionHandler, referencesArguments } from "./emit-state";
 import { findCapturedVars, hasNestedFunctions } from "./closure-analysis";
 
 export class FunctionWriter implements FunctionHandler {
@@ -26,6 +26,9 @@ export class FunctionWriter implements FunctionHandler {
     const parentDisableFloat64 = this.s.disableFloat64Promotion;
     const parentFunctionStrict = this.s.isCurrentFunctionStrict;
     const parentParameterIndices = this.s.parameterIndices;
+    const parentUsesMappedArgs = this.s.usesMappedArguments;
+    const parentConstLocals = this.s.constLocals;
+    this.s.constLocals = new Set();
     this.s.currentFunctionName = fn.name;
     this.s.isCurrentFunctionStrict = !!fn.isStrict;
     this.s.disableFloat64Promotion = fn.isAsync || fn.isGenerator;
@@ -60,9 +63,19 @@ export class FunctionWriter implements FunctionHandler {
         }
       }
 
+      // Early check for mapped arguments (needed before param type decisions)
+      // ES §9.2.12: mapped args only when strict=false, arrow=false, simpleParameterList=true
+      // Simple parameter list = no defaults, no destructuring, no rest
+      const nonRestParams = fn.params.filter(p => !p.isRest);
+      const isSimpleParams = fn.params.every(p => !p.isRest && !p.defaultValue && !p.name.startsWith("$p"));
+      const needsMappedArgs = !fn.isArrow && !fn.isStrict && isSimpleParams
+        && nonRestParams.length > 0 && referencesArguments(fn.body);
+      this.s.usesMappedArguments = needsMappedArgs;
+
       // Reserve locals for parameters — promote typed number params to float64
+      // Skip float64 promotion for mapped arguments (paramStore uses JSValue[])
       for (const p of fn.params) {
-        if (this.s.canPromoteToFloat64(p.name, p.strategy) && !p.isRest) {
+        if (!needsMappedArgs && this.s.canPromoteToFloat64(p.name, p.strategy) && !p.isRest) {
           this.s.addLocal(p.name, "float64");
           this.s.staticNumberLocals.add(p.name);
         } else {
@@ -85,6 +98,14 @@ export class FunctionWriter implements FunctionHandler {
       }
       this.s.storeLocal("this");
 
+      // Initialize $newTarget for non-arrow functions from JSFunction.CurrentNewTarget
+      // Arrow functions inherit $newTarget from enclosing scope via closure capture
+      if (!fn.isArrow) {
+        if (!this.s.locals.has("$newTarget")) this.s.addLocal("$newTarget", JSV);
+        this.s.w.emit(`ldsfld ${JSV} ${JSFN}::CurrentNewTarget`);
+        this.s.storeLocal("$newTarget");
+      }
+
       // If this function creates closures, allocate a ClosureEnv
       if (this.s.capturedVars.size > 0) {
         const envLocal = this.s.addLocal("$env", CLOSURE_ENV);
@@ -96,6 +117,14 @@ export class FunctionWriter implements FunctionHandler {
         }
         this.s.w.emit(`newobj instance void ${CLOSURE_ENV}::.ctor(int32, ${CLOSURE_ENV})`);
         this.s.storeLocal("$env");
+      }
+
+      // Create $paramStore array for mapped arguments (shared backing store)
+      if (needsMappedArgs) {
+        this.s.addLocal("$paramStore", `${JSV}[]`);
+        this.s.w.emit(`ldc.i4 ${nonRestParams.length}`);
+        this.s.emitNewJSValueArray();
+        this.s.storeLocal("$paramStore");
       }
 
       // Extract parameters from args array
@@ -112,6 +141,16 @@ export class FunctionWriter implements FunctionHandler {
             this.s.emitUnboxDouble();
           }
           this.s.storeLocal(p.name);
+        }
+      }
+
+      // Copy params to $paramStore for mapped arguments (after extraction, so defaults are resolved)
+      if (needsMappedArgs) {
+        for (let i = 0; i < nonRestParams.length; i++) {
+          this.s.loadLocal("$paramStore");
+          this.s.w.emit(`ldc.i4 ${i}`);
+          this.s.loadLocal(nonRestParams[i].name);
+          this.s.w.emit(`stelem ${JSV}`);
         }
       }
 
@@ -132,10 +171,12 @@ export class FunctionWriter implements FunctionHandler {
         if (fn.isStrict) {
           // Strict mode: callee/caller throw TypeError
           this.s.w.emit(`call ${JSV} ${JSRT}::CreateStrictArgumentsObject(${JSV}[])`);
-        } else if (this.s.moduleVarNames.has(fn.name)) {
-          this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(fn.name)}`);
-          this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObjectWithCallee(${JSV}[], ${JSV})`);
+        } else if (needsMappedArgs) {
+          // Mapped arguments: pass paramStore for bidirectional aliasing
+          this.s.loadLocal("$paramStore");
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateMappedArgumentsObject(${JSV}[], ${JSV}[])`);
         } else {
+          // Sloppy mode: callee is auto-resolved from JSFunction.CurrentCallee
           this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObject(${JSV}[])`);
         }
         this.s.storeLocal("arguments");
@@ -156,6 +197,10 @@ export class FunctionWriter implements FunctionHandler {
         // Sync 'arguments' to env if captured by inner arrows
         if (this.s.capturedVars.has("arguments") && this.s.locals.has("arguments")) {
           this.s.syncVarToEnv("arguments");
+        }
+        // Sync '$newTarget' to env if captured by inner arrows
+        if (this.s.capturedVars.has("$newTarget") && this.s.locals.has("$newTarget")) {
+          this.s.syncVarToEnv("$newTarget");
         }
         for (const p of fn.params) {
           if (this.s.capturedVars.has(p.name)) {
@@ -226,8 +271,17 @@ export class FunctionWriter implements FunctionHandler {
         this.s.returnLabel = null;
 
         // Hoist function declarations (JS semantics: function declarations are available at top of scope)
-        for (const stmt of fn.body) {
-          if (stmt.kind === "FunctionDecl") this.s.statements.emit(stmt);
+        // Deduplicate: only emit the last declaration for each name (redeclaration semantics)
+        const lastFnIdx = new Map<string, number>();
+        for (let i = 0; i < fn.body.length; i++) {
+          if (fn.body[i].kind === "FunctionDecl") lastFnIdx.set((fn.body[i] as any).name, i);
+        }
+        for (let i = 0; i < fn.body.length; i++) {
+          const stmt = fn.body[i];
+          if (stmt.kind === "FunctionDecl") {
+            if (lastFnIdx.get((stmt as any).name) !== i) continue;
+            this.s.statements.emit(stmt);
+          }
         }
         // Sync hoisted functions to ClosureEnv so sibling functions can access them
         if (this.s.capturedVars.size > 0 && this.s.locals.has("$env")) {
@@ -260,6 +314,8 @@ export class FunctionWriter implements FunctionHandler {
     this.s.currentFunctionName = parentFunctionName;
     this.s.isCurrentFunctionStrict = parentFunctionStrict;
     this.s.parameterIndices = parentParameterIndices;
+    this.s.usesMappedArguments = parentUsesMappedArgs;
+    this.s.constLocals = parentConstLocals;
 
     // Write the method with header
     const sig = `.method public hidebysig static ${JSV}\n  ${sanitizeName(fn.name)}(${JSV} 'thisArg', ${JSV}[] 'args') cil managed`;

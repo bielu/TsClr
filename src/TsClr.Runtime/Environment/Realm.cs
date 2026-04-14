@@ -39,6 +39,8 @@ public class Realm
         // Using JSNativeFunction so typeof returns "function"
         FunctionPrototype = new JSNativeFunction((_, __) => JSValue.Undefined, "");
         FunctionPrototype.Prototype = ObjectPrototype;
+        // Function.prototype is not constructable — no .prototype property (ES §20.2.3)
+        FunctionPrototype.GetProperties().Remove("prototype");
 
         ArrayPrototype = Builtins.ArrayPrototype.Create();
         ArrayPrototype.Prototype = ObjectPrototype;

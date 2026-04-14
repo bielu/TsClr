@@ -79,28 +79,42 @@ export function lowerObjectDestructuringFromIdent(
     },
   });
 
-  // Collect the names of non-rest properties (for building rest objects)
-  const namedKeys: string[] = [];
-  for (const el of pattern.elements) {
+  // Collect key expressions for non-rest properties (for building rest exclude list)
+  // For computed keys, we store a temp variable name; for static keys, a literal string.
+  const namedKeyExprs: IRExpression[] = [];
+  // Pre-pass: for computed keys, we need to evaluate them before use.
+  // We'll store computed key temp names here, keyed by element index.
+  const computedKeyTmpMap = new Map<number, string>();
+  for (let i = 0; i < pattern.elements.length; i++) {
+    const el = pattern.elements[i];
     if (ts.isOmittedExpression(el)) continue;
     if (el.dotDotDotToken) continue;
-    const propName = el.propertyName
-      ? (ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.propertyName.getText())
-      : (ts.isIdentifier(el.name) ? el.name.text : el.name.getText());
-    namedKeys.push(propName);
+    const isComputed = el.propertyName && ts.isComputedPropertyName(el.propertyName);
+    if (isComputed) {
+      const computedExpr = ctx.lowerExpression((el.propertyName as ts.ComputedPropertyName).expression);
+      const keyTmp = ctx.tmpName("dkey");
+      stmts.push({ kind: "VarDecl", name: keyTmp, declKind: "const", strategy: DYNAMIC, init: computedExpr });
+      computedKeyTmpMap.set(i, keyTmp);
+      namedKeyExprs.push({ kind: "Identifier", name: keyTmp, binding: "local", strategy: DYNAMIC });
+    } else {
+      const propName = el.propertyName
+        ? (ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.propertyName.getText())
+        : (ts.isIdentifier(el.name) ? el.name.text : el.name.getText());
+      namedKeyExprs.push({ kind: "Literal", value: propName, strategy: DYNAMIC });
+    }
   }
 
-  for (const el of pattern.elements) {
+  for (let i = 0; i < pattern.elements.length; i++) {
+    const el = pattern.elements[i];
     if (ts.isOmittedExpression(el)) continue;
 
     // Fix 2: Rest in object destructuring
     if (el.dotDotDotToken) {
       if (ts.isIdentifier(el.name)) {
-        // Build: $runtime_objectRest(source, ["a", "b", ...])
-        // We lower this as a call expression
+        // Build: $runtime_objectRest(source, [key1, key2, ...])
         const excludeArray: IRExpression = {
           kind: "ArrayLiteral", strategy: DYNAMIC,
-          elements: namedKeys.map(k => ({ kind: "Literal" as const, value: k, strategy: DYNAMIC })),
+          elements: namedKeyExprs,
         };
         stmts.push({
           kind: "VarDecl", name: el.name.text, declKind, strategy: DYNAMIC,
@@ -122,12 +136,15 @@ export function lowerObjectDestructuringFromIdent(
 
     let access: IRExpression;
     if (isComputed) {
-      // Use element access for computed property names: source[expr]
-      const computedExpr = ctx.lowerExpression((el.propertyName as ts.ComputedPropertyName).expression);
+      // Use the pre-computed temp variable from the pre-pass (avoids double evaluation)
+      const keyTmp = computedKeyTmpMap.get(i);
+      const indexExpr: IRExpression = keyTmp
+        ? { kind: "Identifier", name: keyTmp, binding: "local", strategy: DYNAMIC }
+        : ctx.lowerExpression((el.propertyName as ts.ComputedPropertyName).expression);
       access = {
         kind: "ElementAccess", strategy: DYNAMIC,
         object: { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC },
-        index: computedExpr,
+        index: indexExpr,
       };
     } else {
       const propName = el.propertyName
@@ -197,6 +214,14 @@ export function lowerArrayDestructuringFromIdent(
     },
   });
 
+  // Track whether the iterator has been exhausted (done === true)
+  const iterDoneName = ctx.tmpName("dstr_iterDone");
+  const hasRest = pattern.elements.some(el => !ts.isOmittedExpression(el) && (el as ts.BindingElement).dotDotDotToken);
+  stmts.push({
+    kind: "VarDecl", name: iterDoneName, declKind: "let", strategy: DYNAMIC,
+    init: { kind: "Literal", value: false, strategy: DYNAMIC },
+  });
+
   for (let i = 0; i < pattern.elements.length; i++) {
     const el = pattern.elements[i];
     const bindEl = ts.isOmittedExpression(el) ? null : el as ts.BindingElement;
@@ -238,6 +263,25 @@ export function lowerArrayDestructuringFromIdent(
         },
         args: [],
       },
+    });
+
+    // Update done flag: if (!$iterDone) $iterDone = stepResult.done
+    stmts.push({
+      kind: "If",
+      condition: {
+        kind: "UnaryOp", op: "!", strategy: DYNAMIC,
+        operand: { kind: "Identifier", name: iterDoneName, binding: "local", strategy: DYNAMIC },
+      },
+      then: {
+        kind: "ExpressionStmt",
+        expression: {
+          kind: "Assignment", op: "=", strategy: DYNAMIC,
+          target: { kind: "Identifier", name: iterDoneName, binding: "local", strategy: DYNAMIC },
+          value: { kind: "PropertyAccess", strategy: DYNAMIC,
+            object: { kind: "Identifier", name: stepResultName, binding: "local", strategy: DYNAMIC }, property: "done" },
+        },
+      },
+      else_: null,
     });
 
     if (!bindEl) continue; // Omitted expression (elision) — just advance iterator
@@ -297,9 +341,25 @@ export function lowerArrayDestructuringFromIdent(
     }
   }
 
-  // Note: Binding-level IteratorClose is not wired because unconditional close
-  // causes regressions with Array iterators. The expression-level destructuring
-  // in operators.ts handles close for assignment patterns only.
+  // IteratorClose: close the iterator if it was NOT exhausted and no rest element consumed it
+  if (!hasRest) {
+    stmts.push({
+      kind: "If",
+      condition: {
+        kind: "UnaryOp", op: "!", strategy: DYNAMIC,
+        operand: { kind: "Identifier", name: iterDoneName, binding: "local", strategy: DYNAMIC },
+      },
+      then: {
+        kind: "ExpressionStmt",
+        expression: {
+          kind: "Call", strategy: DYNAMIC, thisArg: null,
+          callee: { kind: "Identifier", name: "$runtime_iteratorClose", binding: "global", strategy: DYNAMIC },
+          args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
+        },
+      },
+      else_: null,
+    });
+  }
 }
 
 /** Lower array destructuring pattern using iterator protocol */

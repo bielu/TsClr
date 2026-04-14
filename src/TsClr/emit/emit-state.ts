@@ -15,6 +15,8 @@ export class EmitState {
   // Current module context
   currentModuleClass = "";
   moduleVarNames = new Set<string>();
+  /** Module-level let/const names that need TDZ checks on read */
+  moduleTDZVars = new Set<string>();
   /** Names that are function declarations (safe to devirtualize calls to) */
   functionDeclNames = new Set<string>();
   /** Maps method names to "file:line" source locations for runtime stack traces */
@@ -26,6 +28,8 @@ export class EmitState {
 
   /** Parameter name → index mapping for mapped arguments sync (non-strict only) */
   parameterIndices = new Map<string, number>();
+  /** Whether the current function uses mapped arguments ($paramStore) */
+  usesMappedArguments = false;
 
   // Local variable tracking
   constLocals = new Set<string>();
@@ -240,6 +244,11 @@ export class EmitState {
     this.w.emit(`call void ${JSV}::SetPropNonEnum(${JSV}, string, ${JSV})`);
   }
 
+  /** Call SetPropNonEnumJSV(JSValue, JSValue, JSValue) for computed class methods */
+  emitSetPropNonEnumJSV(): void {
+    this.w.emit(`call void ${JSV}::SetPropNonEnumJSV(${JSV}, ${JSV}, ${JSV})`);
+  }
+
   /** Call SetPropJSV(JSValue, JSValue, JSValue) and pop the bool result */
   emitSetPropJSVAndPop(): void {
     this.w.emit(`call bool ${JSV}::SetPropJSV(${JSV}, ${JSV}, ${JSV})`);
@@ -267,11 +276,25 @@ export class EmitState {
     this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
   }
 
-  /** Mark the JSFunction on top of stack as an arrow function (non-constructable) */
+  /** Mark the JSFunction on top of stack as an arrow function (non-constructable) and bind this */
   emitMarkArrow(): void {
     this.w.emit(`dup`);
     this.w.emit(`ldc.i4.1`);
     this.w.emit(`callvirt instance void ${JSFN}::set_IsArrow(bool)`);
+    // Bind lexical `this` for arrow functions
+    this.w.emit(`dup`);
+    if (this.locals.has("this")) {
+      this.loadLocal("this");
+    } else if (this.isInModuleInit) {
+      // Module-level: this is globalThis
+      this.emitRealmCurrent();
+      this.w.emit(`callvirt instance class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject [TsClr.Runtime]TsClr.Runtime.Environment.Realm::get_GlobalObject()`);
+      this.emitWrapObject();
+    } else {
+      this.w.emit(`ldarg.0`);
+    }
+    this.w.emit(`newobj instance void valuetype [System.Runtime]System.Nullable\`1<${JSV}>::.ctor(!0)`);
+    this.w.emit(`callvirt instance void ${JSFN}::set_BoundThisValue(valuetype [System.Runtime]System.Nullable\`1<${JSV}>)`);
   }
 
   /** Emit newarr JSValue. Stack must have count (int32). */
@@ -409,12 +432,21 @@ export class EmitState {
         if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
       } else if (stmt.kind === "Block") {
         this.prescanLocals(stmt.body);
-      } else if (stmt.kind === "For" && stmt.init) {
-        this.prescanLocals([stmt.init]);
+      } else if (stmt.kind === "If") {
+        this.prescanLocals([stmt.then]);
+        if (stmt.else_) this.prescanLocals([stmt.else_]);
+      } else if (stmt.kind === "For") {
+        if (stmt.init) this.prescanLocals([stmt.init]);
+        if (stmt.body) this.prescanLocals([stmt.body]);
+      } else if (stmt.kind === "While" || stmt.kind === "DoWhile") {
+        if ((stmt as any).body) this.prescanLocals([(stmt as any).body]);
+      } else if (stmt.kind === "TryCatchFinally") {
+        if (stmt.catchParam && !this.locals.has(stmt.catchParam)) this.addLocal(stmt.catchParam, JSV);
+        if ((stmt as any).tryBody) this.prescanLocals((stmt as any).tryBody);
+        if ((stmt as any).catchBody) this.prescanLocals((stmt as any).catchBody);
+        if ((stmt as any).finallyBody) this.prescanLocals((stmt as any).finallyBody);
       } else if (stmt.kind === "ForOf" && stmt.variable) {
         if (!this.locals.has(stmt.variable)) this.addLocal(stmt.variable, JSV);
-      } else if (stmt.kind === "TryCatchFinally" && stmt.catchParam) {
-        if (!this.locals.has(stmt.catchParam)) this.addLocal(stmt.catchParam, JSV);
       } else if (stmt.kind === "FunctionDecl") {
         if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
       } else if (stmt.kind === "ClassDecl") {
@@ -457,6 +489,44 @@ export class EmitState {
   }
 }
 
+/** Check if a function body references the 'arguments' identifier (non-recursively into nested functions) */
+/** ES §9.2.4: ExpectedArgumentCount — params before first with default/rest */
+export function expectedArgumentCount(params: { defaultValue: any; isRest: boolean }[]): number {
+  let count = 0;
+  for (const p of params) {
+    if (p.isRest || p.defaultValue) break;
+    count++;
+  }
+  return count;
+}
+
+export function referencesArguments(stmts: IRStatement[]): boolean {
+  for (const s of stmts) {
+    if (!s) continue;
+    if (exprRefsArgs(s)) return true;
+  }
+  return false;
+}
+
+function exprRefsArgs(node: any): boolean {
+  if (!node || typeof node !== "object") return false;
+  if (node.kind === "Identifier" && node.name === "arguments") return true;
+  // Don't recurse into nested function/class bodies
+  if (node.kind === "Function" || node.kind === "FunctionDecl" || node.kind === "ClassDecl") return false;
+  for (const key of Object.keys(node)) {
+    if (key === "strategy" || key === "loc") continue;
+    const val = node[key];
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (item && typeof item === "object" && exprRefsArgs(item)) return true;
+      }
+    } else if (val && typeof val === "object" && exprRefsArgs(val)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Forward-declared handler types to avoid circular imports
 export interface StatementHandler {
   emit(stmt: IRStatement): void;
@@ -468,6 +538,7 @@ export interface ExpressionHandler {
   emitAsString(expr: IRExpression): void;
   emitAsJSValue(expr: IRExpression): void;
   emitStoreTarget(target: IRExpression): void;
+  preEvaluateAssignmentTarget(target: IRExpression): IRExpression;
 }
 export interface FunctionHandler {
   emitModuleFunction(fn: IRFunctionDecl): void;

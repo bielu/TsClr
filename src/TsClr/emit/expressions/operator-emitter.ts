@@ -69,6 +69,15 @@ export class OperatorEmitter {
         this.ctx.s.w.emit(`ldstr "Delete of an unqualified identifier in strict mode."`);
         this.ctx.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSSyntaxError::.ctor(string)`);
         this.ctx.s.w.emit(`throw`);
+      } else if (expr.operand.kind === "Identifier") {
+        // Non-strict delete of identifier: returns false if the binding exists, true otherwise
+        const name = (expr.operand as any).name;
+        if (this.ctx.s.locals.has(name) || this.ctx.s.moduleVarNames.has(name)
+            || this.ctx.s.readsClosure.includes(name)) {
+          this.ctx.s.emitLoadFalse();
+        } else {
+          this.ctx.s.emitLoadTrue();
+        }
       } else {
         this.ctx.s.emitLoadTrue();
       }

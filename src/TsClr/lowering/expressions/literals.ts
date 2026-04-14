@@ -48,6 +48,11 @@ export const superLowerer: ExpressionLowerer = {
   lower: () => ({ kind: "Identifier", name: "super", binding: "local", strategy: DYNAMIC }),
 };
 
+export const newTargetLowerer: ExpressionLowerer = {
+  isMatch: (node) => ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.NewKeyword && node.name.text === "target",
+  lower: () => ({ kind: "Identifier", name: "$newTarget", binding: "local", strategy: DYNAMIC }),
+};
+
 export const templateExpressionLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isTemplateExpression(node),
   lower: (node, ctx) => {

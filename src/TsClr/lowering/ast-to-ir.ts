@@ -10,7 +10,7 @@ import type {
   SourceLocation,
 } from "../ir/nodes";
 import type { StatementLowerer, ExpressionLowerer, LoweringContext } from "./lowerer";
-import { DYNAMIC } from "./lowerer";
+import { DYNAMIC, hasStrictDirective } from "./lowerer";
 import { TypeAnalyzer } from "./type-analyzer";
 import { lowerObjectDestructuringFromIdent, lowerArrayDestructuringFromIdent } from "./expressions/destructuring";
 
@@ -33,7 +33,7 @@ import {
 import {
   stringLiteralLowerer, numericLiteralLowerer, booleanLiteralLowerer,
   nullLiteralLowerer, undefinedLowerer, identifierLowerer,
-  thisLowerer, superLowerer, templateExpressionLowerer, taggedTemplateExpressionLowerer,
+  thisLowerer, superLowerer, newTargetLowerer, templateExpressionLowerer, taggedTemplateExpressionLowerer,
 } from "./expressions/literals";
 import {
   binaryExpressionLowerer, prefixUnaryLowerer, postfixUnaryLowerer,
@@ -92,6 +92,7 @@ const EXPRESSION_LOWERERS: ExpressionLowerer[] = [
   undefinedLowerer,       // must be before identifierLowerer
   thisLowerer,
   superLowerer,
+  newTargetLowerer,
   identifierLowerer,      // catch-all for identifiers
 
   // Operators
@@ -214,10 +215,7 @@ export class AstToIR implements LoweringContext {
     const isModuleStrict = sourceFile.fileName.endsWith(".ts")
       || sourceFile.fileName.endsWith(".mjs")
       || sourceFile.statements.some(s => ts.isImportDeclaration(s) || ts.isExportDeclaration(s))
-      || (sourceFile.statements.length > 0
-        && ts.isExpressionStatement(sourceFile.statements[0])
-        && ts.isStringLiteral(sourceFile.statements[0].expression)
-        && sourceFile.statements[0].expression.text === "use strict");
+      || hasStrictDirective(sourceFile.statements);
     this.isStrictContext = isModuleStrict;
 
     for (const stmt of sourceFile.statements) {

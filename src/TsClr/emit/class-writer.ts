@@ -7,9 +7,9 @@ import type { IRClassDecl } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, FUNC3, CLOSURE_ENV } from "./constants";
-import { EmitState } from "./emit-state";
+import { EmitState, expectedArgumentCount } from "./emit-state";
 import { findCapturedVars } from "./closure-analysis";
-import { rewriteSuperCalls } from "./super-rewriter";
+import { rewriteSuperCalls, rewriteSuperPropertyAccess } from "./super-rewriter";
 
 export class ClassWriter {
   constructor(private s: EmitState) {}
@@ -110,7 +110,12 @@ export class ClassWriter {
       }
 
       if (cls.constructor) {
-        for (const stmt of cls.constructor.body) {
+        // Rewrite super.method() calls in constructor body (but NOT super() constructor calls,
+        // which are handled specially by the expression-writer)
+        const ctorBody = cls.superClass && cls.superClass.kind === "Identifier"
+          ? rewriteSuperPropertyAccess(cls.constructor.body, cls.superClass.name)
+          : cls.constructor.body;
+        for (const stmt of ctorBody) {
           this.s.statements.emit(stmt);
         }
 
@@ -118,7 +123,7 @@ export class ClassWriter {
       }
 
       // Install methods on the object — collect getter/setter pairs
-      const classAccessors = new Map<string, { getterLambda?: string; setterLambda?: string }>();
+      const classAccessors = new Map<string, { getterLambda?: string; setterLambda?: string; isComputed?: boolean; computedKey?: any }>();
       const normalMethods: typeof cls.methods = [];
 
       for (const method of cls.methods) {
@@ -127,7 +132,8 @@ export class ClassWriter {
           const realName = method.name.slice(8);
           if (!classAccessors.has(realName)) classAccessors.set(realName, {});
 
-          const lambdaName = `$method_${cls.name}_${method.name}_${this.s.functionCounter++}`;
+          const safeLambdaName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
+          const lambdaName = `$method_${cls.name}_${safeLambdaName}_${this.s.functionCounter++}`;
           this.s.pendingFunctions.push({
             name: lambdaName,
             decl: {
@@ -139,8 +145,13 @@ export class ClassWriter {
             }
           });
 
-          if (isGetter) classAccessors.get(realName)!.getterLambda = lambdaName;
-          else classAccessors.get(realName)!.setterLambda = lambdaName;
+          const entry = classAccessors.get(realName)!;
+          if (isGetter) entry.getterLambda = lambdaName;
+          else entry.setterLambda = lambdaName;
+          if (method.isComputed && method.computedKey) {
+            entry.isComputed = true;
+            entry.computedKey = method.computedKey;
+          }
         } else {
           normalMethods.push(method);
         }
@@ -168,12 +179,12 @@ export class ClassWriter {
         this.s.emitWrapObject();
         if (method.isComputed && method.computedKey) {
           this.s.expressions.emit(method.computedKey);
-          this.s.emitCreateJSFunction(this.s.currentModuleClass, lambdaName, method.name, method.params.length);
+          this.s.emitCreateJSFunction(this.s.currentModuleClass, lambdaName, method.name, expectedArgumentCount(method.params));
           this.s.emitWrapObject();
-          this.s.emitSetPropJSVAndPop();
+          this.s.emitSetPropNonEnumJSV();
         } else {
           this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
-          this.s.emitCreateJSFunction(this.s.currentModuleClass, lambdaName, method.name, method.params.length);
+          this.s.emitCreateJSFunction(this.s.currentModuleClass, lambdaName, method.name, expectedArgumentCount(method.params));
           this.s.emitWrapObject();
           this.s.emitSetPropNonEnum(); // class methods are non-enumerable per ES spec
         }
@@ -183,7 +194,11 @@ export class ClassWriter {
       for (const [name, acc] of classAccessors) {
         this.s.loadLocal("$obj");
         this.s.emitWrapObject();
-        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        if (acc.isComputed && acc.computedKey) {
+          this.s.expressions.emit(acc.computedKey);
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+        }
         if (acc.getterLambda) {
           this.s.emitCreateJSFunction(this.s.currentModuleClass, acc.getterLambda, `get ${name}`, 0);
           this.s.emitWrapObject();
@@ -196,7 +211,11 @@ export class ClassWriter {
         } else {
           this.s.emitLoadUndefined();
         }
-        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+        if (acc.isComputed && acc.computedKey) {
+          this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+        } else {
+          this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+        }
       }
 
       this.s.loadLocal("$obj");

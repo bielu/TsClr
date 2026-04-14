@@ -17,6 +17,25 @@ public class JSBigInt(BigInteger value)
     public static JSBigInt From(string text)
     {
         var clean = text.EndsWith("n") ? text[..^1] : text;
+        if (clean.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            // Prefix with 0 to ensure positive (BigInteger.Parse treats leading high bit as sign)
+            return new JSBigInt(BigInteger.Parse("0" + clean[2..], System.Globalization.NumberStyles.HexNumber));
+        }
+        if (clean.StartsWith("0o", StringComparison.OrdinalIgnoreCase))
+        {
+            BigInteger result = 0;
+            foreach (var c in clean[2..])
+                result = result * 8 + (c - '0');
+            return new JSBigInt(result);
+        }
+        if (clean.StartsWith("0b", StringComparison.OrdinalIgnoreCase))
+        {
+            BigInteger result = 0;
+            foreach (var c in clean[2..])
+                result = result * 2 + (c - '0');
+            return new JSBigInt(result);
+        }
         return new JSBigInt(BigInteger.Parse(clean));
     }
 
