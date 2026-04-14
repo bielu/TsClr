@@ -16,14 +16,17 @@ export const functionDeclarationLowerer: StatementLowerer = {
     const hasOwnStrict = fn.body ? hasStrictDirective(fn.body.statements) : false;
     const isStrict = ctx.isStrictContext || hasOwnStrict;
 
-    // Temporarily set strict context for body lowering
+    // Temporarily set strict/generator context for body lowering
     const prevStrict = ctx.isStrictContext;
+    const prevGenerator = ctx.isGeneratorContext;
     if (isStrict) ctx.isStrictContext = true;
+    if (isGenerator) ctx.isGeneratorContext = true;
 
     let body = fn.body ? ctx.lowerStatements(fn.body.statements) : [];
     body = ctx.injectParamDestructuring(fn.parameters, body);
 
     ctx.isStrictContext = prevStrict;
+    ctx.isGeneratorContext = prevGenerator;
 
     if (isAsync) {
       body = wrapReturnsInPromise(body);

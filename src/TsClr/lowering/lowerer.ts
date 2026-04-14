@@ -46,6 +46,10 @@ export interface LoweringContext {
   getStrategy(node: ts.Node): EmissionStrategy;
   /** Whether the current context is strict mode */
   isStrictContext: boolean;
+  /** Whether the current context is inside a generator function */
+  isGeneratorContext: boolean;
+  /** Statements to emit before the current expression (used by generator destructuring) */
+  pendingStatements: IRStatement[];
 }
 
 /** Lowers a TypeScript statement AST node to IR */

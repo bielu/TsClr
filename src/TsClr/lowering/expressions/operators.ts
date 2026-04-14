@@ -771,7 +771,7 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
     } as any);
   }
 
-  // Wrap in a Call to an IIFE that performs the destructuring
+  // Wrap in an IIFE that performs the destructuring
   // ($tmp => { x = $tmp.x; y = $tmp.y; return $tmp; })(rhs)
   const body: any[] = [
     ...assignments.map(a => { const k = (a as any).kind; return (k === "VarDecl" || k === "If" || k === "Throw" || k === "TryCatchFinally") ? a : ({ kind: "ExpressionStmt", expression: a }); }),

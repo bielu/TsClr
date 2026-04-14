@@ -151,6 +151,8 @@ export class AstToIR implements LoweringContext {
   private typeAnalyzer: TypeAnalyzer | null;
   private tmpCounter = 0;
   isStrictContext = false;
+  isGeneratorContext = false;
+  pendingStatements: any[] = [];
 
   constructor(checker: ts.TypeChecker | null = null) {
     this.checker = checker;
@@ -295,6 +297,11 @@ export class AstToIR implements LoweringContext {
     const result: IRStatement[] = [];
     for (const s of stmts) {
       const ir = this.lowerStatement(s);
+      // Flush any pending statements (from generator destructuring inlining)
+      if (this.pendingStatements.length > 0) {
+        result.push(...this.pendingStatements);
+        this.pendingStatements = [];
+      }
       if (ir) result.push(ir);
     }
     return result;

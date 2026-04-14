@@ -285,9 +285,11 @@ export const functionExpressionLowerer: ExpressionLowerer = {
     const hasOwnStrict = ts.isBlock(n.body) ? hasStrictDirective(n.body.statements) : false;
     const isStrict = ctx.isStrictContext || hasOwnStrict;
 
-    // Temporarily set strict context for body lowering
+    // Temporarily set strict/generator context for body lowering
     const prevStrict = ctx.isStrictContext;
+    const prevGenerator = ctx.isGeneratorContext;
     if (isStrict && !ts.isArrowFunction(n)) ctx.isStrictContext = true;
+    if (isGenerator) ctx.isGeneratorContext = true;
 
     let body: IRStatement[] = [];
     if (ts.isBlock(n.body)) {
@@ -298,6 +300,7 @@ export const functionExpressionLowerer: ExpressionLowerer = {
     body = ctx.injectParamDestructuring(n.parameters, body);
 
     ctx.isStrictContext = prevStrict;
+    ctx.isGeneratorContext = prevGenerator;
 
     if (isAsync) {
       body = wrapReturnsInPromise(body);
