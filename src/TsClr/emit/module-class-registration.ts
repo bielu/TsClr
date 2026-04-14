@@ -7,7 +7,7 @@
 
 import type { IRClassDecl } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
-import { rewriteSuperCalls } from "./super-rewriter";
+import { rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, REALM, FUNC3 } from "./constants";
 import { EmitState, expectedArgumentCount } from "./emit-state";
@@ -60,10 +60,13 @@ export class ModuleClassRegistration {
     for (const sm of normalMethods) {
       const safeName = sm.name.replace(/[^a-zA-Z0-9_]/g, '_');
       const smLambda = `$static_${stmt.name}_${safeName}_${this.s.functionCounter++}`;
+      // Always apply super static rewriting — super in static methods resolves via
+      // Object.getPrototypeOf(ClassName) at runtime (works even without explicit extends)
+      const smBody = rewriteSuperStaticAccess(sm.body, stmt.name);
       this.s.pendingFunctions.push({
         name: smLambda,
         decl: {
-          kind: "FunctionDecl", name: smLambda, params: sm.params, body: sm.body,
+          kind: "FunctionDecl", name: smLambda, params: sm.params, body: smBody,
           isArrow: false, isGenerator: sm.isGenerator ?? false, isAsync: sm.isAsync ?? false,
           closureCaptures: [], strategy: DYNAMIC,
         }
@@ -106,10 +109,11 @@ export class ModuleClassRegistration {
         const accMethod = acc[type];
         if (accMethod) {
           const lambdaName = `$static_${stmt.name}_${type === "getter" ? "get" : "set"}_${name}_${this.s.functionCounter++}`;
+          const accBody = rewriteSuperStaticAccess(accMethod.body, stmt.name);
           this.s.pendingFunctions.push({
             name: lambdaName,
             decl: {
-              kind: "FunctionDecl", name: lambdaName, params: accMethod.params, body: accMethod.body,
+              kind: "FunctionDecl", name: lambdaName, params: accMethod.params, body: accBody,
               isArrow: false, isGenerator: false, isAsync: false, closureCaptures: [], strategy: DYNAMIC,
             }
           });

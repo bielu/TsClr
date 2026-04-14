@@ -6,7 +6,7 @@
 
 import type { IRStatement, IRFunctionDecl, IRClassDecl } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
-import { rewriteSuperCalls } from "./super-rewriter";
+import { rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSRT } from "./constants";
 import { EmitState } from "./emit-state";
@@ -79,7 +79,7 @@ export class LocalClassEmitter {
     }
 
     this.emitPrototypeMethods(cls, hasSuperClass, superVarName, allLocalCaptures);
-    this.emitStaticMembers(cls);
+    this.emitStaticMembers(cls, superVarName);
 
     if (this.s.capturedVars.has(cls.name) && this.s.locals.has("$env")) {
       this.s.syncVarToEnv(cls.name);
@@ -229,7 +229,7 @@ export class LocalClassEmitter {
     }
   }
 
-  private emitStaticMembers(cls: IRClassDecl): void {
+  private emitStaticMembers(cls: IRClassDecl, superVarName: string): void {
     if (cls.staticMethods && cls.staticMethods.length > 0) {
       const { normalMethods: normalStatics, accessors: staticAccessors } = this.separateAccessors(cls.staticMethods);
 
@@ -251,8 +251,9 @@ export class LocalClassEmitter {
         } else {
           this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
         }
+        const smBody = cls.superClass ? rewriteSuperStaticAccess(sm.body, cls.name) : sm.body;
         this.s.expressions.emit({
-          kind: "Function", name: sm.name, params: sm.params, body: sm.body,
+          kind: "Function", name: sm.name, params: sm.params, body: smBody,
           isArrow: false, isGenerator: sm.isGenerator ?? false,
           isAsync: sm.isAsync ?? false, closureCaptures: [], strategy: DYNAMIC,
         });
@@ -286,9 +287,10 @@ export class LocalClassEmitter {
         for (const type of ["getter", "setter"] as const) {
           const accMethod = acc[type];
           if (accMethod) {
+            const accBody = cls.superClass ? rewriteSuperStaticAccess(accMethod.body, cls.name) : accMethod.body;
             this.s.expressions.emit({
               kind: "Function", name: `${type === "getter" ? "get" : "set"} ${name}`,
-              params: accMethod.params, body: accMethod.body,
+              params: accMethod.params, body: accBody,
               isArrow: false, isGenerator: false, isAsync: false,
               closureCaptures: [], strategy: DYNAMIC,
             });

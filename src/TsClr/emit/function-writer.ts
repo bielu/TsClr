@@ -28,6 +28,7 @@ export class FunctionWriter implements FunctionHandler {
     const parentParameterIndices = this.s.parameterIndices;
     const parentUsesMappedArgs = this.s.usesMappedArguments;
     const parentConstLocals = this.s.constLocals;
+    const parentParamTDZVars = this.s.paramTDZVars;
     this.s.constLocals = new Set();
     this.s.currentFunctionName = fn.name;
     this.s.isCurrentFunctionStrict = !!fn.isStrict;
@@ -43,6 +44,7 @@ export class FunctionWriter implements FunctionHandler {
       this.s.localCount = 0;
       this.s.currentLocals = [];
       this.s.staticNumberLocals = new Set();
+      this.s.paramTDZVars = new Set();
 
       // Determine which of this function's variables are captured by inner functions
       this.s.capturedVars = new Map();
@@ -74,8 +76,10 @@ export class FunctionWriter implements FunctionHandler {
 
       // Reserve locals for parameters — promote typed number params to float64
       // Skip float64 promotion for mapped arguments (paramStore uses JSValue[])
+      // Also skip when any param has a default (needed for TDZ sentinel storage)
+      const hasAnyDefault = fn.params.some(p => p.defaultValue && !p.isRest);
       for (const p of fn.params) {
-        if (!needsMappedArgs && this.s.canPromoteToFloat64(p.name, p.strategy) && !p.isRest) {
+        if (!needsMappedArgs && !hasAnyDefault && this.s.canPromoteToFloat64(p.name, p.strategy) && !p.isRest) {
           this.s.addLocal(p.name, "float64");
           this.s.staticNumberLocals.add(p.name);
         } else {
@@ -128,6 +132,17 @@ export class FunctionWriter implements FunctionHandler {
       }
 
       // Extract parameters from args array
+      // If any parameter has a default value, initialize all params to TDZ sentinel first
+      // so that default expressions referencing later params (or self) get a ReferenceError
+      if (hasAnyDefault) {
+        for (const p of fn.params) {
+          if (!p.isRest && !this.s.staticNumberLocals.has(p.name)) {
+            this.s.w.emit(`ldsfld ${JSV} ${JSV}::TDZ`);
+            this.s.storeLocal(p.name);
+            this.s.paramTDZVars.add(p.name);
+          }
+        }
+      }
       for (let i = 0; i < fn.params.length; i++) {
         const p = fn.params[i];
         if (p.isRest) {
@@ -142,6 +157,8 @@ export class FunctionWriter implements FunctionHandler {
           }
           this.s.storeLocal(p.name);
         }
+        // Remove from TDZ after extraction (param is now initialized)
+        this.s.paramTDZVars.delete(p.name);
       }
 
       // Copy params to $paramStore for mapped arguments (after extraction, so defaults are resolved)
@@ -316,6 +333,7 @@ export class FunctionWriter implements FunctionHandler {
     this.s.parameterIndices = parentParameterIndices;
     this.s.usesMappedArguments = parentUsesMappedArgs;
     this.s.constLocals = parentConstLocals;
+    this.s.paramTDZVars = parentParamTDZVars;
 
     // Write the method with header
     const sig = `.method public hidebysig static ${JSV}\n  ${sanitizeName(fn.name)}(${JSV} 'thisArg', ${JSV}[] 'args') cil managed`;

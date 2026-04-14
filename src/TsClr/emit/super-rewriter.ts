@@ -13,6 +13,13 @@ export function rewriteSuperCalls(stmts: IRStatement[], superVarName: string): I
   return stmts.map(s => rewriteSuperInStmt(s, superVarName));
 }
 
+/** Rewrite super.x in static methods to ParentClass.x.
+ *  In static methods the home object is the class constructor itself,
+ *  so super resolves to the parent constructor. */
+export function rewriteSuperStaticAccess(stmts: IRStatement[], className: string): IRStatement[] {
+  return stmts.map(s => rewriteSuperStaticInStmt(s, className));
+}
+
 /** Like rewriteSuperCalls but only rewrites super.x / super.x() property access,
  *  leaving super() constructor calls untouched (for use in constructor bodies
  *  where the expression-writer handles super() specially). */
@@ -132,11 +139,227 @@ function rewriteSuperPropInExpr(expr: IRExpression, sv: string): IRExpression {
       // Inside constructors, super() calls must also be rewritten because the
       // arrow lambda won't have $obj or currentSuperClassName at emit time.
       if (expr.isArrow) {
-        return { ...expr, body: rewriteSuperCallsForCtorArrow(expr.body, sv) };
+        const rewrittenBody = rewriteSuperCallsForCtorArrow(expr.body, sv);
+        // If the arrow body had super() calls, ensure $superCalled is in closureCaptures
+        if (arrowBodyHasSuperCall(expr.body)) {
+          const captures = expr.closureCaptures ? [...expr.closureCaptures] : [];
+          if (!captures.includes("$superCalled")) captures.push("$superCalled");
+          return { ...expr, body: rewrittenBody, closureCaptures: captures };
+        }
+        return { ...expr, body: rewrittenBody };
       }
       return expr;
     default:
       return expr;
+  }
+}
+
+// --- Static super rewriting ---
+// In static methods, super.x → ParentClass.x
+
+function rewriteSuperStaticInStmt(stmt: IRStatement, cn: string): IRStatement {
+  switch (stmt.kind) {
+    case "ExpressionStmt":
+      return { ...stmt, expression: rewriteSuperStaticInExpr(stmt.expression, cn) };
+    case "VarDecl":
+      return stmt.init ? { ...stmt, init: rewriteSuperStaticInExpr(stmt.init, cn) } : stmt;
+    case "Return":
+      return stmt.value ? { ...stmt, value: rewriteSuperStaticInExpr(stmt.value, cn) } : stmt;
+    case "If":
+      return {
+        ...stmt,
+        condition: rewriteSuperStaticInExpr(stmt.condition, cn),
+        then: rewriteSuperStaticInStmt(stmt.then, cn),
+        else_: stmt.else_ ? rewriteSuperStaticInStmt(stmt.else_, cn) : stmt.else_,
+      };
+    case "Block":
+      return { ...stmt, body: rewriteSuperStaticAccess(stmt.body, cn) };
+    case "While": case "DoWhile":
+      return { ...stmt, condition: rewriteSuperStaticInExpr(stmt.condition, cn), body: rewriteSuperStaticInStmt(stmt.body, cn) };
+    case "For":
+      return {
+        ...stmt,
+        init: stmt.init ? rewriteSuperStaticInStmt(stmt.init, cn) : stmt.init,
+        condition: stmt.condition ? rewriteSuperStaticInExpr(stmt.condition, cn) : stmt.condition,
+        update: stmt.update ? rewriteSuperStaticInExpr(stmt.update, cn) : stmt.update,
+        body: rewriteSuperStaticInStmt(stmt.body, cn),
+      };
+    case "ForOf":
+      return { ...stmt, body: rewriteSuperStaticInStmt(stmt.body, cn) };
+    case "Throw":
+      return { ...stmt, value: rewriteSuperStaticInExpr(stmt.value, cn) };
+    default:
+      return stmt;
+  }
+}
+
+function rewriteSuperStaticInExpr(expr: IRExpression, cn: string): IRExpression {
+  // Helper: Object.getPrototypeOf(ClassName) — resolves super at runtime
+  const superBase = (): IRExpression => ({
+    kind: "Call", strategy: DYNAMIC, thisArg: null,
+    callee: {
+      kind: "PropertyAccess", property: "getPrototypeOf", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: "Object", binding: "global", strategy: DYNAMIC },
+    },
+    args: [{ kind: "Identifier", name: cn, binding: "local", strategy: DYNAMIC }],
+  });
+
+  // super.method(args) → Object.getPrototypeOf(Class).method.call(this, ...args)
+  if (expr.kind === "Call" && expr.callee.kind === "PropertyAccess"
+      && expr.callee.object.kind === "Identifier" && expr.callee.object.name === "super") {
+    return {
+      kind: "Call", strategy: DYNAMIC,
+      callee: {
+        kind: "PropertyAccess", property: "call", strategy: DYNAMIC,
+        object: {
+          kind: "PropertyAccess", property: expr.callee.property, strategy: DYNAMIC,
+          object: superBase(),
+        },
+      },
+      thisArg: null,
+      args: [
+        { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC },
+        ...expr.args.map(a => rewriteSuperStaticInExpr(a, cn)),
+      ],
+    };
+  }
+
+  // super.prop (non-call) → Object.getPrototypeOf(Class).prop
+  if (expr.kind === "PropertyAccess" && expr.object.kind === "Identifier" && expr.object.name === "super") {
+    return {
+      kind: "PropertyAccess", property: expr.property, strategy: DYNAMIC,
+      object: superBase(),
+    };
+  }
+
+  // super[expr] (non-call) → Object.getPrototypeOf(Class)[expr]
+  if (expr.kind === "ElementAccess" && expr.object.kind === "Identifier" && expr.object.name === "super") {
+    return {
+      ...expr,
+      object: superBase(),
+      index: rewriteSuperStaticInExpr(expr.index, cn),
+    };
+  }
+
+  // Recurse into subexpressions
+  switch (expr.kind) {
+    case "Call":
+      return { ...expr, callee: rewriteSuperStaticInExpr(expr.callee, cn), args: expr.args.map(a => rewriteSuperStaticInExpr(a, cn)) };
+    case "BinaryOp":
+      return { ...expr, left: rewriteSuperStaticInExpr(expr.left, cn), right: rewriteSuperStaticInExpr(expr.right, cn) };
+    case "UnaryOp":
+      return { ...expr, operand: rewriteSuperStaticInExpr(expr.operand, cn) };
+    case "Assignment":
+      return { ...expr, target: rewriteSuperStaticInExpr(expr.target, cn), value: rewriteSuperStaticInExpr(expr.value, cn) };
+    case "PropertyAccess":
+      return { ...expr, object: rewriteSuperStaticInExpr(expr.object, cn) };
+    case "ElementAccess":
+      return { ...expr, object: rewriteSuperStaticInExpr(expr.object, cn), index: rewriteSuperStaticInExpr(expr.index, cn) };
+    case "Conditional":
+      return { ...expr, condition: rewriteSuperStaticInExpr(expr.condition, cn), consequent: rewriteSuperStaticInExpr(expr.consequent, cn), alternate: rewriteSuperStaticInExpr(expr.alternate, cn) };
+    case "ObjectLiteral":
+      return { ...expr, properties: expr.properties.map((p: any) => ({ ...p, value: rewriteSuperStaticInExpr(p.value, cn) })) };
+    case "ArrayLiteral":
+      return { ...expr, elements: expr.elements.map((e: any) => e ? rewriteSuperStaticInExpr(e, cn) : e) };
+    case "New":
+      return { ...expr, callee: rewriteSuperStaticInExpr(expr.callee, cn), args: expr.args.map((a: any) => rewriteSuperStaticInExpr(a, cn)) };
+    case "Function":
+      if (expr.isArrow) {
+        return { ...expr, body: rewriteSuperStaticAccess(expr.body, cn) };
+      }
+      return expr;
+    default:
+      return expr;
+  }
+}
+
+/** Check if a constructor body contains super() calls inside arrow functions.
+ *  Used to determine whether $superCalled needs to be captured. */
+export function bodyHasSuperInArrows(stmts: IRStatement[]): boolean {
+  for (const s of stmts) {
+    if (hasSuperInArrowsStmt(s)) return true;
+  }
+  return false;
+}
+
+function hasSuperInArrowsStmt(stmt: IRStatement): boolean {
+  if (!stmt) return false;
+  switch (stmt.kind) {
+    case "ExpressionStmt": return hasSuperInArrowsExpr(stmt.expression);
+    case "VarDecl": return stmt.init ? hasSuperInArrowsExpr(stmt.init) : false;
+    case "Return": return stmt.value ? hasSuperInArrowsExpr(stmt.value) : false;
+    case "If": return hasSuperInArrowsExpr(stmt.condition) || hasSuperInArrowsStmt(stmt.then) || (stmt.else_ ? hasSuperInArrowsStmt(stmt.else_) : false);
+    case "Block": return stmt.body.some(s => hasSuperInArrowsStmt(s));
+    case "While": case "DoWhile": return hasSuperInArrowsExpr(stmt.condition) || hasSuperInArrowsStmt(stmt.body);
+    case "For": return (stmt.init ? hasSuperInArrowsStmt(stmt.init) : false) || (stmt.condition ? hasSuperInArrowsExpr(stmt.condition) : false) || (stmt.update ? hasSuperInArrowsExpr(stmt.update) : false) || hasSuperInArrowsStmt(stmt.body);
+    case "ForOf": return hasSuperInArrowsStmt(stmt.body);
+    case "Throw": return hasSuperInArrowsExpr(stmt.value);
+    default: return false;
+  }
+}
+
+function hasSuperInArrowsExpr(expr: IRExpression): boolean {
+  if (!expr) return false;
+  // Arrow function containing super() call
+  if (expr.kind === "Function" && expr.isArrow) {
+    return arrowBodyHasSuperCall(expr.body);
+  }
+  switch (expr.kind) {
+    case "Call": return hasSuperInArrowsExpr(expr.callee) || expr.args.some(a => hasSuperInArrowsExpr(a));
+    case "BinaryOp": return hasSuperInArrowsExpr(expr.left) || hasSuperInArrowsExpr(expr.right);
+    case "UnaryOp": return hasSuperInArrowsExpr(expr.operand);
+    case "Assignment": return hasSuperInArrowsExpr(expr.target) || hasSuperInArrowsExpr(expr.value);
+    case "PropertyAccess": return hasSuperInArrowsExpr(expr.object);
+    case "ElementAccess": return hasSuperInArrowsExpr(expr.object) || hasSuperInArrowsExpr(expr.index);
+    case "Conditional": return hasSuperInArrowsExpr(expr.condition) || hasSuperInArrowsExpr(expr.consequent) || hasSuperInArrowsExpr(expr.alternate);
+    case "ObjectLiteral": return expr.properties.some((p: any) => hasSuperInArrowsExpr(p.value));
+    case "ArrayLiteral": return expr.elements.some((e: any) => e ? hasSuperInArrowsExpr(e) : false);
+    case "New": return hasSuperInArrowsExpr(expr.callee) || expr.args.some((a: any) => hasSuperInArrowsExpr(a));
+    default: return false;
+  }
+}
+
+function arrowBodyHasSuperCall(stmts: IRStatement[]): boolean {
+  for (const s of stmts) {
+    if (arrowStmtHasSuperCall(s)) return true;
+  }
+  return false;
+}
+
+function arrowStmtHasSuperCall(stmt: IRStatement): boolean {
+  if (!stmt) return false;
+  switch (stmt.kind) {
+    case "ExpressionStmt": return arrowExprHasSuperCall(stmt.expression);
+    case "VarDecl": return stmt.init ? arrowExprHasSuperCall(stmt.init) : false;
+    case "Return": return stmt.value ? arrowExprHasSuperCall(stmt.value) : false;
+    case "If": return arrowExprHasSuperCall(stmt.condition) || arrowStmtHasSuperCall(stmt.then) || (stmt.else_ ? arrowStmtHasSuperCall(stmt.else_) : false);
+    case "Block": return stmt.body.some(s => arrowStmtHasSuperCall(s));
+    case "While": case "DoWhile": return arrowExprHasSuperCall(stmt.condition) || arrowStmtHasSuperCall(stmt.body);
+    case "For": return (stmt.init ? arrowStmtHasSuperCall(stmt.init) : false) || (stmt.condition ? arrowExprHasSuperCall(stmt.condition) : false) || (stmt.update ? arrowExprHasSuperCall(stmt.update) : false) || arrowStmtHasSuperCall(stmt.body);
+    case "ForOf": return arrowStmtHasSuperCall(stmt.body);
+    case "Throw": return arrowExprHasSuperCall(stmt.value);
+    default: return false;
+  }
+}
+
+function arrowExprHasSuperCall(expr: IRExpression): boolean {
+  if (!expr) return false;
+  // super(args) call
+  if (expr.kind === "Call" && expr.callee.kind === "Identifier" && expr.callee.name === "super") return true;
+  // Recurse into nested arrows too
+  if (expr.kind === "Function" && expr.isArrow) return arrowBodyHasSuperCall(expr.body);
+  switch (expr.kind) {
+    case "Call": return arrowExprHasSuperCall(expr.callee) || expr.args.some(a => arrowExprHasSuperCall(a));
+    case "BinaryOp": return arrowExprHasSuperCall(expr.left) || arrowExprHasSuperCall(expr.right);
+    case "UnaryOp": return arrowExprHasSuperCall(expr.operand);
+    case "Assignment": return arrowExprHasSuperCall(expr.target) || arrowExprHasSuperCall(expr.value);
+    case "PropertyAccess": return arrowExprHasSuperCall(expr.object);
+    case "ElementAccess": return arrowExprHasSuperCall(expr.object) || arrowExprHasSuperCall(expr.index);
+    case "Conditional": return arrowExprHasSuperCall(expr.condition) || arrowExprHasSuperCall(expr.consequent) || arrowExprHasSuperCall(expr.alternate);
+    case "ObjectLiteral": return expr.properties.some((p: any) => arrowExprHasSuperCall(p.value));
+    case "ArrayLiteral": return expr.elements.some((e: any) => e ? arrowExprHasSuperCall(e) : false);
+    case "New": return arrowExprHasSuperCall(expr.callee) || expr.args.some((a: any) => arrowExprHasSuperCall(a));
+    default: return false;
   }
 }
 
@@ -250,8 +473,10 @@ function rewriteSuperCtorArrowExpr(expr: IRExpression, sv: string): IRExpression
 }
 
 /** Convert super(args) call expression into a list of statements:
- *  1. const $superResult = $sv.call(this, ...args);
- *  2. $runtime_copyProperties(this, $superResult); */
+ *  1. const $superResult = $sv.call(this, ...args);  (parent ctor runs, side effects happen)
+ *  2. Check $superCalled — throw ReferenceError if already called
+ *  3. $runtime_copyProperties(this, $superResult);   (bind result to this)
+ *  4. $superCalled = true */
 function superCallToStatements(callExpr: IRExpression & { kind: "Call" }, sv: string): IRStatement[] {
   const superCall: IRExpression = {
     kind: "Call", strategy: DYNAMIC,
@@ -260,7 +485,11 @@ function superCallToStatements(callExpr: IRExpression & { kind: "Call" }, sv: st
     args: callExpr.args.map(a => rewriteSuperCtorArrowExpr(a, sv)),
   };
   return [
+    // Call parent constructor first (side effects must run)
     { kind: "VarDecl", name: "$superResult", declKind: "const" as const, init: superCall, strategy: DYNAMIC },
+    // Guard: if $superCalled, throw ReferenceError (binding fails if already bound)
+    ...superCalledGuardStmts(),
+    // Bind result to this
     {
       kind: "ExpressionStmt",
       expression: {
@@ -273,7 +502,38 @@ function superCallToStatements(callExpr: IRExpression & { kind: "Call" }, sv: st
         ],
       },
     },
+    // Set $superCalled = true
+    ...superCalledSetStmts(),
   ];
+}
+
+/** Emit IR statements that check $superCalled and throw ReferenceError if true */
+function superCalledGuardStmts(): IRStatement[] {
+  return [{
+    kind: "If",
+    condition: { kind: "Identifier", name: "$superCalled", binding: "local" as const, strategy: DYNAMIC },
+    then: {
+      kind: "Throw",
+      value: {
+        kind: "New", strategy: DYNAMIC,
+        callee: { kind: "Identifier", name: "ReferenceError", binding: "global", strategy: DYNAMIC },
+        args: [{ kind: "Literal", value: "super() is already called", strategy: DYNAMIC }],
+      },
+    },
+    else_: null,
+  }];
+}
+
+/** Emit IR statements that set $superCalled = true */
+function superCalledSetStmts(): IRStatement[] {
+  return [{
+    kind: "ExpressionStmt",
+    expression: {
+      kind: "Assignment", op: "=" as const, strategy: DYNAMIC,
+      target: { kind: "Identifier", name: "$superCalled", binding: "local" as const, strategy: DYNAMIC },
+      value: { kind: "Literal", value: true, strategy: DYNAMIC },
+    },
+  }];
 }
 
 /** Convert super(args) call in statement context into a Block */

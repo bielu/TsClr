@@ -9,7 +9,7 @@ import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, FUNC3, CLOSURE_ENV } from "./constants";
 import { EmitState, expectedArgumentCount } from "./emit-state";
 import { findCapturedVars } from "./closure-analysis";
-import { rewriteSuperCalls, rewriteSuperPropertyAccess } from "./super-rewriter";
+import { rewriteSuperCalls, rewriteSuperPropertyAccess, bodyHasSuperInArrows } from "./super-rewriter";
 
 export class ClassWriter {
   constructor(private s: EmitState) {}
@@ -59,6 +59,17 @@ export class ClassWriter {
         this.s.storeLocal(ctorParams[i].name);
       }
 
+      // Track whether super() has been called (for double-call guard)
+      const hasSuperClass = cls.superClass && cls.superClass.kind === "Identifier";
+      const needsSuperCalledCapture = hasSuperClass && cls.constructor
+        && bodyHasSuperInArrows(cls.constructor.body);
+      if (hasSuperClass) {
+        this.s.addLocal("$superCalled", JSV);
+        this.s.w.emit(`ldc.i4.0`);
+        this.s.w.emit(`call ${JSV} ${JSV}::FromBool(bool)`);
+        this.s.storeLocal("$superCalled");
+      }
+
       // Check if inner closures (in constructor body OR property initializers) capture variables
       const parentCaptured = this.s.capturedVars;
       {
@@ -67,6 +78,10 @@ export class ClassWriter {
         // Property initializers with arrow functions may capture 'this' and other variables
         for (const prop of cls.properties) {
           if (prop.init) findCapturedVars([{ kind: "ExpressionStmt", expression: prop.init } as any], this.s.capturedVars);
+        }
+        // If arrows capture super(), also capture $superCalled for the double-call guard
+        if (needsSuperCalledCapture && !this.s.capturedVars.has("$superCalled")) {
+          this.s.capturedVars.set("$superCalled", this.s.capturedVars.size);
         }
 
         if (this.s.capturedVars.size > 0) {
@@ -85,6 +100,10 @@ export class ClassWriter {
             if (this.s.capturedVars.has(p.name)) {
               this.s.syncVarToEnv(p.name);
             }
+          }
+          // Sync $superCalled to env if captured
+          if (needsSuperCalledCapture && this.s.capturedVars.has("$superCalled")) {
+            this.s.syncVarToEnv("$superCalled");
           }
         }
       }

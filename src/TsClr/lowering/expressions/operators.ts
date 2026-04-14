@@ -655,11 +655,10 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
         else_: null,
       } as any);
 
-      // Extract value: done ? undefined : result.value
+      // Extract value: use $iterDone (already read from stepTmp.done) to avoid double-read
       const valueExpr: IRExpression = {
         kind: "Conditional", strategy: DYNAMIC,
-        condition: { kind: "PropertyAccess", strategy: DYNAMIC,
-          object: { kind: "Identifier", name: stepTmp, binding: "local", strategy: DYNAMIC }, property: "done" },
+        condition: { kind: "Identifier", name: iterDoneName, binding: "local", strategy: DYNAMIC },
         consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
         alternate: { kind: "PropertyAccess", strategy: DYNAMIC,
           object: { kind: "Identifier", name: stepTmp, binding: "local", strategy: DYNAMIC }, property: "value" },

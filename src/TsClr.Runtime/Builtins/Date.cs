@@ -231,6 +231,19 @@ public class Date : JSObject
     [JSExport("valueOf")]
     public JSValue ValueOf() => JSNumber.Create(GetTimeValue());
 
+    /// <summary>
+    /// Date objects override ToPrimitive: "default" and "string" hints produce
+    /// the string representation, while "number" produces the numeric valueOf.
+    /// This matches the ES spec §20.4.4.45 (Date.prototype[@@toPrimitive]).
+    /// </summary>
+    public override JSValue ToPrimitive(string hint = "default")
+    {
+        if (hint == "number")
+            return JSNumber.Create(GetTimeValue());
+        // "default" and "string" both return the string form
+        return JSValue.FromString(DateToString());
+    }
+
     // --- Static methods (installed on the Date constructor) ---
 
     [JSExport("now")]

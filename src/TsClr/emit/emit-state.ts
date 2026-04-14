@@ -30,6 +30,8 @@ export class EmitState {
   parameterIndices = new Map<string, number>();
   /** Whether the current function uses mapped arguments ($paramStore) */
   usesMappedArguments = false;
+  /** Parameter names that are currently in TDZ (during default value evaluation) */
+  paramTDZVars = new Set<string>();
 
   // Local variable tracking
   constLocals = new Set<string>();

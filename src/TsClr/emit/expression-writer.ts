@@ -262,6 +262,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     // Check for local variable
     if (this.s.locals.has(id.name)) {
       this.s.loadLocal(id.name);
+      // TDZ check for parameters during default value evaluation
+      if (this.s.paramTDZVars.has(id.name)) {
+        this.s.w.emit(`ldstr "${escapeILString(id.name)}"`);
+        this.s.w.emit(`call ${JSV} ${JSV}::CheckTDZ(${JSV}, string)`);
+      }
       return;
     }
 
@@ -443,9 +448,12 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
 
     // Special: super(args) in a class constructor
     if (call.callee.kind === "Identifier" && call.callee.name === "super" && this.s.currentSuperClassName) {
-      this.s.loadLocal("$obj");
+      // Call the super constructor first (parent constructor side effects must run)
+      // Store result to temp for guard check before binding to this.
+      if (!this.s.locals.has("$superResult_tmp")) this.s.addLocal("$superResult_tmp", JSV);
       if (GLOBAL_NAMES.has(this.s.currentSuperClassName)) {
         // Builtin superclass — resolve from global object and call ConstructFunc
+        this.s.loadLocal("$obj");
         this.s.emitRealmCurrent();
         this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
         this.s.emitWrapObject();
@@ -454,6 +462,9 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emitJSValueArray(call.args);
         this.s.emitLoadUndefined();
         this.s.w.emit(`call ${JSV} ${JSV}::ConstructFunc(${JSV}, ${JSV}[], ${JSV})`);
+        // Stack: [$obj, superResult]
+        this.s.storeLocal("$superResult_tmp");
+        this.s.w.emit(`pop`); // pop $obj — will re-push after guard
       } else {
         this.s.emitLoadUndefined();
         // Handle super(...args) — if single spread arg of the raw args param, forward directly
@@ -465,8 +476,40 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
           this.emitJSValueArray(call.args);
         }
         this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName("$new_" + this.s.currentSuperClassName)}(${JSV}, ${JSV}[])`);
+        // Stack: [superResult]
+        this.s.storeLocal("$superResult_tmp");
       }
+
+      // Guard: throw ReferenceError if super() already called (ES §12.3.7.1)
+      // The parent constructor has already run (side effects like count++ happen),
+      // but binding the result to 'this' fails if already bound.
+      if (this.s.locals.has("$superCalled")) {
+        this.s.loadLocal("$superCalled");
+        this.s.w.emit(`call bool ${JSV}::ToBool(${JSV})`);
+        const superOk = this.s.w.newLabel("SUPER_OK");
+        this.s.w.emit(`brfalse ${superOk}`);
+        this.s.w.emit(`ldstr "super() is already called"`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSReferenceError::.ctor(string)`);
+        this.s.w.emit(`throw`);
+        this.s.w.emit(`${superOk}:`);
+      }
+
+      // Now bind the result to this (CopyAllProperties)
+      this.s.loadLocal("$obj");
+      this.s.loadLocal("$superResult_tmp");
       this.s.w.emit(`call void ${JSRT}::CopyAllProperties(${JSOBJ}, ${JSV})`);
+
+      // Set $superCalled = true after successful super() call
+      if (this.s.locals.has("$superCalled")) {
+        this.s.w.emit(`ldc.i4.1`);
+        this.s.w.emit(`call ${JSV} ${JSV}::FromBool(bool)`);
+        this.s.storeLocal("$superCalled");
+        // Sync to closure env if captured
+        if (this.s.capturedVars.has("$superCalled") && this.s.locals.has("$env")) {
+          this.s.syncVarToEnv("$superCalled");
+        }
+      }
+
       this.s.loadLocal("$obj");
       this.s.emitWrapObject();
       return;
