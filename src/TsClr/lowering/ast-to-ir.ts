@@ -298,6 +298,7 @@ export class AstToIR implements LoweringContext {
     for (const s of stmts) {
       const ir = this.lowerStatement(s);
       // Flush any pending statements (from generator destructuring inlining)
+      // These must be inserted BEFORE the statement that generated them
       if (this.pendingStatements.length > 0) {
         result.push(...this.pendingStatements);
         this.pendingStatements = [];

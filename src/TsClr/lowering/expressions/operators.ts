@@ -741,37 +741,53 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
       else_: null,
     });
 
-    // Wrap in try/catch to handle errors from body (target eval, assignment)
-    // On error: call IteratorCloseSafe (suppresses close errors) then re-throw
-    const catchErr = `$dcatcherr_${_destructTmpId++}`;
-    assignments.push({
-      kind: "TryCatchFinally",
-      tryBlock: tryBodyStmts,
-      catchParam: catchErr,
-      catchBlock: [
-        // Call IteratorCloseSafe if not done (suppresses errors during close)
-        {
-          kind: "If",
-          condition: { kind: "UnaryOp", op: "!", strategy: DYNAMIC,
-            operand: { kind: "Identifier", name: iterDoneName, binding: "local", strategy: DYNAMIC } },
-          then: {
-            kind: "ExpressionStmt",
-            expression: {
-              kind: "Call", strategy: DYNAMIC, thisArg: null,
-              callee: { kind: "Identifier", name: "$runtime_iteratorCloseSafe", binding: "global", strategy: DYNAMIC },
-              args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
+    // Wrap body to ensure IteratorClose on errors.
+    // In generators: catchAll (catches GeneratorReturnException), use IteratorClose (can throw)
+    // Outside generators: catch JSException, use IteratorCloseSafe (suppresses close errors)
+    {
+      const isGen = ctx.isGeneratorContext;
+      // For generators, IteratorClose errors should propagate (e.g. null return → TypeError)
+      const closeFn = isGen ? "$runtime_iteratorClose" : "$runtime_iteratorCloseSafe";
+
+      const catchErr = `$dcatcherr_${_destructTmpId++}`;
+      assignments.push({
+        kind: "TryCatchFinally",
+        catchAll: isGen, // catch System.Exception in generators, JSException otherwise
+        tryBlock: tryBodyStmts,
+        catchParam: catchErr,
+        catchBlock: [
+          {
+            kind: "If",
+            condition: { kind: "UnaryOp", op: "!", strategy: DYNAMIC,
+              operand: { kind: "Identifier", name: iterDoneName, binding: "local", strategy: DYNAMIC } },
+            then: {
+              kind: "ExpressionStmt",
+              expression: {
+                kind: "Call", strategy: DYNAMIC, thisArg: null,
+                callee: { kind: "Identifier", name: closeFn, binding: "global", strategy: DYNAMIC },
+                args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
+              },
             },
+            else_: null,
           },
-          else_: null,
-        },
-        // Re-throw the original error
-        { kind: "Throw", value: { kind: "Identifier", name: catchErr, binding: "local", strategy: DYNAMIC } },
-      ],
-      finallyBlock: null,
-    } as any);
+          { kind: "Throw", value: { kind: "Identifier", name: catchErr, binding: "local", strategy: DYNAMIC } },
+        ],
+        finallyBlock: null,
+      } as any);
+    }
   }
 
-  // Wrap in an IIFE that performs the destructuring
+  // In generator context: emit destructuring inline (no IIFE, so yield/GeneratorReturnException works)
+  if (ctx.isGeneratorContext) {
+    const stmtKindSet = new Set(["VarDecl", "If", "Throw", "TryCatchFinally", "ExpressionStmt", "Block"]);
+    ctx.pendingStatements.push(
+      { kind: "VarDecl", name: tmpName, declKind: "const", strategy: DYNAMIC, init: rhs },
+      ...assignments.map((a: any) => stmtKindSet.has(a.kind) ? a : ({ kind: "ExpressionStmt", expression: a })),
+    );
+    return { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC };
+  }
+
+  // Non-generator: wrap in an IIFE that performs the destructuring
   // ($tmp => { x = $tmp.x; y = $tmp.y; return $tmp; })(rhs)
   const body: any[] = [
     ...assignments.map(a => { const k = (a as any).kind; return (k === "VarDecl" || k === "If" || k === "Throw" || k === "TryCatchFinally") ? a : ({ kind: "ExpressionStmt", expression: a }); }),

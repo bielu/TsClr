@@ -20,7 +20,7 @@ export const functionDeclarationLowerer: StatementLowerer = {
     const prevStrict = ctx.isStrictContext;
     const prevGenerator = ctx.isGeneratorContext;
     if (isStrict) ctx.isStrictContext = true;
-    if (isGenerator) ctx.isGeneratorContext = true;
+    ctx.isGeneratorContext = isGenerator; // Reset for non-generators
 
     let body = fn.body ? ctx.lowerStatements(fn.body.statements) : [];
     body = ctx.injectParamDestructuring(fn.parameters, body);

@@ -551,20 +551,38 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emit(`}`);
 
       if (stmt.catchBlock) {
-        this.s.w.emit(`catch ${JSEXCEPTION}`);
-        this.s.w.emit(`{`);
-        this.s.w.indent();
-        if (stmt.catchParam) {
-          if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
-          this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
-          this.s.storeLocal(stmt.catchParam);
+        const isCatchAll = (stmt as any).catchAll;
+        if (isCatchAll) {
+          // Catch all exceptions (including GeneratorReturnException)
+          // The catch block should run IteratorClose then rethrow the original exception.
+          // We DON'T extract the error value — the catch body uses IteratorClose directly,
+          // and then we rethrow. If IteratorClose throws, that error replaces the original.
+          this.s.w.emit(`catch [System.Runtime]System.Exception`);
+          this.s.w.emit(`{`);
+          this.s.w.indent();
+          this.s.w.emit(`pop`); // discard exception reference (it will be rethrown)
+          // Emit only the IteratorClose call (the If statement), skip the Throw at the end
+          const closeStmts = stmt.catchBlock.filter((s: any) => s.kind !== "Throw");
+          for (const s of closeStmts) this.emit(s);
+          this.s.w.emit(`rethrow`); // re-throw original exception
+          this.s.w.dedent();
+          this.s.w.emit(`}`);
         } else {
-          this.s.w.emit(`pop`);
+          this.s.w.emit(`catch ${JSEXCEPTION}`);
+          this.s.w.emit(`{`);
+          this.s.w.indent();
+          if (stmt.catchParam) {
+            if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
+            this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
+            this.s.storeLocal(stmt.catchParam);
+          } else {
+            this.s.w.emit(`pop`);
+          }
+          for (const s of stmt.catchBlock) this.emit(s);
+          this.s.w.emit(`leave ${endTry}`);
+          this.s.w.dedent();
+          this.s.w.emit(`}`);
         }
-        for (const s of stmt.catchBlock) this.emit(s);
-        this.s.w.emit(`leave ${endTry}`);
-        this.s.w.dedent();
-        this.s.w.emit(`}`);
       }
 
       if (stmt.finallyBlock) {

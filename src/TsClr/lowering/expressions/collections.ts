@@ -289,7 +289,9 @@ export const functionExpressionLowerer: ExpressionLowerer = {
     const prevStrict = ctx.isStrictContext;
     const prevGenerator = ctx.isGeneratorContext;
     if (isStrict && !ts.isArrowFunction(n)) ctx.isStrictContext = true;
-    if (isGenerator) ctx.isGeneratorContext = true;
+    // Generator context: set for generators, reset for non-generators (IIFEs etc.)
+    // Arrow functions inherit generator context from enclosing scope
+    if (!ts.isArrowFunction(n)) ctx.isGeneratorContext = isGenerator;
 
     let body: IRStatement[] = [];
     if (ts.isBlock(n.body)) {

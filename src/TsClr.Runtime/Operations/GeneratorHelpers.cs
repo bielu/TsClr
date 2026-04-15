@@ -70,6 +70,7 @@ public static class GeneratorHelpers
         var yieldedValue = JSValue.Undefined;
         var done = false;
         var started = false;
+        var nextValue = JSValue.Undefined; // Value passed to .next(value)
 
         var isReturnValue = false;
         // When return() is called, this is set so the yield function throws GeneratorReturnException
@@ -90,7 +91,8 @@ public static class GeneratorHelpers
             {
                 throw new GeneratorReturnException(returnRequestValue);
             }
-            return JSValue.Undefined;
+            // Return the value passed to .next(value) — this becomes the result of 'yield'
+            return nextValue;
         }, "$yield");
 
         void StartBody()
@@ -130,7 +132,7 @@ public static class GeneratorHelpers
             started = true;
         }
 
-        iterator.DefineMethod("next", (_, __) =>
+        iterator.DefineMethod("next", (_, args) =>
         {
             var result = realm.CreateObject();
             if (done)
@@ -139,6 +141,9 @@ public static class GeneratorHelpers
                 result.TsClrSet("done", JSValue.True);
                 return result;
             }
+
+            // Store the value passed to .next(value) so the yield function can return it
+            nextValue = args.Length > 0 ? args[0] : JSValue.Undefined;
 
             if (!started) StartBody();
 
