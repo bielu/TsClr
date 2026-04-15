@@ -513,10 +513,10 @@ function superCalledGuardStmts(): IRStatement[] {
     kind: "If",
     condition: { kind: "Identifier", name: "$superCalled", binding: "local" as const, strategy: DYNAMIC },
     then: {
-      kind: "Throw",
-      value: {
-        kind: "New", strategy: DYNAMIC,
-        callee: { kind: "Identifier", name: "ReferenceError", binding: "global", strategy: DYNAMIC },
+      kind: "ExpressionStmt",
+      expression: {
+        kind: "Call", strategy: DYNAMIC, thisArg: null,
+        callee: { kind: "Identifier", name: "$runtime_throwReferenceError", binding: "global", strategy: DYNAMIC },
         args: [{ kind: "Literal", value: "super() is already called", strategy: DYNAMIC }],
       },
     },

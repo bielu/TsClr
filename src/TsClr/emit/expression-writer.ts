@@ -399,6 +399,12 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSTypeError::.ctor(string)`);
         this.s.w.emit(`throw`);
       },
+      "$runtime_throwReferenceError": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSReferenceError::.ctor(string)`);
+        this.s.w.emit(`throw`);
+      },
       "$runtime_awaitSync": () => {
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::AwaitSync(${JSV})`);
