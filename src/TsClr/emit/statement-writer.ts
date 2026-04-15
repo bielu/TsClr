@@ -401,10 +401,11 @@ export class StatementWriter implements StatementHandler {
         vars.push(init.name);
       }
     }
-    // Also check body for let/const VarDecls (for-in lowering puts the loop var here)
+    // Also check body for let VarDecls from for-in lowering (the loop variable is inside the body)
+    // Only check 'let' — 'const' body vars are already per-iteration by block scoping
     if (body && body.kind === "Block") {
       for (const s of (body as any).body) {
-        if (s.kind === "VarDecl" && (s.declKind === "let" || s.declKind === "const")
+        if (s.kind === "VarDecl" && s.declKind === "let"
             && this.s.capturedVars.has(s.name)) {
           vars.push(s.name);
         }
