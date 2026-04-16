@@ -247,6 +247,19 @@ function emitArrayDestructAssignments(
           args: [{ kind: "Literal", value: j, strategy: DYNAMIC }],
         },
       });
+    } else if (ts.isBinaryExpression(el) && el.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      // Default value: [x = defaultVal] → x = access === undefined ? defaultVal : access
+      const target = ctx.lowerExpression(el.left);
+      const defaultVal = ctx.lowerExpression(el.right);
+      assignments.push({
+        kind: "Assignment", op: "=", strategy: DYNAMIC, target,
+        value: {
+          kind: "Conditional", strategy: DYNAMIC,
+          condition: { kind: "BinaryOp", op: "===", strategy: DYNAMIC, left: access, right: { kind: "Literal", value: undefined, strategy: DYNAMIC } },
+          consequent: defaultVal,
+          alternate: { ...access },
+        },
+      });
     } else {
       assignments.push({
         kind: "Assignment", op: "=", strategy: DYNAMIC,
