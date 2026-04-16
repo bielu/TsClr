@@ -433,10 +433,17 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
         const isComputed = ts.isComputedPropertyName(prop.name);
         let propAccess: IRExpression;
         if (isComputed) {
-          // Computed property: evaluate key at runtime, store in temp
+          // Computed property: evaluate key at runtime, convert to property key (ES §12.2.6.7:
+          // ToPropertyKey triggers toString BEFORE target evaluation), store in temp
           const computedExpr = ctx.lowerExpression((prop.name as ts.ComputedPropertyName).expression);
           const keyTmp = `$dkey_${_destructTmpId++}`;
-          assignments.push({ kind: "VarDecl" as any, name: keyTmp, declKind: "const", strategy: DYNAMIC, init: computedExpr } as any);
+          // Call ToPropertyKey immediately (triggers toString on the computed key)
+          const toKeyExpr: IRExpression = {
+            kind: "Call", strategy: DYNAMIC, thisArg: null,
+            callee: { kind: "Identifier", name: "$runtime_toPropertyKey", binding: "global", strategy: DYNAMIC },
+            args: [computedExpr],
+          };
+          assignments.push({ kind: "VarDecl" as any, name: keyTmp, declKind: "const", strategy: DYNAMIC, init: toKeyExpr } as any);
           extractedKeyExprs.push({ kind: "Identifier", name: keyTmp, binding: "local", strategy: DYNAMIC });
           propAccess = {
             kind: "ElementAccess", strategy: DYNAMIC,

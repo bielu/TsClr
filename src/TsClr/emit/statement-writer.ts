@@ -157,6 +157,14 @@ export class StatementWriter implements StatementHandler {
       return;
     }
 
+    // If the local was already float64-promoted (e.g., duplicate var decl in another for-loop),
+    // use the float64 path to avoid storing JSValue into a float64 slot
+    if (decl.init && this.s.staticNumberLocals.has(decl.name)) {
+      this.s.expressions.emitAsFloat64(decl.init);
+      this.s.storeLocal(decl.name);
+      return;
+    }
+
     // Standard dynamic path
     if (decl.init) {
       this.s.expressions.emit(decl.init);
