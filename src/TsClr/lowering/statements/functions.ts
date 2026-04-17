@@ -63,6 +63,26 @@ export const functionDeclarationLowerer: StatementLowerer = {
  *             return $runtime_createIterator($collector);
  *           }
  */
+/** Find $pN identifier references in IR statements (for generator body closure captures) */
+function findPNCaptures(stmts: IRStatement[]): string[] {
+  const pNPattern = /^\$p\d+$/;
+  const refs = new Set<string>();
+  const walk = (node: any) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.kind === 'Identifier' && pNPattern.test(node.name)) refs.add(node.name);
+    // Don't recurse into nested Function bodies (they have their own scope)
+    if (node.kind === 'Function' || node.kind === 'FunctionDecl') return;
+    for (const k of Object.keys(node)) {
+      if (k === 'strategy' || k === 'loc') continue;
+      const v = node[k];
+      if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === 'object') walk(v);
+    }
+  };
+  stmts.forEach(walk);
+  return [...refs];
+}
+
 export function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
   // Wrap the generator body in a function that receives $yield and $genArgs as parameters.
   // The body is NOT executed immediately — it's passed to createLazyIterator
@@ -71,6 +91,8 @@ export function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
   const rewrittenBody = rewriteGeneratorReturns(body);
 
   // The body function receives ($yield, $genArgs). Restore `arguments` from $genArgs.
+  // $pN references (from injectParamDestructuring) are captured from the outer function
+  // via the closure environment — the function writer handles param extraction with defaults.
   const bodyWithArgs: IRStatement[] = [
     {
       kind: "VarDecl", name: "arguments", declKind: "var" as const, strategy: DYNAMIC,
@@ -95,7 +117,7 @@ export function wrapGeneratorBody(body: IRStatement[]): IRStatement[] {
             ],
             body: bodyWithArgs,
             isArrow: false, isGenerator: false, isAsync: false,
-            closureCaptures: [],
+            closureCaptures: findPNCaptures(rewrittenBody),
             strategy: DYNAMIC,
           },
           { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC },

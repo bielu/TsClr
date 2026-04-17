@@ -67,6 +67,7 @@ export const classDeclarationLowerer: StatementLowerer = {
         const isGen = !!member.asteriskToken;
         const isAsyncMethod = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
         let methodBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
+        methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
         if (isGen) methodBody = wrapGeneratorBody(methodBody);
         const method: IRClassMethod = {
           name: memberName,
@@ -84,10 +85,12 @@ export const classDeclarationLowerer: StatementLowerer = {
         const memberName = ts.isPrivateIdentifier(member.name)
           ? manglePropertyName(member.name)
           : (member.name as any).text || member.name.getText();
+        let accBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
+        if (!isGetter) accBody = ctx.injectParamDestructuring(member.parameters, accBody);
         const method: IRClassMethod = {
           name: (isGetter ? "$getter$" : "$setter$") + memberName,
           params: isGetter ? [] : ctx.lowerParams(member.parameters),
-          body: member.body ? ctx.lowerStatements(member.body.statements) : [],
+          body: accBody,
           isComputed: isCompAcc,
           computedKey: isCompAcc ? ctx.lowerExpression((member.name as ts.ComputedPropertyName).expression) : null,
         };
