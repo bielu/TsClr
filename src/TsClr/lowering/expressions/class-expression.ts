@@ -11,6 +11,7 @@ import type { IRExpression, IRClassMethod, IRClassProperty, IRFunctionDecl, IRSt
 import { manglePropertyName } from "./access";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
+import { wrapReturnsInPromise } from "../async-helpers";
 import { wrapGeneratorBody } from "../statements/functions";
 
 export const classExpressionLowerer: ExpressionLowerer = {
@@ -75,10 +76,44 @@ export const classExpressionLowerer: ExpressionLowerer = {
         const isGen = !!member.asteriskToken;
         const isAsyncMethod = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
         let methodBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
-        // Inject param destructuring BEFORE generator wrapping so destructuring
-        // statements end up inside the generator body (where params are available)
-        methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
-        if (isGen) methodBody = wrapGeneratorBody(methodBody);
+        // For non-generators: inject destructuring into method body
+        // For generators: inject AFTER wrapping (so it runs on method call, not on .next())
+        if (!isGen) methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
+        // Wrap async method bodies in Promise.resolve
+        if (isAsyncMethod) {
+          methodBody = wrapReturnsInPromise(methodBody);
+          methodBody.push({
+            kind: "Return",
+            value: {
+              kind: "Call", strategy: DYNAMIC,
+              callee: { kind: "PropertyAccess", property: "resolve", strategy: DYNAMIC, object: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC } },
+              thisArg: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC },
+              args: [{ kind: "Literal", value: undefined, strategy: DYNAMIC }],
+            },
+          });
+        }
+        if (isGen) {
+          methodBody = wrapGeneratorBody(methodBody);
+          // Inject destructuring AFTER wrapping — runs on function call, not on .next()
+          // Destructured vars need to be accessible in the generator body via closures
+          const preLen = methodBody.length;
+          methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
+          // Find names declared by the injected destructuring and add to generator body closures
+          if (methodBody.length > preLen) {
+            const injectedVarNames: string[] = [];
+            for (let si = 0; si < methodBody.length - preLen; si++) {
+              const s = methodBody[si] as any;
+              if (s.kind === "VarDecl") injectedVarNames.push(s.name);
+            }
+            // The generator body is inside: Return → Call → Function(body)
+            // Find the Function node and add closureCaptures
+            const retStmt = methodBody.find((s: any) => s.kind === "Return") as any;
+            if (retStmt?.value?.args?.[0]?.kind === "Function") {
+              const genBodyFn = retStmt.value.args[0];
+              genBodyFn.closureCaptures = [...(genBodyFn.closureCaptures || []), ...injectedVarNames];
+            }
+          }
+        }
         const method: IRClassMethod = {
           name: memberName,
           params: ctx.lowerParams(member.parameters),

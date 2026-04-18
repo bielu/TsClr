@@ -4,6 +4,7 @@ import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 import { manglePropertyName } from "../expressions/access";
 import { wrapGeneratorBody } from "./functions";
+import { wrapReturnsInPromise } from "../async-helpers";
 
 export const classDeclarationLowerer: StatementLowerer = {
   isMatch: (node) => ts.isClassDeclaration(node),
@@ -67,8 +68,32 @@ export const classDeclarationLowerer: StatementLowerer = {
         const isGen = !!member.asteriskToken;
         const isAsyncMethod = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
         let methodBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
-        methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
-        if (isGen) methodBody = wrapGeneratorBody(methodBody);
+        if (!isGen) methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
+        if (isAsyncMethod) {
+          methodBody = wrapReturnsInPromise(methodBody);
+          methodBody.push({ kind: "Return", value: {
+            kind: "Call", strategy: DYNAMIC,
+            callee: { kind: "PropertyAccess", property: "resolve", strategy: DYNAMIC, object: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC } },
+            thisArg: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC },
+            args: [{ kind: "Literal", value: undefined, strategy: DYNAMIC }],
+          }});
+        }
+        if (isGen) {
+          methodBody = wrapGeneratorBody(methodBody);
+          const preLen = methodBody.length;
+          methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
+          if (methodBody.length > preLen) {
+            const injectedVarNames: string[] = [];
+            for (let si = 0; si < methodBody.length - preLen; si++) {
+              const s = methodBody[si] as any;
+              if (s.kind === "VarDecl") injectedVarNames.push(s.name);
+            }
+            const retStmt = methodBody.find((s: any) => s.kind === "Return") as any;
+            if (retStmt?.value?.args?.[0]?.kind === "Function") {
+              retStmt.value.args[0].closureCaptures = [...(retStmt.value.args[0].closureCaptures || []), ...injectedVarNames];
+            }
+          }
+        }
         const method: IRClassMethod = {
           name: memberName,
           params: ctx.lowerParams(member.parameters),
