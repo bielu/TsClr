@@ -10,6 +10,10 @@ public static partial class JSRuntime
     // === Spread helpers ===
     public static void SpreadIntoArray(JSArray target, JSValue source)
     {
+        // null/undefined are not iterable — throw TypeError (ES §7.4.3)
+        if (source.IsNullOrUndefined)
+            throw new CilBinding.JSTypeError($"{source.ToStringJS()} is not iterable");
+
         // Fast path: JSArray
         if (source.AsArray() is { } srcArr)
         {
@@ -448,6 +452,29 @@ public static partial class JSRuntime
     {
         if (target.Type == JSType.Object && target.AsObject() is JSObject targetObj)
             CopyAllProperties(targetObj, source);
+    }
+
+    // === Class heritage validation (ES §15.7.11 ClassDefinitionEvaluation step 5) ===
+    /// <summary>
+    /// Validates a class extends clause value. The superclass must be:
+    /// - null (creates a class with no prototype chain), OR
+    /// - a constructor (callable function that is not an arrow function).
+    /// Throws TypeError if the value is not a valid constructor.
+    /// </summary>
+    public static void ValidateClassHeritage(JSValue superClass)
+    {
+        // null is allowed — means no super prototype
+        if (superClass.Type == JSType.Null) return;
+
+        // Must be callable (a function)
+        if (!superClass.IsCallable)
+            throw new CilBinding.JSTypeError(
+                $"Class extends value {JSValue.ToStr(superClass)} is not a constructor or null");
+
+        // Arrow functions are not constructors
+        if (superClass.Type == JSType.Object && superClass.AsObject() is CilBinding.JSFunction fn && fn.IsArrow)
+            throw new CilBinding.JSTypeError(
+                $"Class extends value {JSValue.ToStr(superClass)} is not a constructor or null");
     }
 
     // === Object.setPrototypeOf (static helper for emitter) ===

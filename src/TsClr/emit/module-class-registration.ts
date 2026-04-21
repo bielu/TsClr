@@ -27,6 +27,20 @@ export class ModuleClassRegistration {
   emitClassRegistration(stmt: IRClassDecl): void {
     const className = this.className;
 
+    // Validate the heritage value is a valid constructor (ES §15.7.11 step 5)
+    if (stmt.superClass && stmt.superClass.kind === "Identifier") {
+      if (GLOBAL_NAMES.has(stmt.superClass.name)) {
+        this.s.emitRealmCurrent();
+        this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
+        this.s.emitWrapObject();
+        this.s.w.emit(`ldstr "${escapeILString(stmt.superClass.name)}"`);
+        this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      } else {
+        this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
+      }
+      this.s.w.emit(`call void ${JSRT}::ValidateClassHeritage(${JSV})`);
+    }
+
     // Pre-compute computed field keys at class definition time (ES §14.5.14 step 27).
     // Per spec, ToPropertyKey is called during ClassDefinitionEvaluation, not in the constructor.
     for (const prop of stmt.properties) {
@@ -185,6 +199,17 @@ export class ModuleClassRegistration {
       this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
       if (sp.isComputed && sp.computedKey) {
         this.s.expressions.emit(sp.computedKey);
+        // Static computed field named "prototype" is a TypeError (ES §14.5.14)
+        this.s.w.emit(`dup`);
+        this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
+        this.s.w.emit(`ldstr "prototype"`);
+        this.s.w.emit(`call bool [System.Runtime]System.String::op_Equality(string, string)`);
+        const notProtoField = this.s.w.newLabel("NOT_PROTO_F");
+        this.s.w.emit(`brfalse ${notProtoField}`);
+        this.s.w.emit(`ldstr "Classes may not have a static property named 'prototype'"`);
+        this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSTypeError::.ctor(string)`);
+        this.s.w.emit(`throw`);
+        this.s.w.emit(`${notProtoField}:`);
       } else {
         this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
       }

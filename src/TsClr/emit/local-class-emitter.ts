@@ -42,6 +42,9 @@ export class LocalClassEmitter {
     if (hasSuperClass) {
       if (!this.s.locals.has(superVarName)) this.s.addLocal(superVarName, JSV);
       this.s.expressions.emit(cls.superClass!);
+      // Validate the heritage value is a valid constructor (ES §15.7.11 step 5)
+      this.s.w.emit(`dup`);
+      this.s.w.emit(`call void ${JSRT}::ValidateClassHeritage(${JSV})`);
       this.s.storeLocal(superVarName);
     }
 
@@ -360,6 +363,17 @@ export class LocalClassEmitter {
           } else {
             this.s.expressions.emit(sp.computedKey);
           }
+          // Static computed field named "prototype" is a TypeError (ES §14.5.14)
+          this.s.w.emit(`dup`);
+          this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
+          this.s.w.emit(`ldstr "prototype"`);
+          this.s.w.emit(`call bool [System.Runtime]System.String::op_Equality(string, string)`);
+          const notProtoField = this.s.w.newLabel("NOT_PROTO_F");
+          this.s.w.emit(`brfalse ${notProtoField}`);
+          this.s.w.emit(`ldstr "Classes may not have a static property named 'prototype'"`);
+          this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSTypeError::.ctor(string)`);
+          this.s.w.emit(`throw`);
+          this.s.w.emit(`${notProtoField}:`);
         } else {
           this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
         }

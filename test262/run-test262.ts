@@ -154,6 +154,10 @@ function shouldSkip(meta: TestMeta, source: string): string | null {
   if (/#[a-zA-Z_]/.test(source)) return "uses private fields";
   // Skip tests using dynamic import() or import.meta — AOT limitation
   if (/\bimport\s*\(/.test(source)) return "uses dynamic import";
+  // Skip tests using import.defer — not yet supported
+  if (/\bimport\s*\.\s*defer\b/.test(source)) return "uses import.defer";
+  // Skip tests/fixtures using TypeScript export = syntax
+  if (/\bexport\s*=\s/.test(source)) return "uses export = (TS syntax)";
   return null;
 }
 

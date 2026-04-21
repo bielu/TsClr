@@ -119,6 +119,24 @@ function rewriteSuperPropInExpr(expr: IRExpression, sv: string): IRExpression {
     case "BinaryOp":
       return { ...expr, left: rewriteSuperPropInExpr(expr.left, sv), right: rewriteSuperPropInExpr(expr.right, sv) };
     case "UnaryOp":
+      // delete super.x → throw ReferenceError (ES §12.5.3.2)
+      if (expr.op === "delete" && expr.operand.kind === "PropertyAccess"
+          && expr.operand.object.kind === "Identifier" && expr.operand.object.name === "super") {
+        return {
+          kind: "Call", strategy: DYNAMIC, thisArg: null,
+          callee: { kind: "Identifier", name: "$runtime_throwReferenceError", binding: "global", strategy: DYNAMIC },
+          args: [{ kind: "Literal", value: "Cannot delete super property", strategy: DYNAMIC }],
+        } as any;
+      }
+      // delete super[expr] → throw ReferenceError (ES §12.5.3.2)
+      if (expr.op === "delete" && expr.operand.kind === "ElementAccess"
+          && expr.operand.object.kind === "Identifier" && expr.operand.object.name === "super") {
+        return {
+          kind: "Call", strategy: DYNAMIC, thisArg: null,
+          callee: { kind: "Identifier", name: "$runtime_throwReferenceError", binding: "global", strategy: DYNAMIC },
+          args: [{ kind: "Literal", value: "Cannot delete super property", strategy: DYNAMIC }],
+        } as any;
+      }
       return { ...expr, operand: rewriteSuperPropInExpr(expr.operand, sv) };
     case "Assignment":
       return { ...expr, target: rewriteSuperPropInExpr(expr.target, sv), value: rewriteSuperPropInExpr(expr.value, sv) };
@@ -664,6 +682,15 @@ function rewriteSuperInExpr(expr: IRExpression, sv: string): IRExpression {
     case "UnaryOp":
       // delete super.x → throw ReferenceError (ES §12.5.3.2)
       if (expr.op === "delete" && expr.operand.kind === "PropertyAccess"
+          && expr.operand.object.kind === "Identifier" && expr.operand.object.name === "super") {
+        return {
+          kind: "Call", strategy: DYNAMIC, thisArg: null,
+          callee: { kind: "Identifier", name: "$runtime_throwReferenceError", binding: "global", strategy: DYNAMIC },
+          args: [{ kind: "Literal", value: "Cannot delete super property", strategy: DYNAMIC }],
+        } as any;
+      }
+      // delete super[expr] → throw ReferenceError (ES §12.5.3.2)
+      if (expr.op === "delete" && expr.operand.kind === "ElementAccess"
           && expr.operand.object.kind === "Identifier" && expr.operand.object.name === "super") {
         return {
           kind: "Call", strategy: DYNAMIC, thisArg: null,
