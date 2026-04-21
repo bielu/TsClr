@@ -4,7 +4,7 @@ import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 import { manglePropertyName } from "../expressions/access";
 import { wrapGeneratorBody } from "./functions";
-import { wrapReturnsInPromise } from "../async-helpers";
+import { wrapReturnsInPromise, wrapAsyncBodyInTryCatch } from "../async-helpers";
 
 export const classDeclarationLowerer: StatementLowerer = {
   isMatch: (node) => ts.isClassDeclaration(node),
@@ -77,6 +77,7 @@ export const classDeclarationLowerer: StatementLowerer = {
             thisArg: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC },
             args: [{ kind: "Literal", value: undefined, strategy: DYNAMIC }],
           }});
+          methodBody = wrapAsyncBodyInTryCatch(methodBody);
         }
         if (isGen) {
           methodBody = wrapGeneratorBody(methodBody);

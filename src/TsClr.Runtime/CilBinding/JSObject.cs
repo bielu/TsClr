@@ -86,7 +86,7 @@ public class JSObject
     }
 
     // === Property key conversion ===
-    internal static string ToPropertyKey(JSValue propertyKey)
+    public static string ToPropertyKey(JSValue propertyKey)
     {
         if (propertyKey.Type == JSType.Symbol)
             return "@@sym:" + propertyKey.AsSymbol().SymbolId;

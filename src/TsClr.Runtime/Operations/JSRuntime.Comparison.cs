@@ -19,16 +19,17 @@ public static partial class JSRuntime
         if (px.Type == JSType.String && py.Type == JSType.String)
             return JSValue.FromBool(string.Compare(px.ToStringJS(), py.ToStringJS(), StringComparison.Ordinal) < 0);
 
-        // Mixed BigInt/Number comparison (ES §7.2.14 step 4.a)
-        if (px.Type == JSType.BigInt && py.Type == JSType.Number)
+        // Mixed BigInt comparison (ES §7.2.14 step 4.a)
+        // Handle BigInt vs any non-BigInt by converting the other side to Number
+        if (px.Type == JSType.BigInt && py.Type != JSType.BigInt)
         {
-            var ny = py.AsNumber();
+            var ny = py.ToNumber();
             if (double.IsNaN(ny)) return JSValue.Undefined;
             return JSValue.FromBool(px.AsBigInt().ToNumber() < ny);
         }
-        if (px.Type == JSType.Number && py.Type == JSType.BigInt)
+        if (px.Type != JSType.BigInt && py.Type == JSType.BigInt)
         {
-            var nx = px.AsNumber();
+            var nx = px.ToNumber();
             if (double.IsNaN(nx)) return JSValue.Undefined;
             return JSValue.FromBool(nx < py.AsBigInt().ToNumber());
         }

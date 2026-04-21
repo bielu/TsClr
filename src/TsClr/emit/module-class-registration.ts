@@ -27,6 +27,22 @@ export class ModuleClassRegistration {
   emitClassRegistration(stmt: IRClassDecl): void {
     const className = this.className;
 
+    // Pre-compute computed field keys at class definition time (ES §14.5.14 step 27).
+    // Per spec, ToPropertyKey is called during ClassDefinitionEvaluation, not in the constructor.
+    for (const prop of stmt.properties) {
+      if (prop.isComputed && prop.computedKey) {
+        const keyFieldName = `$cpk_${stmt.name}_${this.s.functionCounter++}`;
+        this.s.w.emit(`// pre-compute field key for ${prop.name}`);
+        this.s.expressions.emit(prop.computedKey);
+        this.s.w.emit(`call string [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::ToPropertyKey(${JSV})`);
+        this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
+        this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(keyFieldName)}`);
+        this.s.deferredStaticFields.push(`.field public static ${JSV} ${sanitizeName(keyFieldName)}`);
+        // Tag the property so the class-writer can find it
+        (prop as any)._precomputedKeyField = keyFieldName;
+      }
+    }
+
     // Create constructor function
     this.s.w.emit(`ldnull`);
     this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName("$ctor_" + stmt.name)}(${JSV}, ${JSV}[])`);
@@ -167,13 +183,21 @@ export class ModuleClassRegistration {
     if (!stmt.staticProperties || stmt.staticProperties.length === 0) return;
     for (const sp of stmt.staticProperties) {
       this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
-      this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
+      if (sp.isComputed && sp.computedKey) {
+        this.s.expressions.emit(sp.computedKey);
+      } else {
+        this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
+      }
       if (sp.init) {
         this.s.expressions.emit(sp.init);
       } else {
         this.s.emitLoadUndefined();
       }
-      this.s.emitSetPropAndPop();
+      if (sp.isComputed && sp.computedKey) {
+        this.s.emitSetPropJSVAndPop();
+      } else {
+        this.s.emitSetPropAndPop();
+      }
     }
   }
 

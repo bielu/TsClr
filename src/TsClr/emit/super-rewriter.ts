@@ -662,6 +662,15 @@ function rewriteSuperInExpr(expr: IRExpression, sv: string): IRExpression {
     case "BinaryOp":
       return { ...expr, left: rewriteSuperInExpr(expr.left, sv), right: rewriteSuperInExpr(expr.right, sv) };
     case "UnaryOp":
+      // delete super.x → throw ReferenceError (ES §12.5.3.2)
+      if (expr.op === "delete" && expr.operand.kind === "PropertyAccess"
+          && expr.operand.object.kind === "Identifier" && expr.operand.object.name === "super") {
+        return {
+          kind: "Call", strategy: DYNAMIC, thisArg: null,
+          callee: { kind: "Identifier", name: "$runtime_throwReferenceError", binding: "global", strategy: DYNAMIC },
+          args: [{ kind: "Literal", value: "Cannot delete super property", strategy: DYNAMIC }],
+        } as any;
+      }
       return { ...expr, operand: rewriteSuperInExpr(expr.operand, sv) };
     case "Assignment":
       return { ...expr, target: rewriteSuperInExpr(expr.target, sv), value: rewriteSuperInExpr(expr.value, sv) };

@@ -37,3 +37,34 @@ function promiseResolve(value: IRExpression): IRExpression {
     args: [value],
   };
 }
+
+function promiseReject(value: IRExpression): IRExpression {
+  return {
+    kind: "Call", strategy: DYNAMIC,
+    callee: {
+      kind: "PropertyAccess", property: "reject", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC },
+    },
+    thisArg: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC },
+    args: [value],
+  };
+}
+
+/**
+ * Wrap an async function body in try/catch so uncaught exceptions become
+ * Promise.reject(error) instead of propagating as CLR exceptions.
+ * This must be called AFTER wrapReturnsInPromise.
+ */
+export function wrapAsyncBodyInTryCatch(body: IRStatement[]): IRStatement[] {
+  const catchParam = "$async_err";
+  return [{
+    kind: "TryCatchFinally",
+    tryBlock: body,
+    catchParam,
+    catchBlock: [{
+      kind: "Return",
+      value: promiseReject({ kind: "Identifier", name: catchParam, binding: "local", strategy: DYNAMIC }),
+    }],
+    finallyBlock: null,
+  }];
+}

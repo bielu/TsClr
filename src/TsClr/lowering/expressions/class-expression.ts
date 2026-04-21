@@ -11,7 +11,7 @@ import type { IRExpression, IRClassMethod, IRClassProperty, IRFunctionDecl, IRSt
 import { manglePropertyName } from "./access";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
-import { wrapReturnsInPromise } from "../async-helpers";
+import { wrapReturnsInPromise, wrapAsyncBodyInTryCatch } from "../async-helpers";
 import { wrapGeneratorBody } from "../statements/functions";
 
 export const classExpressionLowerer: ExpressionLowerer = {
@@ -91,6 +91,7 @@ export const classExpressionLowerer: ExpressionLowerer = {
               args: [{ kind: "Literal", value: undefined, strategy: DYNAMIC }],
             },
           });
+          methodBody = wrapAsyncBodyInTryCatch(methodBody);
         }
         if (isGen) {
           methodBody = wrapGeneratorBody(methodBody);

@@ -2,7 +2,7 @@ import * as ts from "typescript";
 import type { IRExpression, IRObjectProperty, IRParam, IRStatement } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC, hasStrictDirective } from "../lowerer";
-import { wrapReturnsInPromise } from "../async-helpers";
+import { wrapReturnsInPromise, wrapAsyncBodyInTryCatch } from "../async-helpers";
 import { wrapGeneratorBody } from "../statements/functions";
 
 // --- Helpers for rewriting `super` in object literal methods ---
@@ -221,7 +221,10 @@ export const objectLiteralLowerer: ExpressionLowerer = {
         body = ctx.injectParamDestructuring(prop.parameters, body);
         const methodIsGenerator = !!prop.asteriskToken;
         const methodIsAsync = !!prop.modifiers?.some((m: ts.ModifierLike) => m.kind === ts.SyntaxKind.AsyncKeyword);
-        if (methodIsAsync) body = wrapReturnsInPromise(body);
+        if (methodIsAsync) {
+          body = wrapReturnsInPromise(body);
+          body = wrapAsyncBodyInTryCatch(body);
+        }
         if (methodIsGenerator) body = wrapGeneratorBody(body);
         properties.push({
           key,
@@ -316,6 +319,8 @@ export const functionExpressionLowerer: ExpressionLowerer = {
           args: [{ kind: "Literal", value: undefined, strategy: DYNAMIC }],
         },
       });
+      // Wrap in try/catch so uncaught exceptions become Promise.reject(error)
+      body = wrapAsyncBodyInTryCatch(body);
     }
     if (isGenerator) body = wrapGeneratorBody(body);
 

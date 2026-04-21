@@ -293,8 +293,8 @@ public readonly struct JSValue : IEquatable<JSValue>
         JSType.String => GetStringProp((string)self._ref!, key.ToStringJS()),
         JSType.Number => GetNumberProp((double)self._ref!, key.ToStringJS()),
         JSType.Boolean => GetBooleanProp((double)self._ref!, key.ToStringJS()),
-        JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{key.ToStringJS()}')"),
-        JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{key.ToStringJS()}')"),
+        JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{SafeKeyString(key)}')"),
+        JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{SafeKeyString(key)}')"),
         _ => Undefined
     };
 
@@ -624,6 +624,17 @@ public readonly struct JSValue : IEquatable<JSValue>
         }
         var expSign = exponent >= 0 ? "+" : "-";
         return $"{sign}{significand}e{expSign}{Math.Abs(exponent)}";
+    }
+
+    /// <summary>
+    /// Safely convert a key JSValue to string for error messages.
+    /// Per ES spec, TypeError for null/undefined property access must be thrown
+    /// before the property key is coerced to string (which could itself throw).
+    /// </summary>
+    private static string SafeKeyString(JSValue key)
+    {
+        try { return key.ToStringJS(); }
+        catch { return "?"; }
     }
 
     private static JSValue GetStringProp(string str, string key)

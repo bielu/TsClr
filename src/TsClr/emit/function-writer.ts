@@ -131,6 +131,19 @@ export class FunctionWriter implements FunctionHandler {
         this.s.storeLocal("$paramStore");
       }
 
+      // Create 'arguments' early for functions with default params so that
+      // default expressions can reference the arguments object (ES §10.2.11 step 22)
+      if (!fn.isArrow && hasAnyDefault) {
+        if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
+        this.s.w.emit(`ldarg.1`); // JSValue[] args
+        if (fn.isStrict) {
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateStrictArgumentsObject(${JSV}[])`);
+        } else {
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObject(${JSV}[])`);
+        }
+        this.s.storeLocal("arguments");
+      }
+
       // Extract parameters from args array
       // If any parameter has a default value, initialize all params to TDZ sentinel first
       // so that default expressions referencing later params (or self) get a ReferenceError
@@ -182,7 +195,8 @@ export class FunctionWriter implements FunctionHandler {
       }
 
       // Create 'arguments' local from the args array (non-arrow functions only)
-      if (!fn.isArrow) {
+      // Skip if already created early for default param expressions
+      if (!fn.isArrow && !hasAnyDefault) {
         if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
         this.s.w.emit(`ldarg.1`); // JSValue[] args
         if (fn.isStrict) {

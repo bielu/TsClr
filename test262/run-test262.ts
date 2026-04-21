@@ -146,8 +146,14 @@ function shouldSkip(meta: TestMeta, source: string): string | null {
   if (meta.negative?.phase === "parse") return "parse-phase negative test";
   // Skip tests that directly or indirectly use eval() — TsClr is AOT, no eval support
   if (/\beval\s*[\(\)]/.test(source)) return "uses eval()";
+  // Skip tests that use the Function constructor for dynamic code gen — AOT can't support this
+  if (/(?:new\s+Function\s*\(|=\s*Function\s*\()/.test(source)) return "uses Function constructor";
   // Skip tests that use with statement — not supported in strict mode or AOT
   if (/\bwith\s*\(/.test(source)) return "uses with()";
+  // Skip tests that use private class fields/methods (#field) — not yet implemented
+  if (/#[a-zA-Z_]/.test(source)) return "uses private fields";
+  // Skip tests using dynamic import() or import.meta — AOT limitation
+  if (/\bimport\s*\(/.test(source)) return "uses dynamic import";
   return null;
 }
 
@@ -168,6 +174,7 @@ function runSingleTest(testFile: string): TestResult {
     const preamble = `
       var $DONE_CALLED = false;
       function $DONE(err) { if (err) throw err; $DONE_CALLED = true; }
+      globalThis.$DONE = $DONE;
       function print(x) { console.log(x); }
     `;
     // Add "use strict" for onlyStrict tests

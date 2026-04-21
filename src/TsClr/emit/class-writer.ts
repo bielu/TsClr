@@ -112,7 +112,13 @@ export class ClassWriter {
         this.s.loadLocal("$obj");
         this.s.emitWrapObject();
         if (prop.isComputed && prop.computedKey) {
-          this.s.expressions.emit(prop.computedKey);
+          // Use pre-computed key stored at class definition time (module init)
+          const precomputedName = (prop as any)._precomputedKeyField;
+          if (precomputedName) {
+            this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(precomputedName)}`);
+          } else {
+            this.s.expressions.emit(prop.computedKey);
+          }
         } else {
           this.s.w.emit(`ldstr "${escapeILString(prop.name)}"`);
         }

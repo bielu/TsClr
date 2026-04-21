@@ -2,7 +2,7 @@ import * as ts from "typescript";
 import type { IRStatement } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC, hasStrictDirective } from "../lowerer";
-import { wrapReturnsInPromise } from "../async-helpers";
+import { wrapReturnsInPromise, wrapAsyncBodyInTryCatch } from "../async-helpers";
 
 export const functionDeclarationLowerer: StatementLowerer = {
   isMatch: (node) => ts.isFunctionDeclaration(node),
@@ -41,6 +41,8 @@ export const functionDeclarationLowerer: StatementLowerer = {
           args: [{ kind: "Literal", value: undefined, strategy: DYNAMIC }],
         },
       });
+      // Wrap in try/catch so uncaught exceptions become Promise.reject(error)
+      body = wrapAsyncBodyInTryCatch(body);
     }
     if (isGenerator) body = wrapGeneratorBody(body);
 

@@ -211,6 +211,30 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
             }
           }
         }
+        // Also analyze static methods — same as instance methods
+        for (const method of stmt.staticMethods ?? []) {
+          const methodScope = new Set([...classScope, ...method.params.map((p: any) => p.name)]);
+          for (const s of method.body) collectDeclarations(s, methodScope);
+          walkStatementsForFunctions(method.body, methodScope, mld, pp);
+
+          const methodRefs = new Set<string>();
+          for (const s of method.body) collectReferences(s, methodRefs);
+          const methodLocalNames = new Set<string>(method.params.map((p: any) => p.name));
+          methodLocalNames.add(stmt.name);
+          methodLocalNames.add("this");
+          for (const s of method.body) collectDeclarations(s, methodLocalNames);
+
+          for (const ref of methodRefs) {
+            if (methodLocalNames.has(ref) || isGlobalName(ref)) continue;
+            if (mld.has(ref) && !pp.has(ref)) continue;
+            if (outerScope.has(ref)) {
+              if (!(method as any)._outerCaptures) (method as any)._outerCaptures = [];
+              if (!(method as any)._outerCaptures.includes(ref)) {
+                (method as any)._outerCaptures.push(ref);
+              }
+            }
+          }
+        }
         // Property initializers (class fields) can contain arrow functions that capture 'this'
         for (const prop of stmt.properties ?? []) {
           if (prop.init) walkExpressionForFunctions(prop.init, classScope, mld, pp);

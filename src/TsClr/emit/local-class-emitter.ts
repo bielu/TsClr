@@ -4,7 +4,7 @@
  * Manages constructor, prototype methods, accessors, static members, and super calls.
  */
 
-import type { IRStatement, IRFunctionDecl, IRClassDecl } from "../ir/nodes";
+import type { IRStatement, IRFunctionDecl, IRClassDecl, IRClassProperty, IRExpression } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
 import { escapeILString, sanitizeName } from "./il-writer";
@@ -45,7 +45,46 @@ export class LocalClassEmitter {
       this.s.storeLocal(superVarName);
     }
 
-    const propInits = this.buildPropertyInits(cls);
+    // Evaluate computed field keys at class definition time (ES §14.5.14 step 27).
+    // Per spec, ToPropertyKey is called during ClassDefinitionEvaluation, not in the constructor.
+    // This means errors from ToPrimitive/toString must throw during class definition.
+    const computedKeyLocals = new Map<IRClassProperty, string>();
+    for (const p of cls.properties) {
+      if (p.isComputed && p.computedKey) {
+        const keyLocal = `$cpk_${cls.name}_${this.s.functionCounter++}`;
+        if (!this.s.locals.has(keyLocal)) this.s.addLocal(keyLocal, JSV);
+        this.s.expressions.emit(p.computedKey);
+        // Call ToPropertyKey to trigger ToPrimitive/toString, then wrap back as JSValue
+        this.s.w.emit(`call string [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::ToPropertyKey(${JSV})`);
+        this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
+        this.s.storeLocal(keyLocal);
+        // Store as module-level static for constructor access
+        if (!this.s.moduleVarNames.has(keyLocal)) {
+          this.s.moduleVarNames.add(keyLocal);
+          this.s.deferredStaticFields.push(`.field public static ${JSV} ${sanitizeName(keyLocal)}`);
+          this.s.loadLocal(keyLocal);
+          this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(keyLocal)}`);
+        }
+        computedKeyLocals.set(p, keyLocal);
+      }
+    }
+    // Also evaluate computed keys for static fields at definition time
+    const staticComputedKeyLocals = new Map<IRClassProperty, string>();
+    if (cls.staticProperties) {
+      for (const sp of cls.staticProperties) {
+        if (sp.isComputed && sp.computedKey) {
+          const keyLocal = `$cpk_${cls.name}_s_${this.s.functionCounter++}`;
+          if (!this.s.locals.has(keyLocal)) this.s.addLocal(keyLocal, JSV);
+          this.s.expressions.emit(sp.computedKey);
+          this.s.w.emit(`call string [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::ToPropertyKey(${JSV})`);
+          this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
+          this.s.storeLocal(keyLocal);
+          staticComputedKeyLocals.set(sp, keyLocal);
+        }
+      }
+    }
+
+    const propInits = this.buildPropertyInits(cls, computedKeyLocals);
     const rewrittenBody = hasSuperClass ? rewriteSuperCalls(ctorBody, superVarName) : ctorBody;
 
     if (hasSuperClass && !this.s.moduleVarNames.has(superVarName)) {
@@ -79,16 +118,21 @@ export class LocalClassEmitter {
     }
 
     this.emitPrototypeMethods(cls, hasSuperClass, superVarName, allLocalCaptures);
-    this.emitStaticMembers(cls, superVarName);
+    this.emitStaticMembers(cls, superVarName, staticComputedKeyLocals);
 
     if (this.s.capturedVars.has(cls.name) && this.s.locals.has("$env")) {
       this.s.syncVarToEnv(cls.name);
     }
   }
 
-  private buildPropertyInits(cls: IRClassDecl): IRStatement[] {
+  private buildPropertyInits(cls: IRClassDecl, computedKeyLocals?: Map<IRClassProperty, string>): IRStatement[] {
     return cls.properties.map(p => {
       if (p.isComputed && p.computedKey) {
+        const keyLocal = computedKeyLocals?.get(p);
+        // If we pre-computed the key at class definition time, use the stored key as an element access index
+        const index: IRExpression = keyLocal
+          ? { kind: "Identifier" as const, name: keyLocal, binding: "module", strategy: DYNAMIC }
+          : p.computedKey;
         return {
           kind: "ExpressionStmt" as const,
           expression: {
@@ -96,7 +140,7 @@ export class LocalClassEmitter {
             target: {
               kind: "ElementAccess" as const,
               object: { kind: "Identifier" as const, name: "this", binding: "local", strategy: DYNAMIC },
-              index: p.computedKey, strategy: DYNAMIC,
+              index, strategy: DYNAMIC,
             },
             value: p.init ?? { kind: "Identifier" as const, name: "undefined", binding: "global", strategy: DYNAMIC },
             strategy: DYNAMIC,
@@ -229,7 +273,7 @@ export class LocalClassEmitter {
     }
   }
 
-  private emitStaticMembers(cls: IRClassDecl, superVarName: string): void {
+  private emitStaticMembers(cls: IRClassDecl, superVarName: string, staticComputedKeyLocals?: Map<IRClassProperty, string>): void {
     if (cls.staticMethods && cls.staticMethods.length > 0) {
       const { normalMethods: normalStatics, accessors: staticAccessors } = this.separateAccessors(cls.staticMethods);
 
@@ -309,13 +353,26 @@ export class LocalClassEmitter {
     if (cls.staticProperties && cls.staticProperties.length > 0) {
       for (const sp of cls.staticProperties) {
         this.s.loadLocal(cls.name);
-        this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
+        const precomputedKey = staticComputedKeyLocals?.get(sp);
+        if (sp.isComputed && sp.computedKey) {
+          if (precomputedKey) {
+            this.s.loadLocal(precomputedKey);
+          } else {
+            this.s.expressions.emit(sp.computedKey);
+          }
+        } else {
+          this.s.w.emit(`ldstr "${escapeILString(sp.name)}"`);
+        }
         if (sp.init) {
           this.s.expressions.emit(sp.init);
         } else {
           this.s.emitLoadUndefined();
         }
-        this.s.emitSetPropAndPop();
+        if (sp.isComputed && sp.computedKey) {
+          this.s.emitSetPropJSVAndPop();
+        } else {
+          this.s.emitSetPropAndPop();
+        }
       }
     }
   }
