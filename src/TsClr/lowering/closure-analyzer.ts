@@ -105,10 +105,11 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
 
   fn.closureCaptures = captures;
 
-  // Recursively analyze nested functions — pass our params as parentParams
+  // Recursively analyze nested functions — pass our params AND local vars as parentLocals
+  // so nested functions know which module-level names are shadowed by parent function locals
   const combinedScope = new Set([...outerScope, ...localScope]);
-  const myParams = new Set(fn.params.map(p => p.name));
-  walkStatementsForFunctions(fn.body, combinedScope, moduleLevelDecls, myParams);
+  const myLocals = new Set([...fn.params.map(p => p.name), ...localScope]);
+  walkStatementsForFunctions(fn.body, combinedScope, moduleLevelDecls, myLocals);
 
   // Add sibling/self FunctionDecl references to each child FunctionDecl's closureCaptures
   if (siblingFuncNames.size > 0) {

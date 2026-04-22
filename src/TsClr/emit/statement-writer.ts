@@ -185,7 +185,7 @@ export class StatementWriter implements StatementHandler {
       this.s.emitLoadUndefined();
     }
 
-    if (this.s.moduleVarNames.has(decl.name)) {
+    if (this.s.moduleVarNames.has(decl.name) && this.s.isInModuleInit) {
       this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(decl.name)}`);
     } else {
       if (!this.s.locals.has(decl.name)) {

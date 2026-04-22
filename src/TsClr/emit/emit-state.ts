@@ -431,7 +431,8 @@ export class EmitState {
       if (!stmt) continue;
       if (stmt.kind === "VarDecl") {
         if (stmt.blockScoped) continue; // block-scoped vars get locals on-demand in emitVarDecl
-        if (this.moduleVarNames.has(stmt.name)) continue;
+        // Module vars get static fields in module init, but inside functions they need locals
+        if (this.moduleVarNames.has(stmt.name) && this.isInModuleInit) continue;
         if (this.canPromoteToFloat64(stmt.name, stmt.strategy) && stmt.init) continue;
         if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
       } else if (stmt.kind === "Block") {

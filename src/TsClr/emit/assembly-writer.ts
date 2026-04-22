@@ -249,12 +249,14 @@ export class AssemblyWriter {
     this.s.localCount = 0;
     this.s.currentLocals = [];
     this.s.staticNumberLocals = new Set();
+    this.s.isInModuleInit = true; // Set before prescan so module vars don't get locals
 
     for (const stmt of mod.body) {
       if (stmt.kind !== "FunctionDecl" && stmt.kind !== "ClassDecl") {
         this.s.prescanLocals([stmt]);
       }
     }
+    this.s.isInModuleInit = false; // Reset until actual init emission
 
     // Analyze captured vars for module-level closures
     this.s.capturedVars = new Map();
