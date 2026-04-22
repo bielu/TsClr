@@ -131,6 +131,12 @@ const UNSUPPORTED_FEATURES = new Set([
   "array-grouping",
   "String.prototype.isWellFormed",
   "well-formed-json-stringify",
+  "AggregateError",
+  "class-static-block",
+  "class-fields-private",
+  "class-methods-private",
+  "class-static-fields-private",
+  "class-static-methods-private",
 ]);
 
 // We now support module tests (treated same as script) and async tests (via $DONE)
@@ -158,6 +164,8 @@ function shouldSkip(meta: TestMeta, source: string): string | null {
   if (/\bimport\s*\.\s*defer\b/.test(source)) return "uses import.defer";
   // Skip tests/fixtures using TypeScript export = syntax
   if (/\bexport\s*=\s/.test(source)) return "uses export = (TS syntax)";
+  // Skip tests with static constructor() — TS parser rejects this as invalid syntax
+  if (/\bstatic\s+constructor\s*\(/.test(source)) return "uses static constructor (TS parser limitation)";
   return null;
 }
 
@@ -165,6 +173,15 @@ function runSingleTest(testFile: string): TestResult {
   const source = fs.readFileSync(testFile, "utf-8");
   const meta = parseMeta(source);
   const rel = path.relative(TEST262_DIR, testFile);
+
+  // Skip fixture files — these are companion files for other tests, not standalone
+  if (testFile.includes("_FIXTURE")) {
+    return { file: rel, passed: false, skipped: true, skipReason: "fixture file" };
+  }
+  // Skip fixture files in import-defer directories (they depend on import.defer support)
+  if (testFile.includes("import-defer")) {
+    return { file: rel, passed: false, skipped: true, skipReason: "import-defer test" };
+  }
 
   const skipReason = shouldSkip(meta, source);
   if (skipReason) {

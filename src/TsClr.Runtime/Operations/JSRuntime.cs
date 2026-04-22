@@ -76,41 +76,46 @@ public static partial class JSRuntime
     public static JSValue Subtract(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Subtract(lhs.AsBigInt(), rhs.AsBigInt()));
-        var lp = lhs.ToPrimitive("number"); var rp = rhs.ToPrimitive("number");
-        if (lp.Type == JSType.BigInt && rp.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Subtract(lp.AsBigInt(), rp.AsBigInt()));
-        return JSNumber.Create(lp.ToNumber() - rp.ToNumber());
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Subtract(ln.AsBigInt(), rn.AsBigInt()));
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(ln.ToNumber() - rn.ToNumber());
     }
 
     public static JSValue Multiply(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Multiply(lhs.AsBigInt(), rhs.AsBigInt()));
-        var lp = lhs.ToPrimitive("number"); var rp = rhs.ToPrimitive("number");
-        if (lp.Type == JSType.BigInt && rp.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Multiply(lp.AsBigInt(), rp.AsBigInt()));
-        return JSNumber.Create(lp.ToNumber() * rp.ToNumber());
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Multiply(ln.AsBigInt(), rn.AsBigInt()));
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(ln.ToNumber() * rn.ToNumber());
     }
 
     public static JSValue Divide(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Divide(lhs.AsBigInt(), rhs.AsBigInt()));
-        var lp = lhs.ToPrimitive("number"); var rp = rhs.ToPrimitive("number");
-        if (lp.Type == JSType.BigInt && rp.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Divide(lp.AsBigInt(), rp.AsBigInt()));
-        return JSNumber.Create(lp.ToNumber() / rp.ToNumber());
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Divide(ln.AsBigInt(), rn.AsBigInt()));
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(ln.ToNumber() / rn.ToNumber());
     }
 
     public static JSValue Remainder(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Remainder(lhs.AsBigInt(), rhs.AsBigInt()));
-        var lp = lhs.ToPrimitive("number"); var rp = rhs.ToPrimitive("number");
-        if (lp.Type == JSType.BigInt && rp.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Remainder(lp.AsBigInt(), rp.AsBigInt()));
-        return JSNumber.Create(lp.ToNumber() % rp.ToNumber());
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Remainder(ln.AsBigInt(), rn.AsBigInt()));
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(ln.ToNumber() % rn.ToNumber());
     }
 
     public static JSValue Exponentiate(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSBigInt.Exponentiate(lhs.AsBigInt(), rhs.AsBigInt());
-        var lp = lhs.ToPrimitive("number"); var rp = rhs.ToPrimitive("number");
-        if (lp.Type == JSType.BigInt && rp.Type == JSType.BigInt) return JSBigInt.Exponentiate(lp.AsBigInt(), rp.AsBigInt());
-        return JSNumber.Create(Math.Pow(lp.ToNumber(), rp.ToNumber()));
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSBigInt.Exponentiate(ln.AsBigInt(), rn.AsBigInt());
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(Math.Pow(ln.ToNumber(), rn.ToNumber()));
     }
 
     // === Unary ===
@@ -131,6 +136,8 @@ public static partial class JSRuntime
     public static JSValue BitwiseNot(JSValue operand)
     {
         if (operand.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseNot(operand.AsBigInt()));
+        var n = ToNumeric(operand);
+        if (n.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseNot(n.AsBigInt()));
         return JSNumber.Create(~ToInt32(operand));
     }
 
@@ -151,43 +158,68 @@ public static partial class JSRuntime
         });
     }
 
+    // === ToNumeric (ES §7.1.3): ToPrimitive + BigInt/Number validation ===
+    // Throws TypeError for Symbol values. Returns BigInt or Number.
+    private static JSValue ToNumeric(JSValue val)
+    {
+        if (val.Type == JSType.BigInt || val.Type == JSType.Number) return val;
+        var prim = val.ToPrimitive("number");
+        if (prim.Type == JSType.BigInt) return prim;
+        if (prim.Type == JSType.Symbol)
+            throw new JSTypeError("Cannot convert a Symbol value to a number");
+        return JSValue.FromDouble(prim.ToNumber());
+    }
+
     // === Bitwise operations ===
     public static JSValue BitwiseAnd(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseAnd(lhs.AsBigInt(), rhs.AsBigInt()));
-        var lp = lhs.ToPrimitive("number"); var rp = rhs.ToPrimitive("number");
-        if (lp.Type == JSType.BigInt && rp.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseAnd(lp.AsBigInt(), rp.AsBigInt()));
-        return JSNumber.Create(ToInt32(lp) & ToInt32(rp));
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseAnd(ln.AsBigInt(), rn.AsBigInt()));
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(ToInt32(ln) & ToInt32(rn));
     }
 
     public static JSValue BitwiseOr(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseOr(lhs.AsBigInt(), rhs.AsBigInt()));
-        var lp = lhs.ToPrimitive("number"); var rp = rhs.ToPrimitive("number");
-        if (lp.Type == JSType.BigInt && rp.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseOr(lp.AsBigInt(), rp.AsBigInt()));
-        return JSNumber.Create(ToInt32(lp) | ToInt32(rp));
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseOr(ln.AsBigInt(), rn.AsBigInt()));
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(ToInt32(ln) | ToInt32(rn));
     }
 
     public static JSValue BitwiseXor(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseXor(lhs.AsBigInt(), rhs.AsBigInt()));
-        var lp = lhs.ToPrimitive("number"); var rp = rhs.ToPrimitive("number");
-        if (lp.Type == JSType.BigInt && rp.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseXor(lp.AsBigInt(), rp.AsBigInt()));
-        return JSNumber.Create(ToInt32(lp) ^ ToInt32(rp));
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseXor(ln.AsBigInt(), rn.AsBigInt()));
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(ToInt32(ln) ^ ToInt32(rn));
     }
 
     public static JSValue LeftShift(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.LeftShift(lhs.AsBigInt(), rhs.AsBigInt()));
-        return JSNumber.Create(ToInt32(lhs) << (ToInt32(rhs) & 0x1F));
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.LeftShift(ln.AsBigInt(), rn.AsBigInt()));
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(ToInt32(ln) << (ToInt32(rn) & 0x1F));
     }
 
     public static JSValue SignedRightShift(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.RightShift(lhs.AsBigInt(), rhs.AsBigInt()));
-        return JSNumber.Create(ToInt32(lhs) >> (ToInt32(rhs) & 0x1F));
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt && rn.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.RightShift(ln.AsBigInt(), rn.AsBigInt()));
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create(ToInt32(ln) >> (ToInt32(rn) & 0x1F));
     }
 
     public static JSValue UnsignedRightShift(JSValue lhs, JSValue rhs)
-        => JSNumber.Create((uint)ToInt32(lhs) >> (ToInt32(rhs) & 0x1F));
+    {
+        var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
+        if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
+        return JSNumber.Create((uint)ToInt32(ln) >> (ToInt32(rn) & 0x1F));
+    }
 }

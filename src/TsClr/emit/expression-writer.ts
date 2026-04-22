@@ -703,8 +703,10 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       this.s.w.emit(`dup`);
       this.emitStoreTarget(target);
     } else {
+      // Pre-evaluate LHS target base and index into temp locals
+      const target = this.preEvaluateAssignmentTarget(expr.target);
       const binaryOp = expr.op.slice(0, -1);
-      this.emit(expr.target);
+      this.emit(target);
       this.emit(expr.value);
       const runtimeOps: Record<string, string> = {
         "+": "Add", "-": "Subtract", "*": "Multiply", "/": "Divide", "%": "Remainder",
@@ -713,7 +715,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       };
       this.s.w.emit(`call ${JSV} ${JSRT}::${runtimeOps[binaryOp]}(${JSV}, ${JSV})`);
       this.s.w.emit(`dup`);
-      this.emitStoreTarget(expr.target);
+      this.emitStoreTarget(target);
     }
   }
 
@@ -1094,6 +1096,13 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     // Mark arrow functions as non-constructable
     if (expr.isArrow) {
       this.s.emitMarkArrow();
+    }
+
+    // Mark generator functions as non-constructable
+    if (expr.isGenerator) {
+      this.s.w.emit(`dup`);
+      this.s.w.emit(`ldc.i4.1`);
+      this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::set_IsGenerator(bool)`);
     }
 
     if (hasClosure) {

@@ -9,18 +9,40 @@ namespace TsClr.Runtime.Operations;
 public static partial class JSRuntime
 {
     // === Comparison (ES §7.2.14 — Abstract Relational Comparison) ===
-    public static JSValue LessThan(JSValue x, JSValue y)
+    /// <summary>AbstractRelationalComparison: returns true/false/undefined (for NaN)</summary>
+    /// <param name="leftFirst">If false, evaluate y's ToPrimitive before x's (for > and >=)</param>
+    private static JSValue AbstractRelational(JSValue x, JSValue y, bool leftFirst = true)
     {
         if (x.Type == JSType.BigInt && y.Type == JSType.BigInt) return JSValue.FromBool(JSBigInt.LessThan(x.AsBigInt(), y.AsBigInt()));
 
-        var px = x.ToPrimitive("number");
-        var py = y.ToPrimitive("number");
+        JSValue px, py;
+        if (leftFirst)
+        {
+            px = x.ToPrimitive("number");
+            py = y.ToPrimitive("number");
+        }
+        else
+        {
+            py = y.ToPrimitive("number");
+            px = x.ToPrimitive("number");
+        }
 
         if (px.Type == JSType.String && py.Type == JSType.String)
             return JSValue.FromBool(string.Compare(px.ToStringJS(), py.ToStringJS(), StringComparison.Ordinal) < 0);
 
-        // Mixed BigInt comparison (ES §7.2.14 step 4.a)
-        // Handle BigInt vs any non-BigInt by converting the other side to Number
+        // Mixed BigInt comparison (ES §7.2.14 step 4)
+        // BigInt vs String: convert string to BigInt
+        if (px.Type == JSType.BigInt && py.Type == JSType.String)
+        {
+            var n = StringToBigInt(py.AsString());
+            return n == null ? JSValue.Undefined : JSValue.FromBool(JSBigInt.LessThan(px.AsBigInt(), n));
+        }
+        if (px.Type == JSType.String && py.Type == JSType.BigInt)
+        {
+            var n = StringToBigInt(px.AsString());
+            return n == null ? JSValue.Undefined : JSValue.FromBool(JSBigInt.LessThan(n, py.AsBigInt()));
+        }
+        // BigInt vs Number
         if (px.Type == JSType.BigInt && py.Type != JSType.BigInt)
         {
             var ny = py.ToNumber();
@@ -40,21 +62,33 @@ public static partial class JSRuntime
         return JSValue.FromBool(nx2 < ny2);
     }
 
+    public static JSValue LessThan(JSValue x, JSValue y)
+    {
+        var r = AbstractRelational(x, y);
+        return r.Type == JSType.Undefined ? JSValue.False : r;
+    }
+
     public static JSValue GreaterThan(JSValue x, JSValue y)
-        => LessThan(y, x);
+    {
+        // ES §13.10.1: x > y is AbstractRelational(y, x, LeftFirst=false)
+        var r = AbstractRelational(y, x, leftFirst: false);
+        return r.Type == JSType.Undefined ? JSValue.False : r;
+    }
 
     public static JSValue LessThanOrEqual(JSValue x, JSValue y)
     {
-        var result = GreaterThan(x, y);
-        if (result.Type == JSType.Undefined) return JSValue.False;
-        return JSValue.FromBool(!result.ToBoolean());
+        // ES §13.10.1: x <= y is !(AbstractRelational(y, x, LeftFirst=false)), undefined → false
+        var r = AbstractRelational(y, x, leftFirst: false);
+        if (r.Type == JSType.Undefined) return JSValue.False;
+        return JSValue.FromBool(!r.ToBoolean());
     }
 
     public static JSValue GreaterThanOrEqual(JSValue x, JSValue y)
     {
-        var result = LessThan(x, y);
-        if (result.Type == JSType.Undefined) return JSValue.False;
-        return JSValue.FromBool(!result.ToBoolean());
+        // ES §13.10.1: x >= y is !(x < y), but undefined → false
+        var r = AbstractRelational(x, y);
+        if (r.Type == JSType.Undefined) return JSValue.False;
+        return JSValue.FromBool(!r.ToBoolean());
     }
 
     // === Equality (ES §7.2.15 — Abstract Equality) ===
@@ -76,9 +110,9 @@ public static partial class JSRuntime
         if (y.Type == JSType.Boolean)
             return AbstractEquals(x, JSNumber.Create(y.ToNumber()));
 
-        if (x.Type is JSType.String or JSType.Number && y.Type == JSType.Object)
+        if (x.Type is JSType.String or JSType.Number or JSType.BigInt or JSType.Symbol && y.Type == JSType.Object)
             return AbstractEquals(x, y.ToPrimitive());
-        if (x.Type == JSType.Object && y.Type is JSType.String or JSType.Number)
+        if (x.Type == JSType.Object && y.Type is JSType.String or JSType.Number or JSType.BigInt or JSType.Symbol)
             return AbstractEquals(x.ToPrimitive(), y);
 
         // BigInt == Number (and vice versa) — compare numerically
@@ -86,16 +120,16 @@ public static partial class JSRuntime
             return x.AsBigInt().ToNumber() == y.AsNumber();
         if (x.Type == JSType.Number && y.Type == JSType.BigInt)
             return x.AsNumber() == y.AsBigInt().ToNumber();
-        // BigInt == String — convert string to BigInt and compare
+        // BigInt == String — convert string to BigInt and compare (ES §7.2.15 step 12/13)
         if (x.Type == JSType.BigInt && y.Type == JSType.String)
         {
-            try { return x.AsBigInt().ToNumber() == double.Parse(y.AsString()); }
-            catch { return false; }
+            var n = StringToBigInt(y.AsString());
+            return n != null && JSBigInt.Equal(x.AsBigInt(), n);
         }
         if (x.Type == JSType.String && y.Type == JSType.BigInt)
         {
-            try { return double.Parse(x.AsString()) == y.AsBigInt().ToNumber(); }
-            catch { return false; }
+            var n = StringToBigInt(x.AsString());
+            return n != null && JSBigInt.Equal(n, y.AsBigInt());
         }
         // BigInt == Object — coerce object to primitive
         if (x.Type == JSType.BigInt && y.Type == JSType.Object)
@@ -104,6 +138,54 @@ public static partial class JSRuntime
             return AbstractEquals(x.ToPrimitive(), y);
 
         return false;
+    }
+
+    /// <summary>ES StringToBigInt: convert string to BigInt, or null if invalid</summary>
+    private static JSBigInt? StringToBigInt(string s)
+    {
+        s = s.Trim();
+        if (s.Length == 0) return new JSBigInt(System.Numerics.BigInteger.Zero);
+        // Handle hex
+        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            if (System.Numerics.BigInteger.TryParse(s.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out var hex))
+                return new JSBigInt(hex);
+            return null;
+        }
+        // Handle binary
+        if (s.StartsWith("0b", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                System.Numerics.BigInteger val = 0;
+                for (int i = 2; i < s.Length; i++)
+                {
+                    if (s[i] != '0' && s[i] != '1') return null;
+                    val = val * 2 + (s[i] - '0');
+                }
+                return new JSBigInt(val);
+            }
+            catch { return null; }
+        }
+        // Handle octal
+        if (s.StartsWith("0o", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                System.Numerics.BigInteger val = 0;
+                for (int i = 2; i < s.Length; i++)
+                {
+                    if (s[i] < '0' || s[i] > '7') return null;
+                    val = val * 8 + (s[i] - '0');
+                }
+                return new JSBigInt(val);
+            }
+            catch { return null; }
+        }
+        // Decimal (may include sign)
+        if (System.Numerics.BigInteger.TryParse(s, out var dec))
+            return new JSBigInt(dec);
+        return null;
     }
 
     // === Strict Equality (ES §7.2.16) ===

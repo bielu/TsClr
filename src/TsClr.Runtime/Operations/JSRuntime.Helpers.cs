@@ -106,6 +106,20 @@ public static partial class JSRuntime
     public static void DefineAccessorJSV(JSValue obj, JSValue key, JSValue getter, JSValue setter)
         => DefineAccessor(obj, JSObject.ToPropertyKey(key), getter, setter);
 
+    /// <summary>Throw TypeError if value is not an object (for 'in' operator RHS)</summary>
+    public static void RequireObject(JSValue value)
+    {
+        if (value.Type != JSType.Object)
+            throw new JSTypeError("Right-hand side of 'in' must be an object");
+    }
+
+    /// <summary>ES §7.1.14 ToPropertyKey: convert JSValue to a string or symbol key JSValue</summary>
+    public static JSValue ToPropertyKey(JSValue key)
+    {
+        if (key.Type == JSType.Symbol) return key;
+        return JSValue.FromString(key.ToStringJS());
+    }
+
     // === Arguments object ===
     public static JSValue CreateArgumentsObject(JSValue[] args)
     {

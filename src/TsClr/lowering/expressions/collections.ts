@@ -218,14 +218,31 @@ export const objectLiteralLowerer: ExpressionLowerer = {
         const key: string | IRExpression = isComputed
           ? ctx.lowerExpression((prop.name as ts.ComputedPropertyName).expression) : name;
         let body = prop.body ? ctx.lowerStatements(prop.body.statements) : [];
-        body = ctx.injectParamDestructuring(prop.parameters, body);
         const methodIsGenerator = !!prop.asteriskToken;
         const methodIsAsync = !!prop.modifiers?.some((m: ts.ModifierLike) => m.kind === ts.SyntaxKind.AsyncKeyword);
+        if (!methodIsGenerator && !methodIsAsync) body = ctx.injectParamDestructuring(prop.parameters, body);
         if (methodIsAsync) {
           body = wrapReturnsInPromise(body);
+          body = ctx.injectParamDestructuring(prop.parameters, body);
           body = wrapAsyncBodyInTryCatch(body);
         }
-        if (methodIsGenerator) body = wrapGeneratorBody(body);
+        if (methodIsGenerator) {
+          body = wrapGeneratorBody(body);
+          const preLen = body.length;
+          body = ctx.injectParamDestructuring(prop.parameters, body);
+          if (body.length > preLen) {
+            const injectedVarNames: string[] = [];
+            for (let si = 0; si < body.length - preLen; si++) {
+              const s = body[si] as any;
+              if (s.kind === "VarDecl") injectedVarNames.push(s.name);
+            }
+            const retStmt = body.find((s: any) => s.kind === "Return") as any;
+            if (retStmt?.value?.args?.[0]?.kind === "Function") {
+              const genBodyFn = retStmt.value.args[0];
+              genBodyFn.closureCaptures = [...(genBodyFn.closureCaptures || []), ...injectedVarNames];
+            }
+          }
+        }
         properties.push({
           key,
           value: {
@@ -302,13 +319,18 @@ export const functionExpressionLowerer: ExpressionLowerer = {
     } else {
       body.push({ kind: "Return", value: ctx.lowerExpression(n.body) });
     }
-    body = ctx.injectParamDestructuring(n.parameters, body);
+    // For generators: inject destructuring AFTER wrapping so it runs eagerly at call time
+    // For async: inject INSIDE the try/catch so TDZ errors become Promise rejections
+    if (!isGenerator && !isAsync) body = ctx.injectParamDestructuring(n.parameters, body);
 
     ctx.isStrictContext = prevStrict;
     ctx.isGeneratorContext = prevGenerator;
 
     if (isAsync) {
       body = wrapReturnsInPromise(body);
+      // Inject param destructuring inside the async body (before the implicit return)
+      // so that TDZ errors in default params are caught as Promise rejections
+      body = ctx.injectParamDestructuring(n.parameters, body);
       // Add implicit Promise.resolve(undefined) for async functions without explicit return
       body.push({
         kind: "Return",
@@ -322,7 +344,26 @@ export const functionExpressionLowerer: ExpressionLowerer = {
       // Wrap in try/catch so uncaught exceptions become Promise.reject(error)
       body = wrapAsyncBodyInTryCatch(body);
     }
-    if (isGenerator) body = wrapGeneratorBody(body);
+    if (isGenerator) {
+      body = wrapGeneratorBody(body);
+      // Inject destructuring AFTER wrapping — runs on function call, not on .next()
+      const preLen = body.length;
+      body = ctx.injectParamDestructuring(n.parameters, body);
+      // Find names declared by the injected destructuring and add to generator body closures
+      if (body.length > preLen) {
+        const injectedVarNames: string[] = [];
+        for (let si = 0; si < body.length - preLen; si++) {
+          const s = body[si] as any;
+          if (s.kind === "VarDecl") injectedVarNames.push(s.name);
+        }
+        // The generator body is inside: Return → Call → Function(body)
+        const retStmt = body.find((s: any) => s.kind === "Return") as any;
+        if (retStmt?.value?.args?.[0]?.kind === "Function") {
+          const genBodyFn = retStmt.value.args[0];
+          genBodyFn.closureCaptures = [...(genBodyFn.closureCaptures || []), ...injectedVarNames];
+        }
+      }
+    }
 
     return {
       kind: "Function",

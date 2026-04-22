@@ -99,6 +99,8 @@ export class EmitState {
 
   // Try/catch return handling — when inside a try block, `return` must use `leave` instead of `ret`
   tryDepth = 0;
+  finallyDepth = 0;
+  inFinallyRewrite = false; // When true, returns in try body should also set $hasPendingReturn
   returnLabel: string | null = null;
 
   // Loop stacks

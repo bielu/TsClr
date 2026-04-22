@@ -69,9 +69,22 @@ export class StatementWriter implements StatementHandler {
             this.s.emitLoadUndefined();
           }
         }
-        if (!this.s.currentFastVariant && this.s.tryDepth > 0 && this.s.returnLabel) {
+        if (!this.s.currentFastVariant && this.s.finallyDepth > 0 && this.s.returnLabel) {
+          // Inside finally block — can't use leave or ret, must set flag and endfinally
+          this.s.storeLocal("$retval");
+          if (!this.s.locals.has("$finallyReturn")) this.s.addLocal("$finallyReturn", "int32");
+          this.s.w.emit(`ldc.i4.1`);
+          this.s.storeLocal("$finallyReturn");
+          this.s.w.emit(`endfinally`);
+        } else if (!this.s.currentFastVariant && this.s.tryDepth > 0 && this.s.returnLabel) {
           // Inside try/catch — can't use ret directly, must leave to return label
           this.s.storeLocal("$retval");
+          if (this.s.inFinallyRewrite) {
+            // In finally-rewrite path: mark that a return is pending from the try body
+            if (!this.s.locals.has("$hasPendingReturn")) this.s.addLocal("$hasPendingReturn", "int32");
+            this.s.w.emit(`ldc.i4.1`);
+            this.s.storeLocal("$hasPendingReturn");
+          }
           this.s.w.emit(`leave ${this.s.returnLabel}`);
         } else {
           this.s.w.emit(`ret`);
@@ -500,6 +513,26 @@ export class StatementWriter implements StatementHandler {
     }
   }
 
+  /** Check if IR statements contain any Return nodes (recursively) */
+  private static hasReturn(stmts: IRStatement[]): boolean {
+    for (const s of stmts) {
+      if (s.kind === "Return") return true;
+      if (s.kind === "Block" && StatementWriter.hasReturn(s.body)) return true;
+      if (s.kind === "If") {
+        if (StatementWriter.hasReturn([s.then])) return true;
+        if (s.else_ && StatementWriter.hasReturn([s.else_])) return true;
+      }
+      if ((s.kind === "While" || s.kind === "DoWhile" || s.kind === "For" || s.kind === "ForOf")
+          && StatementWriter.hasReturn([s.body])) return true;
+      if (s.kind === "TryCatchFinally") {
+        if (StatementWriter.hasReturn(s.tryBlock)) return true;
+        if (s.catchBlock && StatementWriter.hasReturn(s.catchBlock)) return true;
+        if (s.finallyBlock && StatementWriter.hasReturn(s.finallyBlock)) return true;
+      }
+    }
+    return false;
+  }
+
   private emitTryCatch(stmt: { tryBlock: IRStatement[]; catchParam: string | null; catchBlock: IRStatement[] | null; finallyBlock: IRStatement[] | null }): void {
     const endTry = this.s.w.newLabel("END_TRY");
 
@@ -510,46 +543,166 @@ export class StatementWriter implements StatementHandler {
       if (!this.s.locals.has("$retval")) this.s.addLocal("$retval", JSV);
     }
 
+    // If the finally block contains return statements, we can't use a CIL finally handler
+    // (CIL finally handlers always re-throw pending exceptions via endfinally).
+    // Instead, convert to try/catch and run the finally body as normal code after.
+    const finallyHasReturn = stmt.finallyBlock && StatementWriter.hasReturn(stmt.finallyBlock);
+
     if (stmt.catchBlock && stmt.finallyBlock) {
-      // CIL requires nested try for try/catch/finally
-      this.s.w.emit(`.try`);
-      this.s.w.emit(`{`);
-      this.s.w.indent();
+      if (finallyHasReturn) {
+        // Emit as: try { try { ... } catch { ... } } catch(System.Exception) { stloc $pendingEx }
+        // Then run finally body as normal code, then check if we need to re-throw
+        if (!this.s.locals.has("$pendingEx")) this.s.addLocal("$pendingEx", "class [System.Runtime]System.Exception");
+        if (!this.s.locals.has("$hasPendingEx")) this.s.addLocal("$hasPendingEx", "int32");
+        if (!this.s.locals.has("$finallyReturn")) this.s.addLocal("$finallyReturn", "int32");
+
+        const afterCatch = this.s.w.newLabel("AFTER_CATCH");
+
+        // Redirect returns inside try/catch to go through finally body
+        const savedReturnLabel = this.s.returnLabel;
+        const savedInFinallyRewrite = this.s.inFinallyRewrite;
+        this.s.returnLabel = afterCatch;
+        this.s.inFinallyRewrite = true;
+
+        this.s.w.emit(`.try`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+
+        // Inner try/catch for the JS catch block
+        this.s.w.emit(`.try`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+        for (const s of stmt.tryBlock) this.emit(s);
+        this.s.w.emit(`leave ${afterCatch}`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+
+        this.s.w.emit(`catch ${JSEXCEPTION}`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+        if (stmt.catchParam) {
+          if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
+          this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
+          this.s.storeLocal(stmt.catchParam);
+        } else {
+          this.s.w.emit(`pop`);
+        }
+        for (const s of stmt.catchBlock) this.emit(s);
+        this.s.w.emit(`leave ${afterCatch}`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+
+        this.s.w.emit(`leave ${afterCatch}`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+
+        // Outer catch to capture any exception for the finally body
+        this.s.w.emit(`catch [System.Runtime]System.Exception`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+        this.s.storeLocal("$pendingEx");
+        this.s.w.emit(`ldc.i4.1`);
+        this.s.storeLocal("$hasPendingEx");
+        this.s.w.emit(`leave ${afterCatch}`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+
+        this.s.w.emit(`${afterCatch}:`);
+        this.s.tryDepth--;
+        this.s.returnLabel = savedReturnLabel;
+        this.s.inFinallyRewrite = savedInFinallyRewrite;
+
+        // Finally body runs as normal code (can use ret/leave)
+        for (const s of stmt.finallyBlock) this.emit(s);
+
+        // After finally body: check flags in priority order
+        this.emitFinallyRewriteEpilogue();
+        return;
+      } else {
+        // CIL requires nested try for try/catch/finally
+        this.s.w.emit(`.try`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+
+        this.s.w.emit(`.try`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+        for (const s of stmt.tryBlock) this.emit(s);
+        this.s.w.emit(`leave ${endTry}`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+
+        this.s.w.emit(`catch ${JSEXCEPTION}`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+        if (stmt.catchParam) {
+          if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
+          this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
+          this.s.storeLocal(stmt.catchParam);
+        } else {
+          this.s.w.emit(`pop`);
+        }
+        for (const s of stmt.catchBlock) this.emit(s);
+        this.s.w.emit(`leave ${endTry}`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+
+        this.s.w.emit(`leave ${endTry}`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+
+        this.s.w.emit(`finally`);
+        this.s.w.emit(`{`);
+        this.s.w.indent();
+        this.s.finallyDepth++;
+        for (const s of stmt.finallyBlock) this.emit(s);
+        this.s.finallyDepth--;
+        this.s.w.emit(`endfinally`);
+        this.s.w.dedent();
+        this.s.w.emit(`}`);
+      }
+    } else if (finallyHasReturn) {
+      // try/finally where finally has return — same try/catch rewrite
+      if (!this.s.locals.has("$pendingEx")) this.s.addLocal("$pendingEx", "class [System.Runtime]System.Exception");
+      if (!this.s.locals.has("$hasPendingEx")) this.s.addLocal("$hasPendingEx", "int32");
+      if (!this.s.locals.has("$finallyReturn")) this.s.addLocal("$finallyReturn", "int32");
+
+      const afterCatch = this.s.w.newLabel("AFTER_CATCH");
+
+      // Redirect returns inside try to go through finally body
+      const savedReturnLabel = this.s.returnLabel;
+      const savedInFinallyRewrite = this.s.inFinallyRewrite;
+      this.s.returnLabel = afterCatch;
+      this.s.inFinallyRewrite = true;
 
       this.s.w.emit(`.try`);
       this.s.w.emit(`{`);
       this.s.w.indent();
       for (const s of stmt.tryBlock) this.emit(s);
-      this.s.w.emit(`leave ${endTry}`);
+      this.s.w.emit(`leave ${afterCatch}`);
       this.s.w.dedent();
       this.s.w.emit(`}`);
 
-      this.s.w.emit(`catch ${JSEXCEPTION}`);
+      this.s.w.emit(`catch [System.Runtime]System.Exception`);
       this.s.w.emit(`{`);
       this.s.w.indent();
-      if (stmt.catchParam) {
-        if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
-        this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
-        this.s.storeLocal(stmt.catchParam);
-      } else {
-        this.s.w.emit(`pop`);
-      }
-      for (const s of stmt.catchBlock) this.emit(s);
-      this.s.w.emit(`leave ${endTry}`);
+      this.s.storeLocal("$pendingEx");
+      this.s.w.emit(`ldc.i4.1`);
+      this.s.storeLocal("$hasPendingEx");
+      this.s.w.emit(`leave ${afterCatch}`);
       this.s.w.dedent();
       this.s.w.emit(`}`);
 
-      this.s.w.emit(`leave ${endTry}`);
-      this.s.w.dedent();
-      this.s.w.emit(`}`);
+      this.s.w.emit(`${afterCatch}:`);
+      this.s.tryDepth--;
+      this.s.returnLabel = savedReturnLabel;
+      this.s.inFinallyRewrite = savedInFinallyRewrite;
 
-      this.s.w.emit(`finally`);
-      this.s.w.emit(`{`);
-      this.s.w.indent();
-      for (const s of stmt.finallyBlock) this.emit(s);
-      this.s.w.emit(`endfinally`);
-      this.s.w.dedent();
-      this.s.w.emit(`}`);
+      // Finally body runs as normal code
+      for (const s of stmt.finallyBlock!) this.emit(s);
+
+      this.emitFinallyRewriteEpilogue();
+      return;
     } else {
       this.s.w.emit(`.try`);
       this.s.w.emit(`{`);
@@ -562,18 +715,13 @@ export class StatementWriter implements StatementHandler {
       if (stmt.catchBlock) {
         const isCatchAll = (stmt as any).catchAll;
         if (isCatchAll) {
-          // Catch all exceptions (including GeneratorReturnException)
-          // The catch block should run IteratorClose then rethrow the original exception.
-          // We DON'T extract the error value — the catch body uses IteratorClose directly,
-          // and then we rethrow. If IteratorClose throws, that error replaces the original.
           this.s.w.emit(`catch [System.Runtime]System.Exception`);
           this.s.w.emit(`{`);
           this.s.w.indent();
-          this.s.w.emit(`pop`); // discard exception reference (it will be rethrown)
-          // Emit only the IteratorClose call (the If statement), skip the Throw at the end
+          this.s.w.emit(`pop`);
           const closeStmts = stmt.catchBlock.filter((s: any) => s.kind !== "Throw");
           for (const s of closeStmts) this.emit(s);
-          this.s.w.emit(`rethrow`); // re-throw original exception
+          this.s.w.emit(`rethrow`);
           this.s.w.dedent();
           this.s.w.emit(`}`);
         } else {
@@ -598,7 +746,9 @@ export class StatementWriter implements StatementHandler {
         this.s.w.emit(`finally`);
         this.s.w.emit(`{`);
         this.s.w.indent();
+        this.s.finallyDepth++;
         for (const s of stmt.finallyBlock) this.emit(s);
+        this.s.finallyDepth--;
         this.s.w.emit(`endfinally`);
         this.s.w.dedent();
         this.s.w.emit(`}`);
@@ -607,6 +757,57 @@ export class StatementWriter implements StatementHandler {
 
     this.s.w.emit(`${endTry}:`);
     this.s.tryDepth--;
+  }
+
+  /** Emit the epilogue after a finally-rewrite body: check finallyReturn, pendingException, pendingReturn */
+  private emitFinallyRewriteEpilogue(): void {
+    // 1. If finally body explicitly returned, do the return (overrides everything)
+    if (this.s.locals.has("$finallyReturn")) {
+      this.s.loadLocal("$finallyReturn");
+      const skipFinallyRet = this.s.w.newLabel("SKIP_FRET");
+      this.s.w.emit(`brfalse ${skipFinallyRet}`);
+      this.s.w.emit(`ldc.i4.0`);
+      this.s.storeLocal("$finallyReturn");
+      if (this.s.locals.has("$hasPendingEx")) { this.s.w.emit(`ldc.i4.0`); this.s.storeLocal("$hasPendingEx"); }
+      if (this.s.locals.has("$hasPendingReturn")) { this.s.w.emit(`ldc.i4.0`); this.s.storeLocal("$hasPendingReturn"); }
+      this.s.loadLocal("$retval");
+      if (this.s.tryDepth > 0 && this.s.returnLabel) {
+        this.s.storeLocal("$retval");
+        this.s.w.emit(`leave ${this.s.returnLabel}`);
+      } else {
+        this.s.w.emit(`ret`);
+      }
+      this.s.w.emit(`${skipFinallyRet}:`);
+    }
+
+    // 2. If there was a pending exception (and finally didn't override), re-throw
+    if (this.s.locals.has("$hasPendingEx")) {
+      this.s.loadLocal("$hasPendingEx");
+      const skipRethrow = this.s.w.newLabel("SKIP_RETHROW");
+      this.s.w.emit(`brfalse ${skipRethrow}`);
+      this.s.w.emit(`ldc.i4.0`);
+      this.s.storeLocal("$hasPendingEx");
+      this.s.loadLocal("$pendingEx");
+      this.s.w.emit(`throw`);
+      this.s.w.emit(`${skipRethrow}:`);
+    }
+
+    // 3. If there was a pending return from the try body, do the return
+    if (this.s.locals.has("$hasPendingReturn")) {
+      this.s.loadLocal("$hasPendingReturn");
+      const skipPendingRet = this.s.w.newLabel("SKIP_PRET");
+      this.s.w.emit(`brfalse ${skipPendingRet}`);
+      this.s.w.emit(`ldc.i4.0`);
+      this.s.storeLocal("$hasPendingReturn");
+      this.s.loadLocal("$retval");
+      if (this.s.tryDepth > 0 && this.s.returnLabel) {
+        this.s.storeLocal("$retval");
+        this.s.w.emit(`leave ${this.s.returnLabel}`);
+      } else {
+        this.s.w.emit(`ret`);
+      }
+      this.s.w.emit(`${skipPendingRet}:`);
+    }
   }
 
   private emitLocalFunctionDecl(fn: IRFunctionDecl): void {

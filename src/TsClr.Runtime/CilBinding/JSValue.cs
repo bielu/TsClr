@@ -382,6 +382,8 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public static bool DeleteProp(JSValue self, JSValue key)
     {
+        if (self.Type == JSType.Undefined || self.Type == JSType.Null)
+            throw new JSTypeError($"Cannot convert undefined or null to object");
         if (self.Type == JSType.Object)
         {
             return ((JSObject)self._ref!).TsClrDelete(key);
@@ -392,6 +394,8 @@ public readonly struct JSValue : IEquatable<JSValue>
     /// <summary>Strict mode delete — throws TypeError if property is non-configurable.</summary>
     public static bool DeletePropStrict(JSValue self, JSValue key)
     {
+        if (self.Type == JSType.Undefined || self.Type == JSType.Null)
+            throw new JSTypeError($"Cannot convert undefined or null to object");
         if (self.Type == JSType.Object)
         {
             var result = ((JSObject)self._ref!).TsClrDelete(key);

@@ -76,12 +76,14 @@ export const classExpressionLowerer: ExpressionLowerer = {
         const isGen = !!member.asteriskToken;
         const isAsyncMethod = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
         let methodBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
-        // For non-generators: inject destructuring into method body
+        // For non-generators, non-async: inject destructuring into method body
         // For generators: inject AFTER wrapping (so it runs on method call, not on .next())
-        if (!isGen) methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
+        // For async: inject INSIDE try/catch so TDZ errors become Promise rejections
+        if (!isGen && !isAsyncMethod) methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
         // Wrap async method bodies in Promise.resolve
         if (isAsyncMethod) {
           methodBody = wrapReturnsInPromise(methodBody);
+          methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
           methodBody.push({
             kind: "Return",
             value: {

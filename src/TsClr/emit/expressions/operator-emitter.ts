@@ -248,6 +248,9 @@ export class OperatorEmitter {
       if (!this.ctx.s.locals.has(tmpObj)) this.ctx.s.addLocal(tmpObj, JSV);
       this.ctx.s.storeLocal(tmpObj);
       this.ctx.s.storeLocal(tmpKey);
+      // ES §13.10.1: RHS of 'in' must be an object, else TypeError
+      this.ctx.s.loadLocal(tmpObj);
+      this.ctx.s.w.emit(`call void [TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime::RequireObject(${JSV})`);
       this.ctx.s.loadLocal(tmpObj);
       this.ctx.s.loadLocal(tmpKey);
       this.ctx.s.w.emit(`call bool ${JSV}::HasPropJSV(${JSV}, ${JSV})`);

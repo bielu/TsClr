@@ -68,9 +68,10 @@ export const classDeclarationLowerer: StatementLowerer = {
         const isGen = !!member.asteriskToken;
         const isAsyncMethod = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
         let methodBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
-        if (!isGen) methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
+        if (!isGen && !isAsyncMethod) methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
         if (isAsyncMethod) {
           methodBody = wrapReturnsInPromise(methodBody);
+          methodBody = ctx.injectParamDestructuring(member.parameters, methodBody);
           methodBody.push({ kind: "Return", value: {
             kind: "Call", strategy: DYNAMIC,
             callee: { kind: "PropertyAccess", property: "resolve", strategy: DYNAMIC, object: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC } },

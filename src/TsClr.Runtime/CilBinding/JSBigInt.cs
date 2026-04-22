@@ -43,9 +43,21 @@ public class JSBigInt(BigInteger value)
     public static JSBigInt Add(JSBigInt a, JSBigInt b) => new(a.Value + b.Value);
     public static JSBigInt Subtract(JSBigInt a, JSBigInt b) => new(a.Value - b.Value);
     public static JSBigInt Multiply(JSBigInt a, JSBigInt b) => new(a.Value * b.Value);
-    public static JSBigInt Divide(JSBigInt a, JSBigInt b) => new(a.Value / b.Value);
-    public static JSBigInt Remainder(JSBigInt a, JSBigInt b) => new(a.Value % b.Value);
-    public static JSValue Exponentiate(JSBigInt a, JSBigInt b) => JSValue.FromBigInt(new JSBigInt(BigInteger.Pow(a.Value, (int)b.Value)));
+    public static JSBigInt Divide(JSBigInt a, JSBigInt b)
+    {
+        if (b.Value.IsZero) throw new JSRangeError("Division by zero");
+        return new(a.Value / b.Value);
+    }
+    public static JSBigInt Remainder(JSBigInt a, JSBigInt b)
+    {
+        if (b.Value.IsZero) throw new JSRangeError("Division by zero");
+        return new(a.Value % b.Value);
+    }
+    public static JSValue Exponentiate(JSBigInt a, JSBigInt b)
+    {
+        if (b.Value < 0) throw new JSRangeError("Exponent must be positive");
+        return JSValue.FromBigInt(new JSBigInt(BigInteger.Pow(a.Value, (int)b.Value)));
+    }
 
     // Comparison
     public static bool LessThan(JSBigInt a, JSBigInt b) => a.Value < b.Value;

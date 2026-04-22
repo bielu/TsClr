@@ -27,6 +27,8 @@ public class JSFunction : JSObject
             }
         }
     }
+    /// <summary>True if this is a generator function (cannot be used as constructor)</summary>
+    public bool IsGenerator { get; set; }
 
     public ClosureEnv? ClosureEnv { get; set; }
     /// <summary>Lexically bound `this` for arrow functions</summary>
@@ -187,7 +189,7 @@ public class JSFunction : JSObject
 
     public JSValue Construct(JSValue[] args, JSValue? newTarget = null)
     {
-        if (IsArrow)
+        if (IsArrow || IsGenerator)
             throw new JSTypeError($"{(string.IsNullOrEmpty(FunctionName) ? "(intermediate value)" : FunctionName)} is not a constructor");
 
         var effectiveNewTarget = newTarget ?? JSValue.FromObject(this);

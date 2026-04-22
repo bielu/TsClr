@@ -23,13 +23,17 @@ export const functionDeclarationLowerer: StatementLowerer = {
     ctx.isGeneratorContext = isGenerator; // Reset for non-generators
 
     let body = fn.body ? ctx.lowerStatements(fn.body.statements) : [];
-    body = ctx.injectParamDestructuring(fn.parameters, body);
+    // For generators: inject destructuring AFTER wrapping so it runs eagerly at call time
+    // For async: inject INSIDE the try/catch so TDZ errors become Promise rejections
+    if (!isGenerator && !isAsync) body = ctx.injectParamDestructuring(fn.parameters, body);
 
     ctx.isStrictContext = prevStrict;
     ctx.isGeneratorContext = prevGenerator;
 
     if (isAsync) {
       body = wrapReturnsInPromise(body);
+      // Inject param destructuring inside the async body so TDZ errors are Promise rejections
+      body = ctx.injectParamDestructuring(fn.parameters, body);
       // Add implicit Promise.resolve(undefined) at end for async functions
       // (in case there's no explicit return)
       body.push({
@@ -44,7 +48,26 @@ export const functionDeclarationLowerer: StatementLowerer = {
       // Wrap in try/catch so uncaught exceptions become Promise.reject(error)
       body = wrapAsyncBodyInTryCatch(body);
     }
-    if (isGenerator) body = wrapGeneratorBody(body);
+    if (isGenerator) {
+      body = wrapGeneratorBody(body);
+      // Inject destructuring AFTER wrapping — runs on function call, not on .next()
+      const preLen = body.length;
+      body = ctx.injectParamDestructuring(fn.parameters, body);
+      // Find names declared by the injected destructuring and add to generator body closures
+      if (body.length > preLen) {
+        const injectedVarNames: string[] = [];
+        for (let si = 0; si < body.length - preLen; si++) {
+          const s = body[si] as any;
+          if (s.kind === "VarDecl") injectedVarNames.push(s.name);
+        }
+        // The generator body is inside: Return → Call → Function(body)
+        const retStmt = body.find((s: any) => s.kind === "Return") as any;
+        if (retStmt?.value?.args?.[0]?.kind === "Function") {
+          const genBodyFn = retStmt.value.args[0];
+          genBodyFn.closureCaptures = [...(genBodyFn.closureCaptures || []), ...injectedVarNames];
+        }
+      }
+    }
 
     return {
       kind: "FunctionDecl", name,
