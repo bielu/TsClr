@@ -64,7 +64,7 @@ export const classDeclarationLowerer: StatementLowerer = {
         const isComp = ts.isComputedPropertyName(member.name);
         const memberName = ts.isPrivateIdentifier(member.name)
           ? manglePropertyName(member.name)
-          : (member.name as any).text || member.name.getText();
+          : (member.name as any).text ?? member.name.getText();
         const isGen = !!member.asteriskToken;
         const isAsyncMethod = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
         let methodBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
@@ -111,7 +111,7 @@ export const classDeclarationLowerer: StatementLowerer = {
         const isCompAcc = ts.isComputedPropertyName(member.name);
         const memberName = ts.isPrivateIdentifier(member.name)
           ? manglePropertyName(member.name)
-          : (member.name as any).text || member.name.getText();
+          : (member.name as any).text ?? member.name.getText();
         let accBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
         if (!isGetter) accBody = ctx.injectParamDestructuring(member.parameters, accBody);
         const method: IRClassMethod = {
@@ -126,7 +126,7 @@ export const classDeclarationLowerer: StatementLowerer = {
         const isComp = ts.isComputedPropertyName(member.name);
         const memberName = ts.isPrivateIdentifier(member.name)
           ? manglePropertyName(member.name)
-          : (member.name as any).text || member.name.getText();
+          : (member.name as any).text ?? member.name.getText();
         const prop: IRClassProperty = {
           name: memberName,
           init: member.initializer ? ctx.lowerExpression(member.initializer) : null,

@@ -279,7 +279,7 @@ function emitObjectDestructAssignments(
   const extractedKeyExprs: IRExpression[] = [];
   for (const prop of pattern.properties) {
     if (ts.isShorthandPropertyAssignment(prop)) {
-      const name = (prop.name as any).text || prop.name.getText();
+      const name = (prop.name as any).text ?? prop.name.getText();
       extractedKeyExprs.push({ kind: "Literal", value: name, strategy: DYNAMIC });
       assignments.push({
         kind: "Assignment", op: "=", strategy: DYNAMIC,
@@ -301,7 +301,7 @@ function emitObjectDestructAssignments(
           index: { kind: "Identifier", name: keyTmp, binding: "local", strategy: DYNAMIC },
         };
       } else {
-        const key = (prop.name as any).text || prop.name.getText();
+        const key = (prop.name as any).text ?? prop.name.getText();
         extractedKeyExprs.push({ kind: "Literal", value: key, strategy: DYNAMIC });
         access = {
           kind: "PropertyAccess", strategy: DYNAMIC,
@@ -412,7 +412,7 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
     const extractedKeyExprs: IRExpression[] = [];
     for (const prop of node.left.properties) {
       if (ts.isShorthandPropertyAssignment(prop)) {
-        const name = (prop.name as any).text || prop.name.getText();
+        const name = (prop.name as any).text ?? prop.name.getText();
         extractedKeyExprs.push({ kind: "Literal", value: name, strategy: DYNAMIC });
         emitConstCheck(prop.name, assignments, ctx);
         const propAccess: IRExpression = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: name, strategy: DYNAMIC };
@@ -451,7 +451,7 @@ function lowerDestructuringAssignment(node: ts.BinaryExpression, ctx: LoweringCo
             index: { kind: "Identifier", name: keyTmp, binding: "local", strategy: DYNAMIC },
           };
         } else {
-          const key = (prop.name as any).text || prop.name.getText();
+          const key = (prop.name as any).text ?? prop.name.getText();
           extractedKeyExprs.push({ kind: "Literal", value: key, strategy: DYNAMIC });
           propAccess = { kind: "PropertyAccess", object: { kind: "Identifier", name: tmpName, binding: "local", strategy: DYNAMIC }, property: key, strategy: DYNAMIC };
         }

@@ -419,7 +419,7 @@ function emitArrayDestructStmts(
       stmts.push({ kind: "VarDecl", name: tmp, declKind: "const" as const, strategy: DYNAMIC, init: access });
       for (const prop of el.properties) {
         if (ts.isShorthandPropertyAssignment(prop)) {
-          const name = (prop.name as any).text || prop.name.getText();
+          const name = (prop.name as any).text ?? prop.name.getText();
           stmts.push({
             kind: "ExpressionStmt",
             expression: {
@@ -476,7 +476,7 @@ function emitObjectDestructStmts(
 ): void {
   for (const prop of pattern.properties) {
     if (ts.isShorthandPropertyAssignment(prop)) {
-      const name = (prop.name as any).text || prop.name.getText();
+      const name = (prop.name as any).text ?? prop.name.getText();
       stmts.push({
         kind: "ExpressionStmt",
         expression: {
@@ -488,7 +488,7 @@ function emitObjectDestructStmts(
     } else if (ts.isPropertyAssignment(prop)) {
       const key = ts.isNumericLiteral(prop.name) ? prop.name.text
         : ts.isStringLiteral(prop.name) ? prop.name.text
-        : (prop.name as any).text || prop.name.getText();
+        : (prop.name as any).text ?? prop.name.getText();
       stmts.push({
         kind: "ExpressionStmt",
         expression: {
