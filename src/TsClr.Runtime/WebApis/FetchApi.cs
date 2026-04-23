@@ -361,6 +361,50 @@ public class FetchResponse : JSObject
         foreach (var kvp in HeadersMap) Headers.Set(kvp.Key, kvp.Value);
     }
 
+    /// <summary>
+    /// Web Streams API ReadableStream body property.
+    /// Returns a simple ReadableStream-like object with getReader() for @hono/node-server compatibility.
+    /// </summary>
+    public JSValue Body
+    {
+        get
+        {
+            if (_body.Length == 0) return JSValue.Null;
+            var stream = Realm.Current.CreateObject();
+            var bodyBytes = _body;
+            stream.DefineMethod("getReader", (_, _) =>
+            {
+                var reader = Realm.Current.CreateObject();
+                var consumed = false;
+                reader.DefineMethod("read", (_, _) =>
+                {
+                    if (consumed)
+                    {
+                        var doneResult = Realm.Current.CreateObject();
+                        doneResult.TsClrSet("done", true);
+                        doneResult.TsClrSet("value", JSValue.Undefined);
+                        return JSValue.FromObject(JSPromise.Resolved(JSValue.FromObject(doneResult)));
+                    }
+                    consumed = true;
+                    var chunk = Realm.Current.CreateObject();
+                    // Return bytes as a Buffer-like array with .length property
+                    var arr = new byte[bodyBytes.Length];
+                    Array.Copy(bodyBytes, arr, bodyBytes.Length);
+                    var jsArr = new JSArray();
+                    foreach (var b in arr) jsArr.Push(JSValue.FromDouble(b));
+                    chunk.TsClrSet("done", false);
+                    chunk.TsClrSet("value", JSValue.FromObject(jsArr));
+                    return JSValue.FromObject(JSPromise.Resolved(JSValue.FromObject(chunk)));
+                });
+                reader.DefineMethod("releaseLock", (_, _) => JSValue.Undefined);
+                reader.DefineMethod("cancel", (_, _) => JSValue.FromObject(JSPromise.Resolved(JSValue.Undefined)));
+                return JSValue.FromObject(reader);
+            });
+            stream.DefineMethod("cancel", (_, _) => JSValue.FromObject(JSPromise.Resolved(JSValue.Undefined)));
+            return JSValue.FromObject(stream);
+        }
+    }
+
     public JSValue Text()
     {
         BodyUsed = true;

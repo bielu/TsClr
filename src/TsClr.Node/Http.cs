@@ -331,23 +331,26 @@ public class HttpServer : EventEmitter
             try
             {
                 var result = _requestHandler.Call(JSValue.Undefined, [JSValue.FromObject(req), JSValue.FromObject(res)]);
-                // If handler returns a Promise, attach error handler so rejections aren't swallowed
+                // If handler returns a Promise, wait for it to settle
                 if (result.Type == JSType.Object && result.AsObject() is JSPromise promise)
                 {
-                    promise.Then(null, new JSFunction((_, args) =>
+                    // Synchronously resolve the promise by pumping microtasks
+                    try
                     {
-                        var err = args.Length > 0 ? args[0].ToStringJS() : "unknown";
-                        Console.Error.WriteLine($"[tsclr] Async request handler error: {err}");
+                        Runtime.Operations.AsyncHelpers.AwaitSync(result);
+                    }
+                    catch (Runtime.CilBinding.JSException jsEx)
+                    {
                         try
                         {
                             ctx.Response.StatusCode = 500;
-                            var errorBytes = System.Text.Encoding.UTF8.GetBytes($"Internal Server Error: {err}");
+                            var errorBytes = System.Text.Encoding.UTF8.GetBytes($"Internal Server Error: {jsEx.ErrorValue.ToStringJS()}");
                             ctx.Response.OutputStream.Write(errorBytes);
                             ctx.Response.Close();
                         }
                         catch { }
-                        return JSValue.Undefined;
-                    }, "errorHandler", 1));
+                        return;
+                    }
                 }
             }
             catch (Exception ex)
