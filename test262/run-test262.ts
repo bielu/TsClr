@@ -156,8 +156,7 @@ function shouldSkip(meta: TestMeta, source: string): string | null {
   if (/(?:new\s+Function\s*\(|=\s*Function\s*\()/.test(source)) return "uses Function constructor";
   // Skip tests that use with statement — not supported in strict mode or AOT
   if (/\bwith\s*\(/.test(source)) return "uses with()";
-  // Skip tests that use private class fields/methods (#field) — not yet implemented
-  if (/#[a-zA-Z_]/.test(source)) return "uses private fields";
+
   // Skip tests using dynamic import() or import.meta — AOT limitation
   if (/\bimport\s*\(/.test(source)) return "uses dynamic import";
   // Skip tests using import.defer — not yet supported

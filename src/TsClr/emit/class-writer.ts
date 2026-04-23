@@ -129,6 +129,8 @@ export class ClassWriter {
         }
         if (prop.isComputed && prop.computedKey) {
           this.s.emitSetPropJSVAndPop();
+        } else if (prop.name.startsWith("__priv_")) {
+          this.s.emitSetPropNonEnum();
         } else {
           this.s.emitSetPropAndPop();
         }

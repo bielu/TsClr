@@ -826,7 +826,9 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       this.emit(target.object);
       this.emitPropertyNameLoad(target.property);
       this.s.loadLocal(tmp);
-      if (this.s.isCurrentFunctionStrict || this.s.isModuleStrict) {
+      if (target.property.startsWith("__priv_")) {
+        this.s.emitSetPropNonEnum();
+      } else if (this.s.isCurrentFunctionStrict || this.s.isModuleStrict) {
         this.s.emitSetPropStrictAndPop();
       } else {
         this.s.emitSetPropAndPop();

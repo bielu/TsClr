@@ -220,6 +220,8 @@ export class ModuleClassRegistration {
       }
       if (sp.isComputed && sp.computedKey) {
         this.s.emitSetPropJSVAndPop();
+      } else if (sp.name.startsWith("__priv_")) {
+        this.s.emitSetPropNonEnum();
       } else {
         this.s.emitSetPropAndPop();
       }
