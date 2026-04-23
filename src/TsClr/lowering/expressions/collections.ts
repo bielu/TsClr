@@ -2,8 +2,7 @@ import * as ts from "typescript";
 import type { IRExpression, IRObjectProperty, IRParam, IRStatement } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC, hasStrictDirective } from "../lowerer";
-import { wrapReturnsInPromise, wrapAsyncBodyInTryCatch } from "../async-helpers";
-import { wrapGeneratorBody } from "../statements/functions";
+import { wrapFunctionBody } from "../async-helpers";
 
 // --- Helpers for rewriting `super` in object literal methods ---
 
@@ -220,29 +219,9 @@ export const objectLiteralLowerer: ExpressionLowerer = {
         let body = prop.body ? ctx.lowerStatements(prop.body.statements) : [];
         const methodIsGenerator = !!prop.asteriskToken;
         const methodIsAsync = !!prop.modifiers?.some((m: ts.ModifierLike) => m.kind === ts.SyntaxKind.AsyncKeyword);
-        if (!methodIsGenerator && !methodIsAsync) body = ctx.injectParamDestructuring(prop.parameters, body);
-        if (methodIsAsync) {
-          body = wrapReturnsInPromise(body);
-          body = ctx.injectParamDestructuring(prop.parameters, body);
-          body = wrapAsyncBodyInTryCatch(body);
-        }
-        if (methodIsGenerator) {
-          body = wrapGeneratorBody(body);
-          const preLen = body.length;
-          body = ctx.injectParamDestructuring(prop.parameters, body);
-          if (body.length > preLen) {
-            const injectedVarNames: string[] = [];
-            for (let si = 0; si < body.length - preLen; si++) {
-              const s = body[si] as any;
-              if (s.kind === "VarDecl") injectedVarNames.push(s.name);
-            }
-            const retStmt = body.find((s: any) => s.kind === "Return") as any;
-            if (retStmt?.value?.args?.[0]?.kind === "Function") {
-              const genBodyFn = retStmt.value.args[0];
-              genBodyFn.closureCaptures = [...(genBodyFn.closureCaptures || []), ...injectedVarNames];
-            }
-          }
-        }
+        body = wrapFunctionBody(body, prop.parameters, ctx, {
+          isAsync: methodIsAsync, isGenerator: methodIsGenerator, addImplicitAsyncReturn: false,
+        });
         properties.push({
           key,
           value: {
@@ -319,51 +298,10 @@ export const functionExpressionLowerer: ExpressionLowerer = {
     } else {
       body.push({ kind: "Return", value: ctx.lowerExpression(n.body) });
     }
-    // For generators: inject destructuring AFTER wrapping so it runs eagerly at call time
-    // For async: inject INSIDE the try/catch so TDZ errors become Promise rejections
-    if (!isGenerator && !isAsync) body = ctx.injectParamDestructuring(n.parameters, body);
-
     ctx.isStrictContext = prevStrict;
     ctx.isGeneratorContext = prevGenerator;
 
-    if (isAsync) {
-      body = wrapReturnsInPromise(body);
-      // Inject param destructuring inside the async body (before the implicit return)
-      // so that TDZ errors in default params are caught as Promise rejections
-      body = ctx.injectParamDestructuring(n.parameters, body);
-      // Add implicit Promise.resolve(undefined) for async functions without explicit return
-      body.push({
-        kind: "Return",
-        value: {
-          kind: "Call", strategy: DYNAMIC,
-          callee: { kind: "PropertyAccess", property: "resolve", strategy: DYNAMIC, object: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC } },
-          thisArg: { kind: "Identifier", name: "Promise", binding: "global", strategy: DYNAMIC },
-          args: [{ kind: "Literal", value: undefined, strategy: DYNAMIC }],
-        },
-      });
-      // Wrap in try/catch so uncaught exceptions become Promise.reject(error)
-      body = wrapAsyncBodyInTryCatch(body);
-    }
-    if (isGenerator) {
-      body = wrapGeneratorBody(body);
-      // Inject destructuring AFTER wrapping — runs on function call, not on .next()
-      const preLen = body.length;
-      body = ctx.injectParamDestructuring(n.parameters, body);
-      // Find names declared by the injected destructuring and add to generator body closures
-      if (body.length > preLen) {
-        const injectedVarNames: string[] = [];
-        for (let si = 0; si < body.length - preLen; si++) {
-          const s = body[si] as any;
-          if (s.kind === "VarDecl") injectedVarNames.push(s.name);
-        }
-        // The generator body is inside: Return → Call → Function(body)
-        const retStmt = body.find((s: any) => s.kind === "Return") as any;
-        if (retStmt?.value?.args?.[0]?.kind === "Function") {
-          const genBodyFn = retStmt.value.args[0];
-          genBodyFn.closureCaptures = [...(genBodyFn.closureCaptures || []), ...injectedVarNames];
-        }
-      }
-    }
+    body = wrapFunctionBody(body, n.parameters, ctx, { isAsync, isGenerator });
 
     return {
       kind: "Function",

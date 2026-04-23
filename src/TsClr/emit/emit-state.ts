@@ -8,11 +8,12 @@ import { JSV, JSOBJ, JSARR, REALM, CLOSURE_ENV, FUNC3, JSFN } from "./constants"
 import type { IRExpression, IRFunctionDecl, IRStatement } from "../ir/nodes";
 
 export class EmitState {
+  // === Core / IL Writer ===
   w: ILWriter = new ILWriter();
   assemblyName: string;
   modules: any[] = []; // IRModule[]
 
-  // Current module context
+  // === Module Context ===
   currentModuleClass = "";
   moduleVarNames = new Set<string>();
   /** Module-level let/const names that need TDZ checks on read */
@@ -24,8 +25,22 @@ export class EmitState {
   importBindings = new Map<string, { moduleClass: string; exportName: string; isNative?: boolean; source?: string }>();
   isInModuleInit = false;
   isModuleStrict = false;
-  isCurrentFunctionStrict = false;
+  /** Maps raw module file names/paths to fully qualified class names */
+  moduleNameLookup = new Map<string, string>();
+  /** Maps absolute file path (without extension) → class name for precise resolution */
+  moduleFileMap = new Map<string, string>();
 
+  // === Function State ===
+  isCurrentFunctionStrict = false;
+  functionCounter = 0;
+  pendingFunctions: { name: string; decl: IRFunctionDecl; closureSlotMap?: Map<string, number> }[] = [];
+  currentFunctionName: string | null = null;
+  currentFastVariant = false;
+  allowFloat64Promotion = false;
+  /** Set to true for async/generator functions to disable float64 promotion */
+  disableFloat64Promotion = false;
+
+  // === Parameter / Arguments State ===
   /** Parameter name → index mapping for mapped arguments sync (non-strict only) */
   parameterIndices = new Map<string, number>();
   /** Whether the current function uses mapped arguments ($paramStore) */
@@ -33,38 +48,39 @@ export class EmitState {
   /** Parameter names that are currently in TDZ (during default value evaluation) */
   paramTDZVars = new Set<string>();
 
-  // Local variable tracking
+  // === Local Variable Tracking ===
   constLocals = new Set<string>();
   locals = new Map<string, number>();
   localCount = 0;
   currentLocals: string[] = [];
   currentMaxStack = 16;
+  staticNumberLocals = new Set<string>();
 
-  // Function management
-  functionCounter = 0;
-  pendingFunctions: { name: string; decl: IRFunctionDecl; closureSlotMap?: Map<string, number> }[] = [];
-  currentFunctionName: string | null = null;
-  currentFastVariant = false;
-  allowFloat64Promotion = false;
-
-  // Closure state
+  // === Closure State ===
   capturedVars = new Map<string, number>();
   readsClosure: string[] = [];
   closureSlotMap = new Map<string, number>();
   pendingClosureSlotMap: Map<string, number> | undefined;
 
-  // Class state
+  // === Loop State (for/while/break/continue) ===
+  loopBreakStack: string[] = [];
+  loopContinueStack: string[] = [];
+  labeledLoops = new Map<string, { breakLabel: string; continueLabel: string }>();
+
+  // === Try/Catch/Finally State ===
+  tryDepth = 0;
+  finallyDepth = 0;
+  inFinallyRewrite = false; // When true, returns in try body should also set $hasPendingReturn
+  returnLabel: string | null = null;
+
+  // === Class State ===
   currentSuperClassName: string | null = null;
 
-  // Inline cache for property access
+  // === Inline Cache / Property Constants ===
   inlineCacheCounter = 0;
   inlineCacheFields: string[] = [];
   deferredStaticFields: string[] = [];
-  /** Maps raw module file names/paths to fully qualified class names */
-  moduleNameLookup = new Map<string, string>();
-
-  /** Maps absolute file path (without extension) → class name for precise resolution */
-  moduleFileMap = new Map<string, string>();
+  propertyNameConstants = new Map<string, string>();
 
   /** Resolve an import specifier relative to the importing module's file path */
   resolveModuleClass(specifier: string, parentFileName: string | undefined): string | undefined {
@@ -91,24 +107,7 @@ export class EmitState {
         ?? this.moduleNameLookup.get(stripped.split("/").pop()!);
   }
 
-  // Property name string constants (propName → fieldName)
-  propertyNameConstants = new Map<string, string>();
-
-  // Static path
-  staticNumberLocals = new Set<string>();
-
-  // Try/catch return handling — when inside a try block, `return` must use `leave` instead of `ret`
-  tryDepth = 0;
-  finallyDepth = 0;
-  inFinallyRewrite = false; // When true, returns in try body should also set $hasPendingReturn
-  returnLabel: string | null = null;
-
-  // Loop stacks
-  loopBreakStack: string[] = [];
-  loopContinueStack: string[] = [];
-  labeledLoops = new Map<string, { breakLabel: string; continueLabel: string }>();
-
-  // Cross-handler references (set by orchestrator after construction)
+  // === Cross-handler References (set by orchestrator after construction) ===
   statements!: StatementHandler;
   expressions!: ExpressionHandler;
   functions!: FunctionHandler;
@@ -313,8 +312,7 @@ export class EmitState {
     this.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
   }
 
-  /** Set to true for async/generator functions to disable float64 promotion */
-  disableFloat64Promotion = false;
+  // === Type Promotion Helpers ===
 
   canPromoteToFloat64(name: string, strategy: any): boolean {
     return !this.disableFloat64Promotion
