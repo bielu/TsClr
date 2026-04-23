@@ -176,6 +176,24 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           const ctorScope = new Set([...classScope, ...stmt.constructor.params.map(p => p.name)]);
           for (const s of stmt.constructor.body) collectDeclarations(s, ctorScope);
           walkStatementsForFunctions(stmt.constructor.body, ctorScope, mld, pp);
+
+          // Detect constructor references to outer-scope variables (e.g., class self-name).
+          // The constructor is emitted as a separate lambda, so it needs closure captures.
+          const ctorRefs = new Set<string>();
+          for (const s of stmt.constructor.body) collectReferences(s, ctorRefs);
+          const ctorLocalNames = new Set<string>(stmt.constructor.params.map((p: any) => p.name));
+          ctorLocalNames.add("this");
+          for (const s of stmt.constructor.body) collectDeclarations(s, ctorLocalNames);
+
+          for (const ref of ctorRefs) {
+            if (ctorLocalNames.has(ref) || isGlobalName(ref)) continue;
+            if (mld.has(ref) && !pp.has(ref)) continue;
+            if (outerScope.has(ref)) {
+              if (!stmt.constructor.closureCaptures.includes(ref)) {
+                stmt.constructor.closureCaptures.push(ref);
+              }
+            }
+          }
         }
         for (const method of stmt.methods) {
           const methodScope = new Set([...classScope, ...method.params.map(p => p.name)]);

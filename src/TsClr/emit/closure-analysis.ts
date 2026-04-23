@@ -75,7 +75,11 @@ function findCapturesInStatement(stmt: IRStatement, addCapture: (name: string) =
       break;
     case "ClassDecl":
       // Class constructor, methods, and property initializers can reference outer variables
-      if (stmt.constructor) for (const s of stmt.constructor.body) findCapturesInStatement(s, addCapture);
+      if (stmt.constructor) {
+        for (const s of stmt.constructor.body) findCapturesInStatement(s, addCapture);
+        // Propagate constructor's own closure captures (e.g., class self-name reference)
+        for (const cap of stmt.constructor.closureCaptures ?? []) addCapture(cap);
+      }
       // Propagate method outer captures (set by closure analyzer)
       for (const method of (stmt as any).methods ?? []) {
         for (const cap of (method as any)._outerCaptures ?? []) addCapture(cap);

@@ -102,6 +102,12 @@ export class LocalClassEmitter {
     // Build and emit constructor
     const ctorFullBody = [...propInits, ...rewrittenBody];
     const ctorCaptures = this.buildCtorCaptures(ctorFullBody, allLocalCaptures, superVarName);
+    // Also include any captures detected by the closure analyzer (e.g., class self-name reference)
+    if (cls.constructor?.closureCaptures) {
+      for (const cap of cls.constructor.closureCaptures) {
+        if (!ctorCaptures.includes(cap)) ctorCaptures.push(cap);
+      }
+    }
     const ctorDecl: IRFunctionDecl = {
       kind: "FunctionDecl", name: cls.name, params: ctorParams,
       body: ctorFullBody, isArrow: false, isGenerator: false, isAsync: false,
