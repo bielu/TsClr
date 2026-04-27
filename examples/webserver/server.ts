@@ -8,5 +8,6 @@ const server = http.createServer((req: any, res: any) => {
 const PORT = 3000;
 
 server.listen(PORT, 'localhost', () => {
+  console.log(`http.createServer() demo`);
   console.log(`Server running at http://localhost:${PORT}/`);
 });

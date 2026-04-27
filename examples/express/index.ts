@@ -7,5 +7,6 @@ app.get('/', (req: any, res: any) => {
 })
 
 app.listen(port, () => {
-  console.log(`Example app listening on port ${port}`)
+  console.log(`Express server demo`);
+  console.log(`Example app listening on port http://localhost:${port}`);
 });
