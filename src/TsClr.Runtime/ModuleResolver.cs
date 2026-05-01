@@ -1,5 +1,6 @@
 using System.Reflection;
 using TsClr.Runtime.CilBinding;
+using TsClr.Runtime.Interop;
 
 namespace TsClr.Runtime;
 
@@ -77,9 +78,22 @@ public class ModuleResolver
         }
         else if (resolved.StartsWith("clr:"))
         {
-            // External compiled assembly — load and resolve
-            var assemblyRef = resolved[4..];
-            result = ResolveExternalAssembly(assemblyRef);
+            var clrRef = resolved[4..];
+
+            // If it looks like a .dll reference, load the external assembly
+            if (clrRef.EndsWith(".dll") || clrRef.StartsWith("npmref-"))
+            {
+                result = ResolveExternalAssembly(clrRef);
+            }
+            else
+            {
+                // CLR namespace/type import: resolve .NET types via reflection
+                result = ClrInterop.ResolveClrSpecifier(clrRef);
+
+                // Fallback to external assembly if namespace resolution found nothing
+                if (result.IsNullOrUndefined)
+                    result = ResolveExternalAssembly(clrRef);
+            }
         }
         else
         {

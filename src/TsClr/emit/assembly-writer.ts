@@ -116,8 +116,8 @@ export class AssemblyWriter {
     this.s.importBindings = new Map();
     for (const imp of mod.imports) {
       // Native modules and external npm packages resolve at runtime via ModuleResolver
-      const isNative = imp.source.startsWith("node:") || isNodeBuiltin(imp.source)
-        || isExternalNpmPackage(imp.source);
+      const isNative = imp.source.startsWith("node:") || imp.source.startsWith("clr:")
+        || isNodeBuiltin(imp.source) || isExternalNpmPackage(imp.source);
       // Resolve to actual class name using parent file context (ESM_RESOLVE)
       const resolved = this.s.resolveModuleClass(imp.source, mod.fileName);
       const sourceModClass = sanitizeName(resolved ?? this.moduleClassName(imp.source));

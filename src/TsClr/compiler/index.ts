@@ -164,6 +164,9 @@ function generateImportsConfig(
         );
         const targetClass = matchMod ? matchMod.name : mod.name; // fallback to self
         imports[specifier] = `internal:${targetClass}`;
+      } else if (specifier.startsWith("clr:")) {
+        // CLR namespace/type import — pass through as-is
+        imports[specifier] = specifier;
       } else if (specifier.startsWith("node:") || isNodeBuiltin(specifier)) {
         // Node built-in
         imports[specifier] = `native:${specifier}`;

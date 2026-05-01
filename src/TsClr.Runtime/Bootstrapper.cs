@@ -37,6 +37,9 @@ public class Bootstrapper
         ModuleResolver = new ModuleResolver(config);
         DiscoverModuleProviders(Realm, ModuleResolver);
 
+        // Ensure .NET framework assemblies are loaded for clr: imports
+        Interop.ClrInterop.EnsureFrameworkAssembliesLoaded();
+
         foreach (var plugin in Plugins)
         {
             plugin.OnRealmCreated(Realm, this);
