@@ -10,6 +10,7 @@ import { AstToIR } from "../lowering/ast-to-ir";
 import { analyzeClosures } from "../lowering/closure-analyzer";
 import { CILEmitter, type EmitResult } from "../emit/emitter";
 import type { IRModule } from "../ir/nodes";
+import { lowerAsync } from "./lower-async";
 
 function findCommonRoot(files: string[]): string {
   if (files.length === 0) return "";
@@ -32,6 +33,8 @@ export interface CompileOptions {
   npmAssemblyMap?: Record<string, string>;
   /** Package name for namespace generation (from package.json "name" field) */
   packageName?: string;
+  /** Rewrite async and generator functions into state machines (needs Babel) */
+  lowerAsync?: boolean;
 }
 
 /** Sanitize a name for use as a .NET identifier — preserve original casing */
@@ -55,7 +58,7 @@ export function compile(options: CompileOptions): CompileResult {
 
   // Phase 1: Parse and type-check via TypeScript Compiler API
   const hasJsFiles = options.inputFiles.some(f => f.endsWith(".js"));
-  const program = ts.createProgram(options.inputFiles, {
+  const compilerOptions: ts.CompilerOptions = {
     target: ts.ScriptTarget.Latest,
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -63,7 +66,31 @@ export function compile(options: CompileOptions): CompileResult {
     noEmit: true,
     skipLibCheck: true,
     allowJs: true,
-  });
+  };
+
+  // Rewrite sources as the program reads them, keeping their file names so that
+  // module resolution is unaffected.
+  const host = ts.createCompilerHost(compilerOptions);
+  if (options.lowerAsync) {
+    const inputs = new Set(options.inputFiles.map(f => path.resolve(f)));
+    const readSource = host.getSourceFile.bind(host);
+    host.getSourceFile = (fileName, languageVersion, ...rest) => {
+      const original = inputs.has(path.resolve(fileName)) ? host.readFile(fileName) : undefined;
+      if (original !== undefined) {
+        try {
+          const lowered = lowerAsync(fileName, original);
+          if (lowered !== original) return ts.createSourceFile(fileName, lowered, languageVersion, true);
+        } catch (err: any) {
+          // A missing Babel install must not silently produce unlowered output
+          if (err.code === "MODULE_NOT_FOUND") throw err;
+          diagnostics.push(fileName + ": async lowering failed: " + err.message.split("\n")[0]);
+        }
+      }
+      return readSource(fileName, languageVersion, ...rest);
+    };
+  }
+
+  const program = ts.createProgram(options.inputFiles, compilerOptions, host);
 
   const checker = program.getTypeChecker();
 

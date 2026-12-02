@@ -520,10 +520,11 @@ program
   .option("-o, --output <dir>", "Output directory", "./.out")
   .option("-n, --name <name>", "Override assembly name")
   .option("-r, --release", "Build in Release configuration")
+  .option("--lower-async", "Rewrite async and generator functions into state machines before compiling")
   .action((targets: string[], opts) => {
     const resolved = resolveTarget(targets);
     const assemblyName = opts.name ?? resolved.assemblyName;
-    build(resolved.files, opts.output, assemblyName, false, !!opts.release, resolved.npmDeps, resolved.projectDir);
+    build(resolved.files, opts.output, assemblyName, false, !!opts.release, resolved.npmDeps, resolved.projectDir, !!opts.lowerAsync);
   });
 
 program
@@ -532,13 +533,14 @@ program
   .option("-o, --output <dir>", "Output directory", "./.out")
   .option("-n, --name <name>", "Override assembly name")
   .option("-r, --release", "Build in Release configuration")
+  .option("--lower-async", "Rewrite async and generator functions into state machines before compiling")
   .action((targets: string[], opts) => {
     const resolved = resolveTarget(targets);
     const assemblyName = opts.name ?? resolved.assemblyName;
-    build(resolved.files, opts.output, assemblyName, true, !!opts.release, resolved.npmDeps, resolved.projectDir);
+    build(resolved.files, opts.output, assemblyName, true, !!opts.release, resolved.npmDeps, resolved.projectDir, !!opts.lowerAsync);
   });
 
-function build(files: string[], outputDir: string, assemblyName: string, shouldRun: boolean, release: boolean = false, npmDeps?: NpmDependency[], projectDir?: string): void {
+function build(files: string[], outputDir: string, assemblyName: string, shouldRun: boolean, release: boolean = false, npmDeps?: NpmDependency[], projectDir?: string, lowerAsync: boolean = false): void {
   const resolvedFiles = files.map(f => path.resolve(f));
 
   for (const f of resolvedFiles) {
@@ -577,6 +579,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
             assemblyName: dllName,
             outputDir: depDir,
             packageName: dep.name,
+            lowerAsync,
           });
         } else {
           // CJS fallback: bundle into single file, then compile.
@@ -589,6 +592,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
             assemblyName: dllName,
             outputDir: depDir,
             packageName: dep.name,
+            lowerAsync,
           });
         }
 
@@ -649,6 +653,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
     inputFiles: resolvedFiles,
     assemblyName,
     outputDir: outDir,
+    lowerAsync,
     npmAssemblyMap: Object.keys(npmAssemblyMap).length > 0 ? npmAssemblyMap : undefined,
   });
 

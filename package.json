@@ -23,6 +23,13 @@
   "author": "",
   "license": "ISC",
   "type": "commonjs",
+  "optionalDependencies": {
+    "@babel/core": "^7.0.0",
+    "@babel/plugin-transform-async-generator-functions": "^7.0.0",
+    "@babel/plugin-transform-async-to-generator": "^7.0.0",
+    "@babel/plugin-transform-regenerator": "^7.0.0",
+    "@babel/preset-typescript": "^7.0.0"
+  },
   "devDependencies": {
     "@types/node": "^25.5.0",
     "commander": "^14.0.3",

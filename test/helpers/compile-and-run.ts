@@ -25,7 +25,11 @@ function ensureRuntime(): void {
   runtimeBuilt = true;
 }
 
-export async function compileAndRun(tsSource: string, fileName: string = "test.ts"): Promise<string> {
+export async function compileAndRun(
+  tsSource: string,
+  fileName: string = "test.ts",
+  options: { lowerAsync?: boolean } = {},
+): Promise<string> {
   ensureRuntime();
 
   // Create temp directory
@@ -41,6 +45,7 @@ export async function compileAndRun(tsSource: string, fileName: string = "test.t
       inputFiles: [srcPath],
       assemblyName: "TestApp",
       outputDir: tmpDir,
+      ...options,
     });
 
     // Write IL
