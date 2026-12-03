@@ -21,8 +21,9 @@ export class CILEmitter {
   private s: EmitState;
   private assemblyWriter: AssemblyWriter;
 
-  constructor(assemblyName: string, modules: IRModule[]) {
+  constructor(assemblyName: string, modules: IRModule[], keepModuleOrder = false) {
     this.s = new EmitState(assemblyName);
+    this.s.keepModuleOrder = keepModuleOrder;
     this.s.modules = modules;
 
     // Create handler instances

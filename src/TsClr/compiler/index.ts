@@ -35,6 +35,8 @@ export interface CompileOptions {
   packageName?: string;
   /** Rewrite async and generator functions into state machines (needs Babel) */
   lowerAsync?: boolean;
+  /** inputFiles are already in evaluation order; do not re-sort module initialisation */
+  keepModuleOrder?: boolean;
 }
 
 /** Sanitize a name for use as a .NET identifier — preserve original casing */
@@ -143,7 +145,7 @@ export function compile(options: CompileOptions): CompileResult {
   }
 
   // Phase 3: Emit CIL
-  const emitter = new CILEmitter(options.assemblyName, modules);
+  const emitter = new CILEmitter(options.assemblyName, modules, options.keepModuleOrder);
   const result = emitter.emit();
 
   // Phase 4: Generate import map (tsclr.imports.json)

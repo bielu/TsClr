@@ -442,7 +442,7 @@ export class AssemblyWriter {
     this.s.w.indent();
     this.s.w.emit(`.maxstack 1`);
     // Topological sort: initialize dependencies before dependents
-    const initOrder = this.topologicalSort(this.s.modules);
+    const initOrder = this.s.keepModuleOrder ? this.s.modules : this.topologicalSort(this.s.modules);
     for (const mod of initOrder) {
       const className = this.moduleClassName(mod.name);
       this.s.w.emit(`call void ${sanitizeName(className)}::'$Initialize'()`);

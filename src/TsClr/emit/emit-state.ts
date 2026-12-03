@@ -112,6 +112,9 @@ export class EmitState {
   expressions!: ExpressionHandler;
   functions!: FunctionHandler;
 
+  /** Initialise modules in the order given instead of sorting them */
+  keepModuleOrder = false;
+
   constructor(assemblyName: string) {
     this.assemblyName = assemblyName;
   }
