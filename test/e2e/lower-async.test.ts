@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { compileAndRun } from "../helpers/compile-and-run";
 
 const lines = async (source: string) =>
-  (await compileAndRun(source, "test.ts", { lowerAsync: true })).trim().split("\n");
+  (await compileAndRun(source, "test.ts", {}, { lowerAsync: true })).trim().split("\n");
 
 describe("lowerAsync option", () => {
   it("returns to the caller at the first await", async () => {
