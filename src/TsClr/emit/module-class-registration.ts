@@ -35,6 +35,8 @@ export class ModuleClassRegistration {
         this.s.emitWrapObject();
         this.s.w.emit(`ldstr "${escapeILString(stmt.superClass.name)}"`);
         this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      } else if (this.s.importBindings.has(stmt.superClass.name)) {
+        this.s.expressions.emit(stmt.superClass); // declared in another module
       } else {
         this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
       }
@@ -182,7 +184,11 @@ export class ModuleClassRegistration {
         this.s.w.emit(`ldstr "${escapeILString(stmt.superClass.name)}"`);
         this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
       } else {
-        this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
+        if (this.s.importBindings.has(stmt.superClass.name)) {
+          this.s.expressions.emit(stmt.superClass);
+        } else {
+          this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.superClass.name)}`);
+        }
       }
       this.s.w.emit(`ldstr "prototype"`);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);

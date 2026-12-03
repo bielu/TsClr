@@ -463,15 +463,27 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       // Call the super constructor first (parent constructor side effects must run)
       // Store result to temp for guard check before binding to this.
       if (!this.s.locals.has("$superResult_tmp")) this.s.addLocal("$superResult_tmp", JSV);
-      if (GLOBAL_NAMES.has(this.s.currentSuperClassName)) {
-        // Builtin superclass — resolve from global object and call ConstructFunc
+      const superName = this.s.currentSuperClassName;
+      const importedSuper = this.s.importBindings.has(superName);
+      if (importedSuper || GLOBAL_NAMES.has(superName)) {
+        // Builtin or imported superclass: there is no $new_ method in this module,
+        // so load the constructor as a value and call ConstructFunc
         this.s.loadLocal("$obj");
-        this.s.emitRealmCurrent();
-        this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
-        this.s.emitWrapObject();
-        this.s.w.emit(`ldstr "${escapeILString(this.s.currentSuperClassName)}"`);
-        this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-        this.emitJSValueArray(call.args);
+        if (importedSuper) {
+          this.emit({ ...call.callee, name: superName } as IRExpression);
+        } else {
+          this.s.emitRealmCurrent();
+          this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
+          this.s.emitWrapObject();
+          this.s.w.emit(`ldstr "${escapeILString(superName)}"`);
+          this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+        }
+        if (call.args.length === 1 && call.args[0].kind === "Spread"
+            && call.args[0].argument.kind === "Identifier" && call.args[0].argument.name === "$passthrough_args") {
+          this.s.w.emit(`ldarg.1`); // forward the constructor's own arguments
+        } else {
+          this.emitJSValueArray(call.args);
+        }
         this.s.emitLoadUndefined();
         this.s.w.emit(`call ${JSV} ${JSV}::ConstructFunc(${JSV}, ${JSV}[], ${JSV})`);
         // Stack: [$obj, superResult]
