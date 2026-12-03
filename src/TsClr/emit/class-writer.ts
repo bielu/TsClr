@@ -37,14 +37,11 @@ export class ClassWriter {
         this.s.currentSuperClassName = null;
       }
 
-      this.s.emitCreateObject();
-
-      this.s.w.emit(`dup`);
+      // 'new' and super() pass the instance in, so a parent initialises the same
+      // object as its subclass; otherwise create one
+      this.s.w.emit(`ldarg.0`);
       this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
-      this.s.w.emit(`ldstr "prototype"`);
-      this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-      this.s.emitSetPrototype();
-
+      this.s.w.emit(`call class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject ${JSRT}::InstanceFor(${JSV}, ${JSV})`);
       this.s.storeLocal("$obj");
 
       // Create 'this' local early — needed by arrow functions in property initializers
@@ -162,102 +159,6 @@ export class ClassWriter {
         if (hasSuperClass && superAt < 0) emitFields();
 
         this.s.capturedVars = parentCaptured;
-      }
-
-      // Install methods on the object — collect getter/setter pairs
-      const classAccessors = new Map<string, { getterLambda?: string; setterLambda?: string; isComputed?: boolean; computedKey?: any }>();
-      const normalMethods: typeof cls.methods = [];
-
-      for (const method of cls.methods) {
-        if (method.name.startsWith("$getter$") || method.name.startsWith("$setter$")) {
-          const isGetter = method.name.startsWith("$getter$");
-          const realName = method.name.slice(8);
-          if (!classAccessors.has(realName)) classAccessors.set(realName, {});
-
-          const safeLambdaName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
-          const lambdaName = `$method_${cls.name}_${safeLambdaName}_${this.s.functionCounter++}`;
-          this.s.pendingFunctions.push({
-            name: lambdaName,
-            decl: {
-              kind: "FunctionDecl", name: lambdaName,
-              params: method.params,
-              body: method.body,
-              isArrow: false, isGenerator: false, isAsync: false,
-              closureCaptures: [], strategy: DYNAMIC,
-            }
-          });
-
-          const entry = classAccessors.get(realName)!;
-          if (isGetter) entry.getterLambda = lambdaName;
-          else entry.setterLambda = lambdaName;
-          if (method.isComputed && method.computedKey) {
-            entry.isComputed = true;
-            entry.computedKey = method.computedKey;
-          }
-        } else {
-          normalMethods.push(method);
-        }
-      }
-
-      for (const method of normalMethods) {
-        const safeName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
-        const lambdaName = `$method_${cls.name}_${safeName}_${this.s.functionCounter++}`;
-        // Rewrite super.method() calls to use the superclass name (a module-level static field)
-        const methodBody = cls.superClass && cls.superClass.kind === "Identifier"
-          ? rewriteSuperCalls(method.body, cls.superClass.name)
-          : method.body;
-        this.s.pendingFunctions.push({
-          name: lambdaName,
-          decl: {
-            kind: "FunctionDecl", name: lambdaName,
-            params: method.params,
-            body: methodBody,
-            isArrow: false, isGenerator: method.isGenerator ?? false, isAsync: method.isAsync ?? false,
-            closureCaptures: [], strategy: DYNAMIC,
-          }
-        });
-
-        this.s.loadLocal("$obj");
-        this.s.emitWrapObject();
-        if (method.isComputed && method.computedKey) {
-          this.s.expressions.emit(method.computedKey);
-          this.s.emitCreateJSFunction(this.s.currentModuleClass, lambdaName, method.name, expectedArgumentCount(method.params));
-          this.s.emitWrapObject();
-          this.s.emitSetPropNonEnumJSV();
-        } else {
-          this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
-          this.s.emitCreateJSFunction(this.s.currentModuleClass, lambdaName, method.name, expectedArgumentCount(method.params));
-          this.s.emitWrapObject();
-          this.s.emitSetPropNonEnum(); // class methods are non-enumerable per ES spec
-        }
-      }
-
-      // Install accessor properties
-      for (const [name, acc] of classAccessors) {
-        this.s.loadLocal("$obj");
-        this.s.emitWrapObject();
-        if (acc.isComputed && acc.computedKey) {
-          this.s.expressions.emit(acc.computedKey);
-        } else {
-          this.s.w.emit(`ldstr "${escapeILString(name)}"`);
-        }
-        if (acc.getterLambda) {
-          this.s.emitCreateJSFunction(this.s.currentModuleClass, acc.getterLambda, `get ${name}`, 0);
-          this.s.emitWrapObject();
-        } else {
-          this.s.emitLoadUndefined();
-        }
-        if (acc.setterLambda) {
-          this.s.emitCreateJSFunction(this.s.currentModuleClass, acc.setterLambda, `set ${name}`, 1);
-          this.s.emitWrapObject();
-        } else {
-          this.s.emitLoadUndefined();
-        }
-        if (acc.isComputed && acc.computedKey) {
-          this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
-        } else {
-          this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
-        }
       }
 
       this.s.loadLocal("$obj");

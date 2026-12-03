@@ -48,6 +48,10 @@ export class ModuleClassRegistration {
     this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
     this.s.w.emit(`ldc.i4.0`);
     this.s.emitNewJSFunctionFromStack();
+    // super() in a subclass may run this constructor on the subclass instance
+    this.s.w.emit(`dup`);
+    this.s.w.emit(`ldc.i4.1`);
+    this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::set_IsCompiledClass(bool)`);
 
     this.emitStaticMethods(stmt, className);
     this.emitPrototypeSetup(stmt, className);

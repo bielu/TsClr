@@ -468,6 +468,8 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       // parent, load the constructor as a value and call ConstructFunc
       if (this.s.importBindings.has(superName) || !this.s.moduleVarNames.has(superName)) {
         this.s.loadLocal("$obj");
+        this.s.loadLocal("$obj");
+        this.s.emitWrapObject(); // a compiled parent initialises this instance
         this.emit({ ...call.callee, name: superName } as IRExpression);
         if (call.args.length === 1 && call.args[0].kind === "Spread"
             && call.args[0].argument.kind === "Identifier" && call.args[0].argument.name === "$passthrough_args") {
@@ -475,13 +477,13 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         } else {
           this.emitJSValueArray(call.args);
         }
-        this.s.emitLoadUndefined();
-        this.s.w.emit(`call ${JSV} ${JSV}::ConstructFunc(${JSV}, ${JSV}[], ${JSV})`);
+        this.s.w.emit(`call ${JSV} ${JSRT}::SuperConstruct(${JSV}, ${JSV}, ${JSV}[])`);
         // Stack: [$obj, superResult]
         this.s.storeLocal("$superResult_tmp");
         this.s.w.emit(`pop`); // pop $obj — will re-push after guard
       } else {
-        this.s.emitLoadUndefined();
+        this.s.loadLocal("$obj");
+        this.s.emitWrapObject(); // the parent initialises this instance
         // Handle super(...args) — if single spread arg of the raw args param, forward directly
         if (call.args.length === 1 && call.args[0].kind === "Spread"
             && call.args[0].argument.kind === "Identifier" && call.args[0].argument.name === "$passthrough_args") {

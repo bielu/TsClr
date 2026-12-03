@@ -439,9 +439,42 @@ public static partial class JSRuntime
     }
 
     /// <summary>Copy ALL own properties (including non-enumerable) for class inheritance</summary>
+    /// <summary>
+    /// The object a class constructor initialises: <paramref name="thisArg"/> when it already
+    /// inherits from the class prototype (new, or super() from a subclass), otherwise a new one.
+    /// </summary>
+    public static JSObject InstanceFor(JSValue thisArg, JSValue constructor)
+    {
+        var prototype = constructor.TsClrGet("prototype");
+        var protoObj = prototype.Type == JSType.Object ? prototype.AsObject() as JSObject : null;
+        if (thisArg.Type == JSType.Object && thisArg.AsObject() is JSObject instance && protoObj != null)
+        {
+            for (var p = instance.Prototype; p != null; p = p.Prototype)
+                if (ReferenceEquals(p, protoObj)) return instance;
+        }
+        var created = Environment.Realm.Current.CreateObject();
+        if (protoObj != null) created.Prototype = protoObj;
+        return created;
+    }
+
+    /// <summary>
+    /// super() for a parent that is imported or global. A compiled class initialises the
+    /// instance itself; a built-in allocates its own object, which the caller copies from.
+    /// </summary>
+    public static JSValue SuperConstruct(JSValue instance, JSValue parent, JSValue[] args)
+    {
+        if (parent.Type == JSType.Object && parent.AsObject() is JSFunction { IsCompiledClass: true } compiled)
+        {
+            var result = compiled.InitialiseInstance(instance, args);
+            return result.Type == JSType.Object ? result : instance;
+        }
+        return JSValue.ConstructFunc(parent, args, JSValue.Undefined);
+    }
+
     public static void CopyAllProperties(JSObject target, JSValue source)
     {
-        if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj)
+        if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj
+            && !ReferenceEquals(sourceObj, target))
         {
             foreach (var entry in sourceObj.OwnPropertyEntries())
             {

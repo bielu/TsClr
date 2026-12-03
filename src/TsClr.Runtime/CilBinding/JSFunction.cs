@@ -187,6 +187,19 @@ public class JSFunction : JSObject
         finally { if (ClosureEnv != null) ClosureEnv.Pop(); buf[0] = default; buf[1] = default; buf[2] = default; buf[3] = default; buf[4] = default; buf[5] = default; CurrentCallee = prevCallee; CurrentNewTarget = prevNewTarget; }
     }
 
+    /// <summary>Set on constructors compiled from a class declaration.</summary>
+    public bool IsCompiledClass { get; set; }
+
+    /// <summary>Run a constructor on an existing instance, as super() does.</summary>
+    public JSValue InitialiseInstance(JSValue instance, JSValue[] args)
+    {
+        var prevCallee = CurrentCallee;
+        CurrentCallee = this; // CurrentNewTarget stays that of the outer construction
+        if (ClosureEnv != null) ClosureEnv.Push(ClosureEnv);
+        try { return _callTarget(instance, args); }
+        finally { if (ClosureEnv != null) ClosureEnv.Pop(); CurrentCallee = prevCallee; }
+    }
+
     public JSValue Construct(JSValue[] args, JSValue? newTarget = null)
     {
         if (IsArrow || IsGenerator)
