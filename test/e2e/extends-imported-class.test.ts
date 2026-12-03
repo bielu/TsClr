@@ -26,4 +26,13 @@ describe("extending an imported class", () => {
     });
     expect(out.trim().split("\n")).toEqual(["Rex says woof 2 4 true true", "Bo says"]);
   }, 120000);
+
+  it("also works for a built-in that is not a module variable", async () => {
+    const out = await compileAndRun(`
+      class Events extends EventTarget { label = "events"; }
+      class Failure extends Error {}
+      console.log(new Events().label, new Events() instanceof EventTarget, new Failure("no").message);
+    `);
+    expect(out.trim()).toBe("events true no");
+  }, 120000);
 });
