@@ -22,6 +22,24 @@ function needsLowering(fileName: string, source: string): boolean {
   return visit(sourceFile);
 }
 
+/**
+ * Babel's spread transform, leaving `super(...args)` alone: it refuses to rewrite
+ * that without also rewriting classes, and a constructor is never a generator.
+ */
+function spreadOutsideSuper(api: any, options: any): any {
+  const plugin = require("@babel/plugin-transform-spread").default(api, options);
+  const visitCall = plugin.visitor.CallExpression;
+  return {
+    ...plugin,
+    visitor: {
+      ...plugin.visitor,
+      CallExpression(this: unknown, path: any, state: unknown) {
+        if (!path.get("callee").isSuper()) visitCall.call(this, path, state);
+      },
+    },
+  };
+}
+
 /** Return the rewritten source, or the original when nothing needs rewriting. */
 export function lowerAsync(fileName: string, source: string): string {
   if (/\.d\.[cm]?ts$/.test(fileName) || !needsLowering(fileName, source)) return source;
@@ -40,7 +58,7 @@ export function lowerAsync(fileName: string, source: string): string {
       require.resolve("@babel/plugin-transform-destructuring"),
       require.resolve("@babel/plugin-transform-object-rest-spread"),
       require.resolve("@babel/plugin-transform-optional-catch-binding"),
-      require.resolve("@babel/plugin-transform-spread"),
+      spreadOutsideSuper,
       require.resolve("@babel/plugin-transform-async-generator-functions"),
       require.resolve("@babel/plugin-transform-async-to-generator"),
       require.resolve("@babel/plugin-transform-regenerator"),
