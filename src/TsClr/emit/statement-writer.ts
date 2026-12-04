@@ -844,6 +844,10 @@ export class StatementWriter implements StatementHandler {
 
     this.s.emitWrapObject();
     this.s.storeLocal(fn.name);
+    // A declaration inside a block is not hoisted, so share it with its siblings here
+    if (this.s.capturedVars.has(fn.name) && this.s.locals.has("$env")) {
+      this.s.syncVarToEnv(fn.name);
+    }
   }
 
   private emitLocalClassDecl(cls: IRClassDecl): void {
