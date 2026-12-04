@@ -97,12 +97,6 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
     captures.push(name);
   }
 
-  // Collect sibling FunctionDecl names for cross-reference detection below
-  const siblingFuncNames = new Set<string>();
-  for (const stmt of fn.body) {
-    if (stmt.kind === "FunctionDecl") siblingFuncNames.add(stmt.name);
-  }
-
   fn.closureCaptures = captures;
 
   // Recursively analyze nested functions — pass our params AND local vars as parentLocals
@@ -111,22 +105,7 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
   const myLocals = new Set([...fn.params.map(p => p.name), ...localScope]);
   walkStatementsForFunctions(fn.body, combinedScope, moduleLevelDecls, myLocals);
 
-  // Add sibling/self FunctionDecl references to each child FunctionDecl's closureCaptures
-  if (siblingFuncNames.size > 0) {
-    for (const stmt of fn.body) {
-      if (stmt.kind !== "FunctionDecl") continue;
-      const fnRefs = new Set<string>();
-      for (const s of stmt.body) collectReferences(s, fnRefs);
-      // A parameter or local of the same name shadows the sibling function.
-      const ownNames = new Set(stmt.params.map(p => p.name));
-      for (const s of stmt.body) collectDeclarations(s, ownNames);
-      for (const name of fnRefs) {
-        if (siblingFuncNames.has(name) && !ownNames.has(name) && !stmt.closureCaptures.includes(name)) {
-          stmt.closureCaptures.push(name);
-        }
-      }
-    }
-  }
+  captureSiblingFunctions(fn.body);
 
   // Propagate: if any nested function captures a variable from an ancestor scope
   // (not our local scope), we must also capture it to relay it
@@ -136,6 +115,28 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
     if (!outerScope.has(name)) continue;
     if (moduleLevelDecls.has(name) && !parentParams.has(name)) continue;
     fn.closureCaptures.push(name);
+  }
+}
+
+/** Add sibling and self FunctionDecl references to each declaration's closureCaptures */
+function captureSiblingFunctions(body: IRStatement[]): void {
+  const siblingFuncNames = new Set<string>();
+  for (const stmt of body) {
+    if (stmt.kind === "FunctionDecl") siblingFuncNames.add(stmt.name);
+  }
+
+  for (const stmt of body) {
+    if (stmt.kind !== "FunctionDecl") continue;
+    const fnRefs = new Set<string>();
+    for (const s of stmt.body) collectReferences(s, fnRefs);
+    // A parameter or local of the same name shadows the sibling function.
+    const ownNames = new Set(stmt.params.map(p => p.name));
+    for (const s of stmt.body) collectDeclarations(s, ownNames);
+    for (const name of fnRefs) {
+      if (siblingFuncNames.has(name) && !ownNames.has(name) && !stmt.closureCaptures.includes(name)) {
+        stmt.closureCaptures.push(name);
+      }
+    }
   }
 }
 
@@ -179,6 +180,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           const ctorScope = new Set([...classScope, ...stmt.constructor.params.map(p => p.name)]);
           for (const s of stmt.constructor.body) collectDeclarations(s, ctorScope);
           walkStatementsForFunctions(stmt.constructor.body, ctorScope, mld, pp);
+          captureSiblingFunctions(stmt.constructor.body);
 
           // Detect constructor references to outer-scope variables (e.g., class self-name).
           // The constructor is emitted as a separate lambda, so it needs closure captures.
@@ -202,6 +204,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           const methodScope = new Set([...classScope, ...method.params.map(p => p.name)]);
           for (const s of method.body) collectDeclarations(s, methodScope);
           walkStatementsForFunctions(method.body, methodScope, mld, pp);
+          captureSiblingFunctions(method.body);
 
           // Detect method references to outer-scope variables.
           // Methods are emitted as separate functions. They can access module vars via
@@ -238,6 +241,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           const methodScope = new Set([...classScope, ...method.params.map((p: any) => p.name)]);
           for (const s of method.body) collectDeclarations(s, methodScope);
           walkStatementsForFunctions(method.body, methodScope, mld, pp);
+          captureSiblingFunctions(method.body);
 
           const methodRefs = new Set<string>();
           for (const s of method.body) collectReferences(s, methodRefs);
