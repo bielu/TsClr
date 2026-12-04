@@ -54,6 +54,9 @@ export function lowerAsync(fileName: string, source: string): string {
     presets: [[require.resolve("@babel/preset-typescript"), { allowDeclareFields: true }]],
     plugins: [
       // regenerator cannot rewrite these when they appear in a generator body
+      require.resolve("@babel/plugin-transform-optional-chaining"),
+      require.resolve("@babel/plugin-transform-nullish-coalescing-operator"),
+      require.resolve("@babel/plugin-transform-logical-assignment-operators"),
       require.resolve("@babel/plugin-transform-for-of"),
       require.resolve("@babel/plugin-transform-destructuring"),
       require.resolve("@babel/plugin-transform-object-rest-spread"),
