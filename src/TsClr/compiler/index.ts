@@ -95,6 +95,7 @@ export function compile(options: CompileOptions): CompileResult {
   // Package prefix for namespace — preserves original naming
   const packagePrefix = sanitizeModuleName(options.packageName || options.assemblyName);
 
+  const usedModuleNames = new Set<string>();
   for (const inputFile of options.inputFiles) {
     const sourceFile = program.getSourceFile(inputFile);
     if (!sourceFile) {
@@ -109,7 +110,11 @@ export function compile(options: CompileOptions): CompileResult {
     const segments = baseName.split(/[\/\\]/)
       .filter(s => s !== "dist" && s !== "src" && s !== "cjs" && s !== "esm" && s !== "lib") // strip common build dirs
       .map(seg => sanitizeModuleName(seg));
-    const moduleName = packagePrefix + "." + segments.join(".");
+    // Dropping build dirs and extensions can give two files the same name
+    const wanted = packagePrefix + "." + segments.join(".");
+    let moduleName = wanted;
+    for (let n = 2; usedModuleNames.has(moduleName); n++) moduleName = `${wanted}_${n}`;
+    usedModuleNames.add(moduleName);
     const irModule = lowerer.lowerSourceFile(sourceFile, moduleName);
     analyzeClosures(irModule);
     modules.push(irModule);
