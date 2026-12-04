@@ -54,6 +54,7 @@ import { awaitExpressionLowerer } from "./expressions/async";
 import { bigintLiteralLowerer } from "./expressions/bigint";
 import { yieldExpressionLowerer } from "./expressions/yield";
 import { classExpressionLowerer } from "./expressions/class-expression";
+import { dynamicImportLowerer, importMetaLowerer } from "./expressions/module-loading";
 
 // === Statement lowerers registry (order matters — first match wins) ===
 const STATEMENT_LOWERERS: StatementLowerer[] = [
@@ -83,6 +84,8 @@ const STATEMENT_LOWERERS: StatementLowerer[] = [
 // Note: more specific matches (e.g. undefinedLowerer) must come before
 // general ones (e.g. identifierLowerer) to avoid false matches.
 const EXPRESSION_LOWERERS: ExpressionLowerer[] = [
+  dynamicImportLowerer,
+  importMetaLowerer,
   // Literals (specific before general)
   bigintLiteralLowerer,
   stringLiteralLowerer,
