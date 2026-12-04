@@ -78,6 +78,9 @@ const CIL_RESERVED = new Set([
   "extends", "implements", "family", "famandassem", "famorassem",
   "strict", "forwardref", "preservesig", "noinlining", "nometadata",
   "date", "wrapper", "marshal", "custom", "permission",
+  // Type names of the marshalling and variant grammar
+  "any", "bstr", "currency", "decimal", "idispatch", "iunknown", "lpstr", "lpstruct",
+  "lptstr", "lpwstr", "safearray", "struct", "variant", "vector", "fixed", "uint",
 ]);
 
 /** Sanitize a name for use as a CIL identifier */
