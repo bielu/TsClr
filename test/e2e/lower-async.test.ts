@@ -43,4 +43,24 @@ describe("lowerAsync option", () => {
       main();
     `)).toEqual(["19900"]);
   }, 120000);
+  it("suspends inside ?., ?? and ??=", async () => {
+    expect(await lines(`
+      async function value(v: any) { await null; return v; }
+      async function main() {
+        const box: any = { get(x: any) { return x; }, inner: { n: 1 } };
+        const none: any = null;
+        console.log((await value(box))?.inner.n);
+        console.log(box?.get(await value(2)));
+        console.log(none?.get(await value(3)) === undefined);
+        console.log(box.inner?.["n"], await value(4));
+        console.log((await value(null)) ?? (await value(5)));
+        console.log((await value(0)) ?? 99);
+        const target: any = { set: 6 };
+        target.set ??= await value(-1);
+        target.unset ??= await value(7);
+        console.log(target.set, target.unset);
+      }
+      main();
+    `)).toEqual(["1", "2", "true", "1 4", "5", "0", "6 7"]);
+  }, 120000);
 });
