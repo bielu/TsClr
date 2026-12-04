@@ -55,7 +55,13 @@ export class ClassWriter {
 
       for (let i = 0; i < ctorParams.length; i++) {
         this.s.addLocal(ctorParams[i].name, JSV);
-        this.s.emitExtractParam(i, undefined, this.s.expressions);
+        if (ctorParams[i].isRest) {
+          this.s.w.emit(`ldarg.1`);
+          this.s.w.emit(`ldc.i4 ${i}`);
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateRestArray(${JSV}[], int32)`);
+        } else {
+          this.s.emitExtractParam(i, undefined, this.s.expressions);
+        }
         this.s.storeLocal(ctorParams[i].name);
       }
 
