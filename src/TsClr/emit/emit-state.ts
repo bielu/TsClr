@@ -448,11 +448,12 @@ export class EmitState {
         if ((stmt as any).body) this.prescanLocals([(stmt as any).body]);
       } else if (stmt.kind === "TryCatchFinally") {
         if (stmt.catchParam && !this.locals.has(stmt.catchParam)) this.addLocal(stmt.catchParam, JSV);
-        if ((stmt as any).tryBody) this.prescanLocals((stmt as any).tryBody);
-        if ((stmt as any).catchBody) this.prescanLocals((stmt as any).catchBody);
-        if ((stmt as any).finallyBody) this.prescanLocals((stmt as any).finallyBody);
+        if (stmt.tryBlock) this.prescanLocals(stmt.tryBlock);
+        if (stmt.catchBlock) this.prescanLocals(stmt.catchBlock);
+        if (stmt.finallyBlock) this.prescanLocals(stmt.finallyBlock);
       } else if (stmt.kind === "ForOf" && stmt.variable) {
         if (!this.locals.has(stmt.variable)) this.addLocal(stmt.variable, JSV);
+        if (stmt.body) this.prescanLocals([stmt.body]);
       } else if (stmt.kind === "FunctionDecl") {
         if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
       } else if (stmt.kind === "ClassDecl") {
