@@ -249,7 +249,8 @@ export class AstToIR implements LoweringContext {
       }
     }
 
-    if (isCJS) {
+    // An ES module can mention module.exports, in a bundled CommonJS wrapper for one
+    if (isCJS && !exports.some(e => e.exported === "default")) {
       // Mark as CJS module — export module.exports as "default"
       // The emitter should read module.exports at the end of initialization
       // and register it as the module's export value.
