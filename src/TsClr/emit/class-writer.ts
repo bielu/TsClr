@@ -142,8 +142,19 @@ export class ClassWriter {
         const ctorBody = cls.superClass && cls.superClass.kind === "Identifier"
           ? rewriteSuperPropertyAccess(cls.constructor.body, cls.superClass.name)
           : cls.constructor.body;
-        for (const stmt of ctorBody) {
+        // Hoist function declarations and share them through the ClosureEnv, as in function bodies
+        const declarations = ctorBody.filter(s => s.kind === "FunctionDecl");
+        for (const stmt of declarations) {
           this.s.statements.emit(stmt);
+        }
+        for (const stmt of declarations) {
+          const name = (stmt as { name: string }).name;
+          if (this.s.capturedVars.has(name) && this.s.locals.has("$env")) {
+            this.s.syncVarToEnv(name);
+          }
+        }
+        for (const stmt of ctorBody) {
+          if (stmt.kind !== "FunctionDecl") this.s.statements.emit(stmt);
         }
 
         this.s.capturedVars = parentCaptured;
