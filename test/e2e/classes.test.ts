@@ -114,3 +114,25 @@ describe("Spread arguments to constructors", () => {
     expect(output.trim().split("\n")).toEqual(["1,2,3", "0,1,2", "1,2,3", "x,1,2", "boom"]);
   });
 });
+
+describe("Constructor rest parameters", () => {
+  it("collects the remaining arguments into an array", async () => {
+    const output = await compileAndRun(`
+      class All {
+        constructor(...values) { this.text = values.join(); }
+      }
+      class Tail {
+        constructor(first, ...rest) {
+          const read = () => rest.length;
+          this.text = first + "|" + rest.join() + "|" + read();
+        }
+      }
+      console.log(new All(1, 2, 3).text);
+      console.log(new Tail("a", "b", "c").text);
+      console.log(new Tail("a").text === "a||0");
+      const Local = class { constructor(...values) { this.count = values.length; } };
+      console.log(new Local(1, 2).count);
+    `);
+    expect(output.trim().split(/\s+/)).toEqual(["1,2,3", "a|b,c|2", "true", "2"]);
+  });
+});
