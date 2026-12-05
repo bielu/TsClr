@@ -547,7 +547,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     // === Fast-path recursive call optimization ===
     if (call.callee.kind === "Identifier" && !call.thisArg
         && this.s.currentFunctionName === call.callee.name
-        && !this.s.locals.has(call.callee.name)
+        && !call.calleeIsShadowed
         && this.s.currentFastVariant
         && !call.args.some(a => a.kind === "Spread")) {
       for (const arg of call.args) {
@@ -561,8 +561,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     // === Devirtualized direct call for known module-level function declarations ===
     // A parameter or local of the same name, here or in an enclosing function, is what's called
     if (call.callee.kind === "Identifier" && !call.thisArg
-        && !this.s.locals.has(call.callee.name)
-        && !this.s.closureSlotMap.has(call.callee.name)
+        && !call.calleeIsShadowed
         && this.s.functionDeclNames.has(call.callee.name)
         && this.s.moduleVarNames.has(call.callee.name)
         && !GLOBAL_NAMES.has(call.callee.name)

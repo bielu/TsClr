@@ -18,4 +18,13 @@ describe("calling a name that is also a module function", () => {
     `, "main.js");
     expect(out.trim()).toBe("own param\nlocal x\nown captured\nown method\nmodule plain");
   }, 120000);
+
+  it("still calls what a module function has been reassigned to", async () => {
+    const out = await compileAndRun(`
+      function swap() { swap = function () { return "swapped"; }; return swap(); }
+      function again() { again = () => "reassigned"; return () => again(); }
+      console.log(swap(), again()());
+    `, "main.js");
+    expect(out.trim()).toBe("swapped reassigned");
+  }, 120000);
 });

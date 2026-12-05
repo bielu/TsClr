@@ -297,6 +297,8 @@ export interface IRUpdateOp {
 
 export interface IRCall {
   kind: "Call";
+  /** The callee's name is a parameter or local of an enclosing function */
+  calleeIsShadowed?: boolean;
   callee: IRExpression;
   thisArg: IRExpression | null; // null for standalone calls
   args: IRExpression[];
