@@ -373,6 +373,15 @@ export class EmitState {
   }
 
   /**
+   * An upper bound on the evaluation stack of a method: no more values can be on it
+   * than there are instructions that push one.
+   */
+  stackBound(bodyLines: string[]): number {
+    const pushes = bodyLines.filter(l => /^\s*(ld|dup|newobj|newarr|call)/.test(l)).length;
+    return Math.min(65535, Math.max(this.currentMaxStack, pushes));
+  }
+
+  /**
    * Write a CIL method with header and deferred body lines.
    */
   emitMethodWithBody(signature: string, bodyLines: string[]): void {
@@ -382,7 +391,7 @@ export class EmitState {
     }
     this.w.emit(`{`);
     this.w.indent();
-    this.w.emit(`.maxstack ${this.currentMaxStack}`);
+    this.w.emit(`.maxstack ${this.stackBound(bodyLines)}`);
     if (this.currentLocals.length > 0) {
       const decls = this.currentLocals.map((t, i) => `${t} V_${i}`).join(", ");
       this.w.emit(`.locals init (${decls})`);
