@@ -587,8 +587,11 @@ public static class JSBindingRegistry
                 Getter = new JSFunction((thisArg, _) =>
                     {
                         if (thisArg.Type != JSType.Object) return JSValue.Undefined;
-                        var backing = thisArg.AsObject().GetInternalSlot<object>("[[Backing]]");
-                        return backing != null ? ConvertToJSValue(capturedProp.GetValue(backing)) : JSValue.Undefined;
+                        var receiver = thisArg.AsObject();
+                        // As for methods: a JSObject subclass is its own target, others are wrapped
+                        var target = capturedProp.DeclaringType!.IsInstanceOfType(receiver)
+                            ? receiver : receiver.GetInternalSlot<object>("[[Backing]]");
+                        return target != null ? ConvertToJSValue(capturedProp.GetValue(target)) : JSValue.Undefined;
                     }, $"get {jsName}"),
                 Enumerable = true,
                 Configurable = true

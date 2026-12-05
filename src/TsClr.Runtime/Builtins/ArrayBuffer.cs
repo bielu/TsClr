@@ -69,8 +69,9 @@ public class ArrayBuffer : JSObject
     {
         if (val.Type == JSType.Object)
         {
-            var backing = val.AsObject().GetInternalSlot<object>("[[Backing]]");
-            if (backing is ArrayBuffer ab) return ab.Buffer;
+            // `new ArrayBuffer` gives the object itself; a buffer made by the runtime is wrapped
+            var obj = val.AsObject();
+            if ((obj as ArrayBuffer ?? obj.GetInternalSlot<object>("[[Backing]]")) is ArrayBuffer ab) return ab.Buffer;
         }
         throw new JSTypeError("Not an ArrayBuffer");
     }

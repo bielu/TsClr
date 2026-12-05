@@ -39,6 +39,9 @@ public class JSBigInt(BigInteger value)
         return new JSBigInt(BigInteger.Parse(clean));
     }
 
+    /// <summary>The value modulo 2^64, as stored by a 64-bit typed view</summary>
+    public ulong Low64Bits() => (ulong)(Value & ulong.MaxValue);
+
     // Arithmetic
     public static JSBigInt Add(JSBigInt a, JSBigInt b) => new(a.Value + b.Value);
     public static JSBigInt Subtract(JSBigInt a, JSBigInt b) => new(a.Value - b.Value);
