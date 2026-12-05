@@ -2,7 +2,7 @@ import * as ts from "typescript";
 import type { IRExpression } from "../../ir/nodes";
 import type { StatementLowerer } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
-import { lowerClassMembers } from "../class-member-utils";
+import { lowerClassMembers, implicitDerivedConstructor } from "../class-member-utils";
 
 export const classDeclarationLowerer: StatementLowerer = {
   isMatch: (node) => ts.isClassDeclaration(node),
@@ -23,26 +23,7 @@ export const classDeclarationLowerer: StatementLowerer = {
       }
     }
 
-    // If subclass has no explicit constructor, generate implicit: constructor(...args) { super(...args); }
-    // We use $passthrough_args as a special marker so the emitter can forward the raw args array.
-    let constructor = ctor;
-    if (!constructor && superClass) {
-      constructor = {
-        kind: "FunctionDecl", name: "constructor",
-        params: [{ name: "$passthrough_args", defaultValue: null, isRest: true }],
-        body: [{
-          kind: "ExpressionStmt",
-          expression: {
-            kind: "Call", strategy: DYNAMIC,
-            callee: { kind: "Identifier", name: "super", binding: "local", strategy: DYNAMIC },
-            thisArg: null,
-            args: [{ kind: "Spread", argument: { kind: "Identifier", name: "$passthrough_args", binding: "local", strategy: DYNAMIC }, strategy: DYNAMIC }],
-          },
-        }],
-        isArrow: false, isGenerator: false, isAsync: false, isStrict: true,
-        closureCaptures: [], strategy: DYNAMIC,
-      };
-    }
+    const constructor = ctor ?? (superClass ? implicitDerivedConstructor() : null);
 
     return {
       kind: "ClassDecl", name, superClass, constructor,

@@ -134,3 +134,25 @@ export function lowerClassMembers(
 
   return { superClass, constructor: ctor, methods, properties, staticMethods, staticProperties };
 }
+
+/**
+ * The constructor of a subclass that declares none: constructor(...args) { super(...args); }
+ * $passthrough_args marks the arguments so that the emitter can forward them as they are.
+ */
+export function implicitDerivedConstructor(): IRFunctionDecl {
+  return {
+    kind: "FunctionDecl", name: "constructor",
+    params: [{ name: "$passthrough_args", defaultValue: null, isRest: true }],
+    body: [{
+      kind: "ExpressionStmt",
+      expression: {
+        kind: "Call", strategy: DYNAMIC,
+        callee: { kind: "Identifier", name: "super", binding: "local", strategy: DYNAMIC },
+        thisArg: null,
+        args: [{ kind: "Spread", argument: { kind: "Identifier", name: "$passthrough_args", binding: "local", strategy: DYNAMIC }, strategy: DYNAMIC }],
+      },
+    }],
+    isArrow: false, isGenerator: false, isAsync: false, isStrict: true,
+    closureCaptures: [], strategy: DYNAMIC,
+  };
+}
