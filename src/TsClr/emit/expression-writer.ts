@@ -366,7 +366,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
   }
 
 
-  private emitCall(call: { callee: IRExpression; thisArg: IRExpression | null; args: IRExpression[] }): void {
+  private emitCall(call: { callee: IRExpression; thisArg: IRExpression | null; args: IRExpression[]; calleeIsShadowed?: boolean }): void {
     // Runtime helper dispatch — map of $runtime_xxx names to emitters
     const runtimeHelpers: Record<string, () => void> = {
       "$runtime_keys": () => {
