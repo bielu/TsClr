@@ -39,7 +39,8 @@ public class JSRegExp : JSObject
         if (flags.Contains('m')) options |= RegexOptions.Multiline;
         if (flags.Contains('s')) options |= RegexOptions.Singleline;
 
-        DotNetRegex = new Regex(TranslatePattern(pattern), options);
+        var unicode = flags.Contains('u') || flags.Contains('v');
+        DotNetRegex = new Regex(TranslatePattern(unicode ? TranslateCodePoints(pattern) : pattern), options);
 
         // lastIndex as getter/setter
         DefineOwnProperty("lastIndex", new PropertyDescriptor
@@ -178,6 +179,14 @@ public class JSRegExp : JSObject
 
         return pattern;
     }
+
+    /// <summary>
+    /// With the u or v flag, \u{X} is a code point. .NET spells those of one UTF-16 unit \uXXXX;
+    /// code points beyond that are left as they are.
+    /// </summary>
+    private static string TranslateCodePoints(string pattern)
+        => Regex.Replace(pattern, @"(?<!\\)((?:\\\\)*)\\u\{0*([0-9a-fA-F]{1,4})\}",
+            match => match.Groups[1].Value + @"\u" + match.Groups[2].Value.PadLeft(4, '0'));
 
     private static string? TranslateUnicodeProperty(string propName)
     {
