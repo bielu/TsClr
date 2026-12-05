@@ -366,7 +366,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
   }
 
 
-  private emitCall(call: { callee: IRExpression; thisArg: IRExpression | null; args: IRExpression[] }): void {
+  private emitCall(call: { callee: IRExpression; thisArg: IRExpression | null; args: IRExpression[]; calleeIsShadowed?: boolean }): void {
     // A linked require() runs the module if it has not run yet, then reads its exports
     const [first] = call.args;
     if (call.callee.kind === "Identifier" && call.callee.name === "require" && first?.kind === "Literal") {
