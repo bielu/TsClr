@@ -245,6 +245,10 @@ export class FunctionWriter implements FunctionHandler {
         }
         this.s.storeLocal(p.name);
       }
+      // A later default reads a captured parameter from the closure environment
+      if (hasAnyDefault && this.s.capturedVars.has(p.name) && this.s.locals.has("$env")) {
+        this.s.syncVarToEnv(p.name);
+      }
       // Remove from TDZ after extraction (param is now initialized)
       this.s.paramTDZVars.delete(p.name);
     }
