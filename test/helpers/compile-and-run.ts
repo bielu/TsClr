@@ -30,6 +30,7 @@ export async function compileAndRun(
   fileName: string = "test.ts",
   /** Further modules of the same assembly, keyed by file name, initialised first */
   modules: Record<string, string> = {},
+  options: Partial<Parameters<typeof compile>[0]> = {},
 ): Promise<string> {
   ensureRuntime();
 
@@ -43,6 +44,7 @@ export async function compileAndRun(
 
     const modulePaths = Object.entries(modules).map(([name, source]) => {
       const modulePath = path.join(tmpDir, name);
+      fs.mkdirSync(path.dirname(modulePath), { recursive: true });
       fs.writeFileSync(modulePath, source, "utf-8");
       return modulePath;
     });
@@ -52,6 +54,7 @@ export async function compileAndRun(
       inputFiles: [...modulePaths, srcPath],
       assemblyName: "TestApp",
       outputDir: tmpDir,
+      ...options,
     });
 
     // Write IL

@@ -10,6 +10,7 @@ import { AstToIR } from "../lowering/ast-to-ir";
 import { analyzeClosures } from "../lowering/closure-analyzer";
 import { CILEmitter, type EmitResult } from "../emit/emitter";
 import type { IRModule } from "../ir/nodes";
+import { linkModules, type ImportResolver } from "./link-modules";
 
 function findCommonRoot(files: string[]): string {
   if (files.length === 0) return "";
@@ -30,6 +31,8 @@ export interface CompileOptions {
   outputDir: string;
   /** Map of npm package name → compiled assembly DLL name (e.g. "express" → "npmref-express-4.18.2.dll") */
   npmAssemblyMap?: Record<string, string>;
+  /** Finds the file behind an import, so that packages compiled together are linked */
+  resolveImport?: ImportResolver;
   /** Package name for namespace generation (from package.json "name" field) */
   packageName?: string;
 }
@@ -115,6 +118,8 @@ export function compile(options: CompileOptions): CompileResult {
     modules.push(irModule);
   }
 
+  diagnostics.push(...linkModules(modules, options.resolveImport));
+
   // Phase 3: Emit CIL
   const emitter = new CILEmitter(options.assemblyName, modules);
   const result = emitter.emit();
@@ -156,7 +161,9 @@ function generateImportsConfig(
   for (const mod of modules) {
     for (const imp of mod.imports) {
       const specifier = imp.source;
-      if (specifier.startsWith("./") || specifier.startsWith("../")) {
+      if (imp.target) {
+        imports[specifier] = `internal:${imp.target}`;
+      } else if (specifier.startsWith("./") || specifier.startsWith("../")) {
         // Relative import — find the matching module by filename
         const targetBase = specifier.replace(/^\.\//, "").replace(/\.\.\//g, "").replace(/\.(ts|js|tsx|jsx)$/, "");
         const matchMod = modules.find(m =>

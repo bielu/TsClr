@@ -369,7 +369,17 @@ export class AstToIR implements LoweringContext {
     exports: IRExport[],
     imports: IRImport[],
   ): void {
-    if (!node.exportClause || !ts.isNamedExports(node.exportClause)) return;
+    const from = node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : undefined;
+    if (!node.exportClause) {
+      if (from !== undefined) imports.push({ kind: "Import", source: from, bindings: [], star: true });
+      return;
+    }
+    if (ts.isNamespaceExport(node.exportClause)) {
+      const name = node.exportClause.name.text;
+      imports.push({ kind: "Import", source: from!, bindings: [{ local: name, imported: "*" }] });
+      exports.push({ kind: "Export", local: name, exported: name, isDefault: false });
+      return;
+    }
 
     // export { X } from './module' — re-export from another module
     if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
