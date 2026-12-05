@@ -409,10 +409,12 @@ export class AstToIR implements LoweringContext {
           exports.push({ kind: "Export", local: decl.name.text, exported: isDefault ? "default" : decl.name.text, isDefault });
         }
       }
-    } else if (ts.isFunctionDeclaration(node) && node.name) {
-      exports.push({ kind: "Export", local: node.name.text, exported: isDefault ? "default" : node.name.text, isDefault });
-    } else if (ts.isClassDeclaration(node) && node.name) {
-      exports.push({ kind: "Export", local: node.name.text, exported: isDefault ? "default" : node.name.text, isDefault });
+    } else if (ts.isFunctionDeclaration(node) && (node.name || isDefault)) {
+      const local = node.name?.text ?? "$default_export";
+      exports.push({ kind: "Export", local, exported: isDefault ? "default" : local, isDefault });
+    } else if (ts.isClassDeclaration(node) && (node.name || isDefault)) {
+      const local = node.name?.text ?? "$default_export";
+      exports.push({ kind: "Export", local, exported: isDefault ? "default" : local, isDefault });
     }
   }
 }

@@ -87,6 +87,19 @@ describe("Multi-file modules", () => {
     expect(output.trim()).toBe("3\n3.14");
   });
 
+  it("export default without a name", async () => {
+    const output = await compileAndRunMultiFile({
+      "make.ts": `export default function (n) { return n * 2; }`,
+      "box.ts": `export default class { value = 7; }`,
+      "index.ts": `
+        import make from "./make";
+        import Box from "./box";
+        console.log(make(2), new Box().value);
+      `,
+    }, "index.ts");
+    expect(output.trim()).toBe("4 7");
+  });
+
   it("import default export", async () => {
     const output = await compileAndRunMultiFile({
       "greeter.ts": `
