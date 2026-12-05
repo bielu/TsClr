@@ -8,7 +8,8 @@ export const classDeclarationLowerer: StatementLowerer = {
   isMatch: (node) => ts.isClassDeclaration(node),
   lower: (node, ctx) => {
     const cls = node as ts.ClassDeclaration;
-    const name = cls.name?.text ?? "<anonymous>";
+    const name = cls.name?.text
+      ?? (cls.modifiers?.some(m => m.kind === ts.SyntaxKind.DefaultKeyword) ? "$default_export" : "<anonymous>");
 
     const { superClass, constructor: ctor, methods, properties, staticMethods, staticProperties } =
       lowerClassMembers(cls, ctx, { constructorIsStrict: true });

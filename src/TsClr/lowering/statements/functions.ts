@@ -8,7 +8,8 @@ export const functionDeclarationLowerer: StatementLowerer = {
   isMatch: (node) => ts.isFunctionDeclaration(node),
   lower: (node, ctx) => {
     const fn = node as ts.FunctionDeclaration;
-    const name = fn.name?.text ?? "<anonymous>";
+    const name = fn.name?.text
+      ?? (fn.modifiers?.some(m => m.kind === ts.SyntaxKind.DefaultKeyword) ? "$default_export" : "<anonymous>");
     const isAsync = !!fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
     const isGenerator = !!fn.asteriskToken;
 
