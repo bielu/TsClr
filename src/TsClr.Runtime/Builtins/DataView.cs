@@ -12,6 +12,10 @@ public class DataView : JSObject
     [JSIgnore] internal readonly byte[] Buffer;
     [JSIgnore] internal readonly int Offset;
 
+    /// <summary>The ArrayBuffer the view was made over</summary>
+    [JSExport("buffer")]
+    public JSValue ViewedBuffer { get; }
+
     public double ByteLength { get; }
     public double ByteOffset => Offset;
 
@@ -19,6 +23,7 @@ public class DataView : JSObject
     {
         if (args.Length == 0) throw new JSTypeError("DataView requires an ArrayBuffer argument");
         Buffer = ArrayBuffer.GetBufferOrThrow(args[0]);
+        ViewedBuffer = args[0];
         Offset = args.Length > 1 ? (int)args[1].ToNumber() : 0;
         ByteLength = args.Length > 2 ? (int)args[2].ToNumber() : Buffer.Length - Offset;
     }
@@ -33,8 +38,8 @@ public class DataView : JSObject
     public double GetUint32(JSValue[] args) => ReadAs<uint>(args, 4, BitConverter.ToUInt32);
     public double GetFloat32(JSValue[] args) => ReadAs<float>(args, 4, BitConverter.ToSingle);
     public double GetFloat64(JSValue[] args) => ReadAs<double>(args, 8, BitConverter.ToDouble);
-    public double GetBigInt64(JSValue[] args) => ReadAs<long>(args, 8, BitConverter.ToInt64);
-    public double GetBigUint64(JSValue[] args) => (double)ReadAsU64(args);
+    public JSValue GetBigInt64(JSValue[] args) => JSValue.FromBigInt(new JSBigInt((long)ReadAsU64(args)));
+    public JSValue GetBigUint64(JSValue[] args) => JSValue.FromBigInt(new JSBigInt(ReadAsU64(args)));
 
     // Set methods
     public void SetInt8(double offset, double value) => Buffer[Offset + (int)offset] = (byte)(sbyte)value;
@@ -46,8 +51,8 @@ public class DataView : JSObject
     public void SetUint32(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((uint)GetVal(args)), 4);
     public void SetFloat32(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((float)GetVal(args)), 4);
     public void SetFloat64(JSValue[] args) => WriteAs(args, BitConverter.GetBytes(GetVal(args)), 8);
-    public void SetBigInt64(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((long)GetVal(args)), 8);
-    public void SetBigUint64(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((ulong)GetVal(args)), 8);
+    public void SetBigInt64(JSValue[] args) => WriteAs(args, BitConverter.GetBytes(GetBigVal(args)), 8);
+    public void SetBigUint64(JSValue[] args) => WriteAs(args, BitConverter.GetBytes(GetBigVal(args)), 8);
 
     // Helpers
     [JSIgnore]
@@ -77,6 +82,11 @@ public class DataView : JSObject
         if (BitConverter.IsLittleEndian != le) Array.Reverse(bytes, 0, count);
         Array.Copy(bytes, 0, Buffer, off, count);
     }
+
+    [JSIgnore]
+    private static ulong GetBigVal(JSValue[] args)
+        => args.Length > 1 && args[1].Type == JSType.BigInt ? args[1].AsBigInt().Low64Bits()
+            : throw new JSTypeError("Expected a BigInt");
 
     [JSIgnore]
     private static double GetVal(JSValue[] args) => args.Length > 1 ? args[1].ToNumber() : 0;
