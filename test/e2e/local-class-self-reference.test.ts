@@ -16,8 +16,9 @@ describe("a class declared in a function", () => {
         return [new C().m(), new C().g, C.s(), C.a(), C.sg].join();
       }
       const E: any = class Named { static check(x: any) { return x instanceof Named; } };
-      console.log(make(), E.check(new E()), E.check(1));
+      var F: any = class F { static count(xs: any[]) { return xs.filter(x => x instanceof F).length; } };
+      console.log(make(), E.check(new E()), E.check(1), F.count([new F(), 1]));
     `);
-    expect(out.trim()).toBe("function,function,functiono,function,function true false");
+    expect(out.trim()).toBe("function,function,functiono,function,function true false 1");
   }, 120000);
 });
