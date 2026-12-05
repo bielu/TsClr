@@ -23,4 +23,17 @@ describe("a name that is both a module variable and an outer function's local", 
     `, "main.js");
     expect(out.trim()).toBe("param 2\narrow 2\nlocal 0");
   }, 120000);
+
+  it("means the local in functions passed to new", async () => {
+    const out = await compileAndRun(`
+      let n = 0;
+      function count() { return n++; }
+      function constructed(n) {
+        return () => new Promise(function (resolve) { resolve(n); });
+      }
+      console.log(count());
+      constructed("new")().then(v => console.log(v));
+    `, "main.js");
+    expect(out.trim()).toBe("<template> 0\nnew");
+  }, 120000);
 });
