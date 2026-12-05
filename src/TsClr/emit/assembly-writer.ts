@@ -11,6 +11,7 @@ import { EmitState, expectedArgumentCount } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
 import { ClassWriter } from "./class-writer";
 import { findCapturedVars } from "./closure-analysis";
+import { collectDeclarations } from "../lowering/closure-analyzer";
 import { ModuleClassRegistration } from "./module-class-registration";
 
 const NODE_BUILTINS = new Set([
@@ -569,7 +570,7 @@ export class AssemblyWriter {
       const nested = new Set<string>();
       for (const s of expr.body) this.walkForCaptures(s as any, nested);
       const own = new Set(expr.params.map(p => p.name));
-      for (const s of expr.body) if (s.kind === "VarDecl") own.add(s.name);
+      for (const s of expr.body) collectDeclarations(s, own);
       for (const c of nested) if (!own.has(c)) captured.add(c);
     }
     switch (expr.kind) {
