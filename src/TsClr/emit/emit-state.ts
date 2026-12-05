@@ -16,6 +16,8 @@ export class EmitState {
   // === Module Context ===
   currentModuleClass = "";
   moduleVarNames = new Set<string>();
+  /** Classes declared in the module being emitted; only these have a $new_ method */
+  moduleClassNames = new Set<string>();
   /** Module-level let/const names that need TDZ checks on read */
   moduleTDZVars = new Set<string>();
   /** Names that are function declarations (safe to devirtualize calls to) */
