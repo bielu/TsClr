@@ -5,10 +5,31 @@
 
 import * as fs from "fs";
 import * as path from "path";
+import * as ts from "typescript";
 import type { IRImport, IRModule } from "../ir/nodes";
 
 /** Returns the file an import loads, or undefined to leave it to the runtime */
-export type ImportResolver = (specifier: string, importer: string) => string | undefined;
+export type ImportResolver = (specifier: string, importer: string, kind: "import" | "require") => string | undefined;
+
+/** The specifiers a file passes to the global `require`; none if the file declares its own */
+function requiredSpecifiers(file: string): string[] {
+  const text = fs.readFileSync(file, "utf-8");
+  if (!text.includes("require(")) return [];
+  const found = new Set<string>();
+  let shadowed = false;
+  (function visit(node: ts.Node) {
+    const named = node as ts.NamedDeclaration;
+    if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isFunctionDeclaration(node)
+      || ts.isImportClause(node) || ts.isImportSpecifier(node) || ts.isBindingElement(node))
+      && named.name && ts.isIdentifier(named.name) && named.name.text === "require") shadowed = true;
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "require"
+      && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
+      found.add((node.arguments[0] as ts.StringLiteral).text);
+    }
+    ts.forEachChild(node, visit);
+  })(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+  return shadowed ? [] : [...found];
+}
 
 function resolveRelative(specifier: string, importer: string): string | undefined {
   if (!specifier.startsWith("./") && !specifier.startsWith("../")) return undefined;
@@ -24,9 +45,16 @@ export function linkModules(modules: IRModule[], resolve?: ImportResolver): stri
 
   for (const mod of modules) {
     for (const imp of mod.imports) {
-      const file = resolve?.(imp.source, mod.fileName) ?? resolveRelative(imp.source, mod.fileName);
+      const file = resolve?.(imp.source, mod.fileName, "import") ?? resolveRelative(imp.source, mod.fileName);
       const target = file === undefined ? undefined : byFile.get(path.resolve(file));
       if (target) imp.target = target.name;
+    }
+    for (const specifier of requiredSpecifiers(mod.fileName)) {
+      const file = resolve?.(specifier, mod.fileName, "require") ?? resolveRelative(specifier, mod.fileName);
+      const target = file === undefined ? undefined : byFile.get(path.resolve(file));
+      if (!target) continue;
+      const commonJs = target.exports.some(e => e.local === "$cjs_module_exports");
+      (mod.requires ??= new Map()).set(specifier, { target: target.name, commonJs });
     }
   }
 

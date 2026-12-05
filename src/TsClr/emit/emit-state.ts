@@ -25,6 +25,8 @@ export class EmitState {
   importBindings = new Map<string, { moduleClass: string; exportName: string; isNative?: boolean; source?: string }>();
   isInModuleInit = false;
   isModuleStrict = false;
+  /** Linked `require()` targets of the module being emitted */
+  requireTargets = new Map<string, { moduleClass: string; commonJs: boolean }>();
   /** Maps raw module file names/paths to fully qualified class names */
   moduleNameLookup = new Map<string, string>();
   /** Maps absolute file path (without extension) → class name for precise resolution */

@@ -367,6 +367,18 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
 
 
   private emitCall(call: { callee: IRExpression; thisArg: IRExpression | null; args: IRExpression[] }): void {
+    // A linked require() runs the module if it has not run yet, then reads its exports
+    const [first] = call.args;
+    if (call.callee.kind === "Identifier" && call.callee.name === "require" && first?.kind === "Literal") {
+      const required = this.s.requireTargets.get(String(first.value));
+      if (required) {
+        this.s.w.emit(`call void ${required.moduleClass}::'$Initialize'()`);
+        const name = required.commonJs ? "default" : "*";
+        this.s.w.emit(`call ${JSV} ${required.moduleClass}::${sanitizeName("$GetExport$" + name)}()`);
+        return;
+      }
+    }
+
     // Runtime helper dispatch — map of $runtime_xxx names to emitters
     const runtimeHelpers: Record<string, () => void> = {
       "$runtime_keys": () => {
