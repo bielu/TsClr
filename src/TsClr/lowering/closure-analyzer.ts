@@ -519,79 +519,40 @@ function collectNestedCaptures(stmts: IRStatement[]): string[] {
 }
 
 function collectNestedCapturesStmt(stmt: IRStatement, result: string[]): void {
-  switch (stmt.kind) {
-    case "ExpressionStmt":
-      collectNestedCapturesExpr(stmt.expression, result);
-      break;
-    case "VarDecl":
-      if (stmt.init) collectNestedCapturesExpr(stmt.init, result);
-      break;
-    case "Return":
-      if (stmt.value) collectNestedCapturesExpr(stmt.value, result);
-      break;
-    case "Block":
-      for (const s of stmt.body) collectNestedCapturesStmt(s, result);
-      break;
-    case "If":
-      collectNestedCapturesStmt(stmt.then, result);
-      if (stmt.else_) collectNestedCapturesStmt(stmt.else_, result);
-      break;
-    case "While":
-    case "DoWhile":
-      collectNestedCapturesStmt(stmt.body, result);
-      break;
-    case "For":
-      if (stmt.init) collectNestedCapturesStmt(stmt.init, result);
-      collectNestedCapturesStmt(stmt.body, result);
-      break;
-    case "ForOf":
-      collectNestedCapturesStmt(stmt.body, result);
-      break;
-    case "FunctionDecl":
-      for (const cap of stmt.closureCaptures) result.push(cap);
-      break;
-    case "ClassDecl":
-      // Propagate method outer captures (variables methods reference from beyond class scope)
-      for (const method of (stmt as any).methods ?? []) {
-        for (const cap of (method as any)._outerCaptures ?? []) result.push(cap);
-      }
-      for (const method of (stmt as any).staticMethods ?? []) {
-        for (const cap of (method as any)._outerCaptures ?? []) result.push(cap);
-      }
-      break;
+  if (!stmt) return;
+  if (stmt.kind === "FunctionDecl") {
+    for (const cap of stmt.closureCaptures) result.push(cap);
+  } else if (stmt.kind === "ClassDecl") {
+    // Propagate method outer captures (variables methods reference from beyond class scope)
+    for (const method of [...(stmt as any).methods ?? [], ...(stmt as any).staticMethods ?? []]) {
+      for (const cap of (method as any)._outerCaptures ?? []) result.push(cap);
+    }
+  } else {
+    forEachChild(stmt, s => collectNestedCapturesStmt(s, result), e => collectNestedCapturesExpr(e, result));
   }
 }
 
 function collectNestedCapturesExpr(expr: IRExpression, result: string[]): void {
   if (expr.kind === "Function") {
     for (const cap of expr.closureCaptures) result.push(cap);
+    return;
   }
-  // Recurse
-  switch (expr.kind) {
-    case "Call":
-      collectNestedCapturesExpr(expr.callee, result);
-      for (const a of expr.args) collectNestedCapturesExpr(a, result);
-      break;
-    case "BinaryOp":
-      collectNestedCapturesExpr(expr.left, result);
-      collectNestedCapturesExpr(expr.right, result);
-      break;
-    case "Assignment":
-      collectNestedCapturesExpr(expr.value, result);
-      break;
-    case "ObjectLiteral":
-      for (const p of expr.properties) collectNestedCapturesExpr(p.value, result);
-      break;
-    case "ArrayLiteral":
-      for (const e of expr.elements) if (e) collectNestedCapturesExpr(e, result);
-      break;
-    case "Conditional":
-      collectNestedCapturesExpr(expr.consequent, result);
-      collectNestedCapturesExpr(expr.alternate, result);
-      break;
-    case "Logical":
-      collectNestedCapturesExpr(expr.left, result);
-      collectNestedCapturesExpr(expr.right, result);
-      break;
+  forEachChild(expr, s => collectNestedCapturesStmt(s, result), e => collectNestedCapturesExpr(e, result));
+}
+
+/** Visits the statements and expressions directly inside a node, whatever its kind */
+function forEachChild(node: object, statement: (s: IRStatement) => void, expression: (e: IRExpression) => void): void {
+  for (const value of Object.values(node)) {
+    for (const child of Array.isArray(value) ? value : [value]) {
+      if (!child || typeof child !== "object") continue;
+      if (typeof child.kind !== "string") forEachChild(child, statement, expression); // an object literal's property
+      else if (STATEMENT_KINDS.has(child.kind)) statement(child);
+      else expression(child);
+    }
   }
 }
+
+const STATEMENT_KINDS = new Set([
+  "VarDecl", "FunctionDecl", "ClassDecl", "ExpressionStmt", "Return", "If", "While", "DoWhile",
+  "For", "ForOf", "Block", "Throw", "TryCatchFinally", "Break", "Continue",
+]);
