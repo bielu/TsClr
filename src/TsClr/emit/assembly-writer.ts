@@ -112,6 +112,9 @@ export class AssemblyWriter {
 
     this.s.currentModuleClass = sanitizeName(className);
 
+    this.s.requireTargets = new Map([...(mod.requires ?? [])].map(([specifier, { target, commonJs }]) =>
+      [specifier, { moduleClass: sanitizeName(this.moduleClassName(target)), commonJs }]));
+
     // Build import bindings for this module
     this.s.importBindings = new Map();
     for (const imp of mod.imports) {

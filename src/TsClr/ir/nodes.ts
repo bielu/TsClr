@@ -40,6 +40,8 @@ export interface IRModule {
   exports: IRExport[];
   body: IRStatement[];
   isStrict: boolean;
+  /** `require()` calls linked to modules of this compilation, by specifier */
+  requires?: Map<string, { target: string; commonJs: boolean }>;
 }
 
 export interface IRImport {
