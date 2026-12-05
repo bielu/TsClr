@@ -97,6 +97,9 @@ public class JSPromise : JSObject
             Prototype = Prototype
         };
 
+        // A reaction runs in the context that registered it, not the one that settles the promise
+        var context = AsyncContext.Current;
+
         void ScheduleCallback()
         {
             var loop = EventLoop.Current;
@@ -135,10 +138,16 @@ public class JSPromise : JSObject
                 }
             };
 
-            if (loop != null)
-                loop.EnqueueMicrotask(handler);
-            else
-                handler(); // No event loop — run synchronously (fallback)
+            var settling = AsyncContext.Current;
+            AsyncContext.Current = context;
+            try
+            {
+                if (loop != null)
+                    loop.EnqueueMicrotask(handler); // takes the current context with it
+                else
+                    handler(); // No event loop — run synchronously (fallback)
+            }
+            finally { AsyncContext.Current = settling; }
         }
 
         if (State != PromiseState.Pending)
