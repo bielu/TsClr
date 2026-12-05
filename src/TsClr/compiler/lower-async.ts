@@ -61,6 +61,7 @@ export function lowerAsync(fileName: string, source: string): string {
       require.resolve("@babel/plugin-transform-destructuring"),
       require.resolve("@babel/plugin-transform-object-rest-spread"),
       require.resolve("@babel/plugin-transform-optional-catch-binding"),
+      require.resolve("@babel/plugin-transform-template-literals"),
       spreadOutsideSuper,
       require.resolve("@babel/plugin-transform-async-generator-functions"),
       require.resolve("@babel/plugin-transform-async-to-generator"),
