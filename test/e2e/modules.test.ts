@@ -100,6 +100,18 @@ describe("Multi-file modules", () => {
     expect(output.trim()).toBe("4 7");
   });
 
+  it("exports a variable that a parameter further in shadows", async () => {
+    // The shape compilers give a TypeScript namespace or enum
+    const output = await compileAndRunMultiFile({
+      "util.ts": `export var util; (function (util) { util.a = () => 1; util.b = () => util.a(); })(util || (util = {}));`,
+      "index.ts": `
+        import { util } from "./util";
+        console.log(util.b());
+      `,
+    }, "index.ts");
+    expect(output.trim()).toBe("1");
+  });
+
   it("import default export", async () => {
     const output = await compileAndRunMultiFile({
       "greeter.ts": `

@@ -591,7 +591,12 @@ export class AssemblyWriter {
   walkExprForCaptures(expr: IRExpression, captured: Set<string>): void {
     if (expr.kind === "Function") {
       for (const c of expr.closureCaptures) captured.add(c);
-      for (const s of expr.body) this.walkForCaptures(s as any, captured);
+      // Captures further in that name a parameter or local of this function are not captures of ours
+      const nested = new Set<string>();
+      for (const s of expr.body) this.walkForCaptures(s as any, nested);
+      const own = new Set(expr.params.map(p => p.name));
+      for (const s of expr.body) if (s.kind === "VarDecl") own.add(s.name);
+      for (const c of nested) if (!own.has(c)) captured.add(c);
     }
     switch (expr.kind) {
       case "BinaryOp":
