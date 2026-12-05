@@ -220,7 +220,6 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           for (const s of method.body) collectReferences(s, methodRefs);
           // Build the set of names LOCAL to the method (params + body declarations)
           const methodLocalNames = new Set<string>(method.params.map((p: any) => p.name));
-          methodLocalNames.add(stmt.name); // class name
           methodLocalNames.add("this");
           for (const s of method.body) collectDeclarations(s, methodLocalNames);
 
@@ -246,7 +245,6 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           const methodRefs = new Set<string>();
           for (const s of method.body) collectReferences(s, methodRefs);
           const methodLocalNames = new Set<string>(method.params.map((p: any) => p.name));
-          methodLocalNames.add(stmt.name);
           methodLocalNames.add("this");
           for (const s of method.body) collectDeclarations(s, methodLocalNames);
 
