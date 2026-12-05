@@ -327,11 +327,11 @@ function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>,
       walkExpressionForFunctions(expr.right, outerScope, mld, pp);
       break;
     case "TemplateLiteral":
-      for (const e of expr.expressions) walkExpressionForFunctions(e, outerScope, mld);
+      for (const e of expr.expressions) walkExpressionForFunctions(e, outerScope, mld, pp);
       break;
     case "New":
-      walkExpressionForFunctions(expr.callee, outerScope, mld);
-      for (const a of expr.args) walkExpressionForFunctions(a, outerScope, mld);
+      walkExpressionForFunctions(expr.callee, outerScope, mld, pp);
+      for (const a of expr.args) walkExpressionForFunctions(a, outerScope, mld, pp);
       break;
   }
 }
