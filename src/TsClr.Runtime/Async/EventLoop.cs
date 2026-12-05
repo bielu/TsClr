@@ -65,7 +65,7 @@ public class EventLoop
     /// </summary>
     public void EnqueueMicrotask(Action task)
     {
-        _microtasks.Enqueue(task);
+        _microtasks.Enqueue(AsyncContext.Bind(task));
     }
 
     /// <summary>
@@ -75,6 +75,7 @@ public class EventLoop
     public int SetTimeout(Action callback, int delayMs)
     {
         var id = Interlocked.Increment(ref _nextTimerId);
+        callback = AsyncContext.Bind(callback);
         var fireAt = _clock.ElapsedMilliseconds + delayMs;
         _activeTimers.Add(id);
         _macrotasks.Enqueue(new TimerEntry(id, callback, false), fireAt);
@@ -89,6 +90,7 @@ public class EventLoop
     {
         var id = Interlocked.Increment(ref _nextTimerId);
         _activeIntervals.Add(id);
+        callback = AsyncContext.Bind(callback);
 
         void Reschedule()
         {
