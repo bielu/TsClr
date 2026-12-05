@@ -10,7 +10,7 @@ import * as ts from "typescript";
 import type { IRExpression, IRStatement } from "../../ir/nodes";
 import type { ExpressionLowerer } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
-import { lowerClassMembers } from "../class-member-utils";
+import { lowerClassMembers, implicitDerivedConstructor } from "../class-member-utils";
 
 export const classExpressionLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isClassExpression(node),
@@ -29,7 +29,7 @@ export const classExpressionLowerer: ExpressionLowerer = {
       superClass: superParamName
         ? { kind: "Identifier", name: superParamName, binding: "local", strategy: DYNAMIC }
         : superClass,
-      constructor: ctor,
+      constructor: ctor ?? (superClass ? implicitDerivedConstructor() : null),
       methods, properties, staticMethods, staticProperties,
     };
 
