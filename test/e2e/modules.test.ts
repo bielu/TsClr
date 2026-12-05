@@ -112,6 +112,21 @@ describe("Multi-file modules", () => {
     expect(output.trim()).toBe("1");
   });
 
+  it("exports a variable that a local further in shadows", async () => {
+    const output = await compileAndRunMultiFile({
+      "parse.ts": `
+        export const make = (n) => () => n;
+        export const parse = make(1);
+        export const wrap = (x) => { if (x) { const parse = make(2); return () => parse(); } };
+      `,
+      "index.ts": `
+        import { parse, wrap } from "./parse";
+        console.log(parse(), wrap(true)());
+      `,
+    }, "index.ts");
+    expect(output.trim()).toBe("1 2");
+  });
+
   it("import default export", async () => {
     const output = await compileAndRunMultiFile({
       "greeter.ts": `

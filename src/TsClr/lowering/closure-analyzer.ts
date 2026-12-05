@@ -342,7 +342,7 @@ function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>,
   }
 }
 
-function collectDeclarations(stmt: IRStatement, scope: Set<string>): void {
+export function collectDeclarations(stmt: IRStatement, scope: Set<string>): void {
   if (!stmt) return;
   switch (stmt.kind) {
     case "VarDecl":
