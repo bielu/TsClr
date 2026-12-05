@@ -122,6 +122,10 @@ export class LocalClassEmitter {
 
     // Prototype chain
     if (hasSuperClass) {
+      // The constructor inherits from the parent constructor, which gives it the static members
+      this.s.loadLocal(cls.name);
+      this.s.loadLocal(superVarName);
+      this.s.w.emit(`call void [TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime::SetPrototypeOf(${JSV}, ${JSV})`);
       this.s.loadLocal(cls.name);
       this.s.w.emit(`ldstr "prototype"`);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);

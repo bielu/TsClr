@@ -165,6 +165,14 @@ export class ModuleClassRegistration {
   }
 
   private emitPrototypeSetup(stmt: IRClassDecl, className: string): void {
+    // The constructor inherits from the parent constructor, which gives it the static members
+    if (stmt.superClass && stmt.superClass.kind === "Identifier") {
+      this.s.w.emit(`dup`);
+      this.s.emitWrapObject();
+      this.emitSuperClassValue(stmt.superClass, className);
+      this.s.w.emit(`call void [TsClr.Runtime]TsClr.Runtime.Operations.JSRuntime::SetPrototypeOf(${JSV}, ${JSV})`);
+    }
+
     this.s.w.emit(`dup`);
     this.s.emitWrapObject();
     this.s.w.emit(`ldstr "prototype"`);
