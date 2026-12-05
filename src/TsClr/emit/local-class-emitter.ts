@@ -115,6 +115,10 @@ export class LocalClassEmitter {
     };
     this.emitLocalFunctionDecl(ctorDecl);
 
+    // super() in a subclass may run this constructor on the subclass instance
+    this.s.loadLocal(cls.name);
+    this.s.w.emit(`call void ${JSRT}::MarkCompiledClass(${JSV})`);
+
     // Members that refer to the class read it from the closure environment
     if (this.s.capturedVars.has(cls.name) && this.s.locals.has("$env")) {
       this.s.syncVarToEnv(cls.name);

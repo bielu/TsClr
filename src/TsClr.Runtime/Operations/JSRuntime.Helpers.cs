@@ -439,6 +439,13 @@ public static partial class JSRuntime
     }
 
     /// <summary>Copy ALL own properties (including non-enumerable) for class inheritance</summary>
+    /// <summary>Lets super() run this constructor on the subclass instance.</summary>
+    public static void MarkCompiledClass(JSValue constructor)
+    {
+        if (constructor.Type == JSType.Object && constructor.AsObject() is JSFunction function)
+            function.IsCompiledClass = true;
+    }
+
     /// <summary>
     /// The object a class constructor initialises: <paramref name="thisArg"/> when it already
     /// inherits from the class prototype (new, or super() from a subclass), otherwise a new one.
