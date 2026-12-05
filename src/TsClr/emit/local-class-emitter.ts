@@ -115,6 +115,11 @@ export class LocalClassEmitter {
     };
     this.emitLocalFunctionDecl(ctorDecl);
 
+    // Members that refer to the class read it from the closure environment
+    if (this.s.capturedVars.has(cls.name) && this.s.locals.has("$env")) {
+      this.s.syncVarToEnv(cls.name);
+    }
+
     // Prototype chain
     if (hasSuperClass) {
       this.s.loadLocal(cls.name);
@@ -127,11 +132,7 @@ export class LocalClassEmitter {
     }
 
     this.emitPrototypeMethods(cls, hasSuperClass, superVarName, allLocalCaptures);
-    this.emitStaticMembers(cls, superVarName, staticComputedKeyLocals);
-
-    if (this.s.capturedVars.has(cls.name) && this.s.locals.has("$env")) {
-      this.s.syncVarToEnv(cls.name);
-    }
+    this.emitStaticMembers(cls, superVarName, staticComputedKeyLocals, allLocalCaptures);
   }
 
   private buildPropertyInits(cls: IRClassDecl, computedKeyLocals?: Map<IRClassProperty, string>): IRStatement[] {
@@ -282,7 +283,11 @@ export class LocalClassEmitter {
     }
   }
 
-  private emitStaticMembers(cls: IRClassDecl, superVarName: string, staticComputedKeyLocals?: Map<IRClassProperty, string>): void {
+  private emitStaticMembers(cls: IRClassDecl, superVarName: string, staticComputedKeyLocals?: Map<IRClassProperty, string>, allLocalCaptures: string[] = []): void {
+    const capturesOf = (body: any[]) => {
+      const refs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
+      return allLocalCaptures.filter(n => refs.has(n) && n !== superVarName);
+    };
     if (cls.staticMethods && cls.staticMethods.length > 0) {
       const { normalMethods: normalStatics, accessors: staticAccessors } = this.separateAccessors(cls.staticMethods);
 
@@ -308,7 +313,7 @@ export class LocalClassEmitter {
         this.s.expressions.emit({
           kind: "Function", name: sm.name, params: sm.params, body: smBody,
           isArrow: false, isGenerator: sm.isGenerator ?? false,
-          isAsync: sm.isAsync ?? false, closureCaptures: [], strategy: DYNAMIC,
+          isAsync: sm.isAsync ?? false, closureCaptures: capturesOf(smBody), strategy: DYNAMIC,
         });
         if (sm.isComputed && sm.computedKey) {
           this.s.emitSetPropNonEnumJSV();
@@ -345,7 +350,7 @@ export class LocalClassEmitter {
               kind: "Function", name: `${type === "getter" ? "get" : "set"} ${name}`,
               params: accMethod.params, body: accBody,
               isArrow: false, isGenerator: false, isAsync: false,
-              closureCaptures: [], strategy: DYNAMIC,
+              closureCaptures: capturesOf(accBody), strategy: DYNAMIC,
             });
           } else {
             this.s.emitLoadUndefined();
