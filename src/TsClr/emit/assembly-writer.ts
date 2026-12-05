@@ -322,7 +322,7 @@ export class AssemblyWriter {
     this.s.w.emit(`.method public hidebysig static void '$Initialize'() cil managed`);
     this.s.w.emit(`{`);
     this.s.w.indent();
-    this.s.w.emit(`.maxstack ${this.s.currentMaxStack}`);
+    this.s.w.emit(`.maxstack ${this.s.stackBound(bodyWriter.toString().split("\n"))}`);
     if (this.s.currentLocals.length > 0) {
       const decls = this.s.currentLocals.map((t, i) => `${t} V_${i}`).join(", ");
       this.s.w.emit(`.locals init (${decls})`);
