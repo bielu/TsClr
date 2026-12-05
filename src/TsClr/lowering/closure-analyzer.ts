@@ -25,6 +25,8 @@ export interface ClosureInfo {
  * Mutates IRFunctionDecl.closureCaptures in place.
  */
 export function analyzeClosures(mod: IRModule): void {
+  markShadowedCalls(mod.body, new Set());
+
   // Build scope tree and analyze
   const moduleScope = new Set<string>();
 
@@ -57,6 +59,22 @@ export function analyzeClosures(mod: IRModule): void {
     // Also walk top-level expressions for inline functions
     walkStatementsForFunctions(mod.body, moduleScope, moduleLevelDecls);
   }
+}
+
+/**
+ * Flags calls whose name is a parameter or local of an enclosing function, so that
+ * they are not taken for calls of a module function with the same name.
+ */
+function markShadowedCalls(node: any, shadowed: Set<string>): void {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node.params) && Array.isArray(node.body)) {
+    shadowed = new Set([...shadowed, ...node.params.map((p: IRParam) => p.name)]);
+    for (const stmt of node.body) collectDeclarations(stmt, shadowed);
+  }
+  if (node.kind === "Call" && node.callee.kind === "Identifier" && shadowed.has(node.callee.name)) {
+    node.calleeIsShadowed = true;
+  }
+  for (const child of Object.values(node)) markShadowedCalls(child, shadowed);
 }
 
 function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, moduleLevelDecls: Set<string> = new Set(), parentParams: Set<string> = new Set()): void {
