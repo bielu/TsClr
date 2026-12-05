@@ -59,6 +59,51 @@ public class ArrayPrototype : ICreatePrototype
         return AsArray(thisArg).Pop();
     }
 
+    public static JSValue Shift(JSValue thisArg, JSValue[] args)
+    {
+        var arr = AsArray(thisArg);
+        if (arr.ArrayLength == 0) return JSValue.Undefined;
+        var first = arr.GetIndex(0);
+        var rest = new List<JSValue>();
+        for (var i = 1; i < arr.ArrayLength; i++) rest.Add(arr.GetIndex(i));
+        arr.ClearElements();
+        foreach (var element in rest) arr.Push(element);
+        return first;
+    }
+
+    [JSExport(ExpectedArgsLength =1)]
+    public static JSValue Unshift(JSValue thisArg, JSValue[] args)
+    {
+        var arr = AsArray(thisArg);
+        var elements = new List<JSValue>(args);
+        for (var i = 0; i < arr.ArrayLength; i++) elements.Add(arr.GetIndex(i));
+        arr.ClearElements();
+        foreach (var element in elements) arr.Push(element);
+        return JSValue.FromDouble(arr.ArrayLength);
+    }
+
+    [JSExport(ExpectedArgsLength =1)]
+    public static JSValue FindLast(JSValue thisArg, JSValue[] args)
+    {
+        var arr = AsArray(thisArg);
+        var index = LastMatch(arr, args);
+        return index < 0 ? JSValue.Undefined : arr.GetIndex(index);
+    }
+
+    [JSExport(ExpectedArgsLength =1)]
+    public static JSValue FindLastIndex(JSValue thisArg, JSValue[] args)
+        => JSValue.FromDouble(LastMatch(AsArray(thisArg), args));
+
+    private static int LastMatch(JSArray arr, JSValue[] args)
+    {
+        var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
+        var callbackThis = args.Length > 1 ? args[1] : JSValue.Undefined;
+        for (var i = arr.ArrayLength - 1; i >= 0; i--)
+            if (callback.Call(callbackThis, arr.GetIndex(i), JSValue.FromDouble(i), arr).ToBoolean())
+                return i;
+        return -1;
+    }
+
     [JSExport(ExpectedArgsLength =1)]
     public static JSValue IndexOf(JSValue thisArg, JSValue[] args)
     {
