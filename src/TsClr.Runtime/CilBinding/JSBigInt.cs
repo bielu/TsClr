@@ -39,6 +39,16 @@ public class JSBigInt(BigInteger value)
         return new JSBigInt(BigInteger.Parse(clean));
     }
 
+    /// <summary>The low bits of a value, read as unsigned</summary>
+    public static JSBigInt AsUintN(int bits, JSBigInt a) => new(a.Value & ((BigInteger.One << bits) - 1));
+
+    /// <summary>The low bits of a value, read as two's complement</summary>
+    public static JSBigInt AsIntN(int bits, JSBigInt a)
+    {
+        var low = AsUintN(bits, a).Value;
+        return new(bits > 0 && low >= BigInteger.One << (bits - 1) ? low - (BigInteger.One << bits) : low);
+    }
+
     // Arithmetic
     public static JSBigInt Add(JSBigInt a, JSBigInt b) => new(a.Value + b.Value);
     public static JSBigInt Subtract(JSBigInt a, JSBigInt b) => new(a.Value - b.Value);
