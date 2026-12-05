@@ -34,6 +34,6 @@ describe("a name that is both a module variable and an outer function's local", 
       console.log(count());
       constructed("new")().then(v => console.log(v));
     `, "main.js");
-    expect(out.trim()).toBe("<template> 0\nnew");
+    expect(out.trim()).toBe("0\nnew");
   }, 120000);
 });
