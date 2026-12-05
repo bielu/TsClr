@@ -476,9 +476,9 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       // Store result to temp for guard check before binding to this.
       if (!this.s.locals.has("$superResult_tmp")) this.s.addLocal("$superResult_tmp", JSV);
       const superName = this.s.currentSuperClassName;
-      // Only a class of this module has a $new_ method. For an imported or global
-      // parent, load the constructor as a value and call ConstructFunc
-      if (this.s.importBindings.has(superName) || !this.s.moduleVarNames.has(superName)) {
+      // Only a class of this module has a $new_ method. For any other parent (imported,
+      // global, or a variable holding a function) load it as a value and call ConstructFunc
+      if (this.s.importBindings.has(superName) || !this.s.moduleClassNames.has(superName)) {
         this.s.loadLocal("$obj");
         this.s.loadLocal("$obj");
         this.s.emitWrapObject(); // a compiled parent initialises this instance

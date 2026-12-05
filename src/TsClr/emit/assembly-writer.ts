@@ -102,6 +102,7 @@ export class AssemblyWriter {
     );
     this.s.moduleVarNames = new Set(filteredModuleVars);
     this.s.functionDeclNames = funcAndClassNames;
+    this.s.moduleClassNames = new Set(mod.body.flatMap(s => s.kind === "ClassDecl" ? [s.name] : []));
     for (const v of filteredModuleVars) {
       this.s.w.emit(`.field public static ${JSV} ${sanitizeName(v)}`);
     }
