@@ -7,6 +7,27 @@
 import type { IRExpression, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 
+/**
+ * Rewrites whatever a node of an unlisted kind contains, so that no kind hides a
+ * `super`. Nested functions and classes have their own and are left alone.
+ */
+function mapChildren<T>(node: T, statement: (s: IRStatement) => IRStatement, expression: (e: IRExpression) => IRExpression): T {
+  const kind = (node as any).kind;
+  if (kind === "Function" || kind === "FunctionDecl" || kind === "ClassDecl") return node;
+  const map = (value: any): any => {
+    if (Array.isArray(value)) return value.map(map);
+    if (!value || typeof value !== "object") return value;
+    if (typeof value.kind !== "string") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, map(v)]));
+    return STATEMENT_KINDS.has(value.kind) ? statement(value) : expression(value);
+  };
+  return Object.fromEntries(Object.entries(node as any).map(([k, v]) => [k, k === "strategy" ? v : map(v)])) as T;
+}
+
+const STATEMENT_KINDS = new Set([
+  "VarDecl", "FunctionDecl", "ClassDecl", "ExpressionStmt", "Return", "If", "While", "DoWhile",
+  "For", "ForOf", "Block", "Throw", "TryCatchFinally", "Break", "Continue",
+]);
+
 /** Rewrite super(args) calls to $superVar.call(this, ...args) and
  *  super.method(args) to $superVar.prototype.method.call(this, ...args) */
 export function rewriteSuperCalls(stmts: IRStatement[], superVarName: string): IRStatement[] {
@@ -54,12 +75,10 @@ function rewriteSuperPropInStmt(stmt: IRStatement, sv: string): IRStatement {
         update: stmt.update ? rewriteSuperPropInExpr(stmt.update, sv) : stmt.update,
         body: rewriteSuperPropInStmt(stmt.body, sv),
       };
-    case "ForOf":
-      return { ...stmt, body: rewriteSuperPropInStmt(stmt.body, sv) };
     case "Throw":
       return { ...stmt, value: rewriteSuperPropInExpr(stmt.value, sv) };
     default:
-      return stmt;
+      return mapChildren(stmt, s => rewriteSuperPropInStmt(s, sv), e => rewriteSuperPropInExpr(e, sv));
   }
 }
 
@@ -168,7 +187,7 @@ function rewriteSuperPropInExpr(expr: IRExpression, sv: string): IRExpression {
       }
       return expr;
     default:
-      return expr;
+      return mapChildren(expr, s => rewriteSuperPropInStmt(s, sv), e => rewriteSuperPropInExpr(e, sv));
   }
 }
 
@@ -202,12 +221,10 @@ function rewriteSuperStaticInStmt(stmt: IRStatement, cn: string): IRStatement {
         update: stmt.update ? rewriteSuperStaticInExpr(stmt.update, cn) : stmt.update,
         body: rewriteSuperStaticInStmt(stmt.body, cn),
       };
-    case "ForOf":
-      return { ...stmt, body: rewriteSuperStaticInStmt(stmt.body, cn) };
     case "Throw":
       return { ...stmt, value: rewriteSuperStaticInExpr(stmt.value, cn) };
     default:
-      return stmt;
+      return mapChildren(stmt, s => rewriteSuperStaticInStmt(s, cn), e => rewriteSuperStaticInExpr(e, cn));
   }
 }
 
@@ -287,7 +304,7 @@ function rewriteSuperStaticInExpr(expr: IRExpression, cn: string): IRExpression 
       }
       return expr;
     default:
-      return expr;
+      return mapChildren(expr, s => rewriteSuperStaticInStmt(s, cn), e => rewriteSuperStaticInExpr(e, cn));
   }
 }
 
@@ -431,12 +448,10 @@ function rewriteSuperCtorArrowStmt(stmt: IRStatement, sv: string): IRStatement {
         update: stmt.update ? rewriteSuperCtorArrowExpr(stmt.update, sv) : stmt.update,
         body: rewriteSuperCtorArrowStmt(stmt.body, sv),
       };
-    case "ForOf":
-      return { ...stmt, body: rewriteSuperCtorArrowStmt(stmt.body, sv) };
     case "Throw":
       return { ...stmt, value: rewriteSuperCtorArrowExpr(stmt.value, sv) };
     default:
-      return stmt;
+      return mapChildren(stmt, s => rewriteSuperCtorArrowStmt(s, sv), e => rewriteSuperCtorArrowExpr(e, sv));
   }
 }
 
@@ -486,7 +501,7 @@ function rewriteSuperCtorArrowExpr(expr: IRExpression, sv: string): IRExpression
       }
       return expr;
     default:
-      return expr;
+      return mapChildren(expr, s => rewriteSuperCtorArrowStmt(s, sv), e => rewriteSuperCtorArrowExpr(e, sv));
   }
 }
 
@@ -607,12 +622,10 @@ function rewriteSuperInStmt(stmt: IRStatement, sv: string): IRStatement {
         update: stmt.update ? rewriteSuperInExpr(stmt.update, sv) : stmt.update,
         body: rewriteSuperInStmt(stmt.body, sv),
       };
-    case "ForOf":
-      return { ...stmt, body: rewriteSuperInStmt(stmt.body, sv) };
     case "Throw":
       return { ...stmt, value: rewriteSuperInExpr(stmt.value, sv) };
     default:
-      return stmt;
+      return mapChildren(stmt, s => rewriteSuperInStmt(s, sv), e => rewriteSuperInExpr(e, sv));
   }
 }
 
@@ -720,6 +733,6 @@ function rewriteSuperInExpr(expr: IRExpression, sv: string): IRExpression {
       }
       return expr;
     default:
-      return expr;
+      return mapChildren(expr, s => rewriteSuperInStmt(s, sv), e => rewriteSuperInExpr(e, sv));
   }
 }
