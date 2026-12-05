@@ -177,7 +177,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
       {
         const classScope = new Set([...outerScope, stmt.name, "this"]);
         if (stmt.constructor) {
-          const ctorScope = new Set([...classScope, ...stmt.constructor.params.map(p => p.name)]);
+          const ctorScope = new Set([...classScope, "arguments", ...stmt.constructor.params.map(p => p.name)]);
           for (const s of stmt.constructor.body) collectDeclarations(s, ctorScope);
           walkStatementsForFunctions(stmt.constructor.body, ctorScope, mld, pp);
           captureSiblingFunctions(stmt.constructor.body);

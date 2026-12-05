@@ -24,10 +24,23 @@ public class ArrayPrototype : ICreatePrototype
         proto.DefineOwnProperty(symKey, PropertyDescriptor.Data(
             new JSNativeFunction((thisArg, _) =>
             {
-                var arr = AsArray(thisArg);
+                // Also used by array-likes, the arguments object for one
                 var items = new List<JSValue>();
-                for (var i = 0; i < arr.ArrayLength; i++)
-                    items.Add(arr.GetIndex(i));
+                if (thisArg.AsArray() is { } arr)
+                {
+                    for (var i = 0; i < arr.ArrayLength; i++)
+                        items.Add(arr.GetIndex(i));
+                }
+                else if (thisArg.IsObject)
+                {
+                    var length = thisArg.TsClrGet("length").ToNumber();
+                    for (var i = 0; i < length; i++)
+                        items.Add(thisArg.TsClrGet(i.ToString()));
+                }
+                else
+                {
+                    throw new JSTypeError("Array.prototype method called on non-array");
+                }
                 return IteratorHelpers.CreateIterator(Realm.Current, items, v => v);
             }), writable: true, enumerable: false, configurable: true));
 
