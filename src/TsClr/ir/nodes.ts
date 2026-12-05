@@ -46,6 +46,10 @@ export interface IRImport {
   kind: "Import";
   source: string;
   bindings: IRImportBinding[];
+  /** `export * from`: the bindings are filled in once every module is known */
+  star?: boolean;
+  /** Module of this compilation that the import was linked to */
+  target?: string;
 }
 
 export interface IRImportBinding {
