@@ -35,6 +35,7 @@
     "@babel/plugin-transform-optional-catch-binding": "^7.0.0",
     "@babel/plugin-transform-optional-chaining": "^7.0.0",
     "@babel/plugin-transform-spread": "^7.0.0",
+    "@babel/plugin-transform-template-literals": "^7.0.0",
     "@babel/plugin-transform-regenerator": "^7.0.0",
     "@babel/preset-typescript": "^7.0.0"
   },
