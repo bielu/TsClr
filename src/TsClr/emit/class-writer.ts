@@ -7,7 +7,7 @@ import type { IRClassDecl } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, FUNC3, CLOSURE_ENV } from "./constants";
-import { EmitState, expectedArgumentCount } from "./emit-state";
+import { EmitState, expectedArgumentCount, referencesArguments } from "./emit-state";
 import { findCapturedVars } from "./closure-analysis";
 import { rewriteSuperCalls, rewriteSuperPropertyAccess, bodyHasSuperInArrows } from "./super-rewriter";
 
@@ -84,6 +84,16 @@ export class ClassWriter {
           this.s.capturedVars.set("$superCalled", this.s.capturedVars.size);
         }
 
+        // Class bodies are strict, so `arguments` is a copy of what was passed
+        const usesArguments = cls.constructor
+          && (referencesArguments(cls.constructor.body) || this.s.capturedVars.has("arguments"));
+        if (usesArguments) {
+          if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
+          this.s.w.emit(`ldarg.1`);
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateStrictArgumentsObject(${JSV}[])`);
+          this.s.storeLocal("arguments");
+        }
+
         if (this.s.capturedVars.size > 0) {
           const envLocal = this.s.addLocal("$env", CLOSURE_ENV);
           this.s.w.emit(`ldc.i4 ${this.s.capturedVars.size}`);
@@ -94,6 +104,9 @@ export class ClassWriter {
           // Sync 'this' to env if captured by arrow functions
           if (this.s.capturedVars.has("this")) {
             this.s.syncVarToEnv("this");
+          }
+          if (usesArguments && this.s.capturedVars.has("arguments")) {
+            this.s.syncVarToEnv("arguments");
           }
           // Sync constructor params to env if captured
           for (const p of ctorParams) {
