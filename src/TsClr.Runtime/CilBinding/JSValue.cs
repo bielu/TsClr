@@ -440,60 +440,88 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     // === Call (static methods for CIL emitter) ===
 
+    /// <summary>
+    /// The error for calling something that is not a function. Compiled code has no names at run time,
+    /// so the message says which compiled method made the call, as a JavaScript engine would name the callee.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static JSTypeError NotAFunction(JSValue func)
+    {
+        string caller = "";
+        try
+        {
+            var frames = new System.Diagnostics.StackTrace(2, false).GetFrames();
+            var named = frames
+                .Select(f => f.GetMethod())
+                .Where(m => m?.DeclaringType is { } t && !t.FullName!.StartsWith("TsClr.Runtime", StringComparison.Ordinal))
+                .Take(3)
+                .Select(m => $"{m!.DeclaringType!.FullName}.{m.Name}");
+            caller = string.Join(" <- ", named);
+        }
+        catch (Exception)
+        {
+            // The name is a courtesy; the error itself is what matters
+        }
+
+        return new JSTypeError(caller.Length == 0
+            ? $"{ToStr(func)} is not a function"
+            : $"{ToStr(func)} is not a function (called from {caller})");
+    }
+
     public static JSValue CallFunc(JSValue func, JSValue thisArg, JSValue[] args)
     {
         if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, args);
-        throw new JSTypeError($"{ToStr(func)} is not a function");
+        throw NotAFunction(func);
     }
 
     public static JSValue CallFunc0(JSValue func, JSValue thisArg)
     {
         if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg);
-        throw new JSTypeError($"{ToStr(func)} is not a function");
+        throw NotAFunction(func);
     }
 
     public static JSValue CallFunc1(JSValue func, JSValue thisArg, JSValue arg0)
     {
         if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, arg0);
-        throw new JSTypeError($"{ToStr(func)} is not a function");
+        throw NotAFunction(func);
     }
 
     public static JSValue CallFunc2(JSValue func, JSValue thisArg, JSValue arg0, JSValue arg1)
     {
         if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, arg0, arg1);
-        throw new JSTypeError($"{ToStr(func)} is not a function");
+        throw NotAFunction(func);
     }
 
     public static JSValue CallFunc3(JSValue func, JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2)
     {
         if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, arg0, arg1, arg2);
-        throw new JSTypeError($"{ToStr(func)} is not a function");
+        throw NotAFunction(func);
     }
 
     public static JSValue CallFunc4(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3)
     {
         if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, a0, a1, a2, a3);
-        throw new JSTypeError($"{ToStr(func)} is not a function");
+        throw NotAFunction(func);
     }
 
     public static JSValue CallFunc5(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3, JSValue a4)
     {
         if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, a0, a1, a2, a3, a4);
-        throw new JSTypeError($"{ToStr(func)} is not a function");
+        throw NotAFunction(func);
     }
 
     public static JSValue CallFunc6(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3, JSValue a4, JSValue a5)
     {
         if (func is { Type: JSType.Object, _ref: JSFunction fn })
             return fn.Call(thisArg, a0, a1, a2, a3, a4, a5);
-        throw new JSTypeError($"{ToStr(func)} is not a function");
+        throw NotAFunction(func);
     }
 
     public static JSValue ConstructFunc(JSValue func, JSValue[] args, JSValue newTarget)
