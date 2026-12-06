@@ -105,6 +105,10 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
   for (const stmt of fn.body) {
     collectReferences(stmt, referenced);
   }
+  // A default value is evaluated inside the function, so it reads outer variables too
+  for (const p of fn.params) {
+    if (p.defaultValue) collectExprRefs(p.defaultValue, referenced);
+  }
 
   // Captures = referenced AND declared in outer scope AND not locally declared AND not global
   const captures: string[] = [];
@@ -123,6 +127,9 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
   // Every enclosing function's locals shadow the module, not only the nearest one's
   const myLocals = new Set([...parentParams, ...fn.params.map(p => p.name), ...localScope]);
   walkStatementsForFunctions(fn.body, combinedScope, moduleLevelDecls, myLocals);
+  for (const p of fn.params) {
+    if (p.defaultValue) walkExpressionForFunctions(p.defaultValue, combinedScope, moduleLevelDecls, myLocals);
+  }
 
   captureSiblingFunctions(fn.body);
 
