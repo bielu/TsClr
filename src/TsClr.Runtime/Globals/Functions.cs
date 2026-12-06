@@ -5,7 +5,7 @@ namespace TsClr.Runtime.Globals;
 
 /// <summary>
 /// Global functions: eval, isNaN, isFinite, parseInt, parseFloat,
-/// encodeURIComponent, decodeURIComponent, encodeURI, decodeURI.
+/// encodeURIComponent, decodeURIComponent, encodeURI, decodeURI, escape, unescape.
 /// Registered via [JSExport] — automatically installed by JSBindingRegistry.
 /// </summary>
 [JSExport]
@@ -50,6 +50,52 @@ public static class Functions
 
     [JSExport("decodeURIComponent")]
     public static string DecodeURIComponent(string str) => Uri.UnescapeDataString(str);
+
+    /// <summary>The legacy <c>escape</c> (Annex B): code units below 256 become %XX, the others %uXXXX.</summary>
+    [JSExport("escape")]
+    public static string Escape(string str)
+    {
+        const string unescaped = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@*_+-./";
+        var result = new System.Text.StringBuilder(str.Length);
+        foreach (var unit in str)
+        {
+            if (unescaped.Contains(unit)) result.Append(unit);
+            else if (unit < 256) result.Append('%').Append(((int)unit).ToString("X2", CultureInfo.InvariantCulture));
+            else result.Append("%u").Append(((int)unit).ToString("X4", CultureInfo.InvariantCulture));
+        }
+
+        return result.ToString();
+    }
+
+    /// <summary>The legacy <c>unescape</c> (Annex B): reads %XX and %uXXXX, and leaves anything else as it is.</summary>
+    [JSExport("unescape")]
+    public static string Unescape(string str)
+    {
+        var result = new System.Text.StringBuilder(str.Length);
+        for (var i = 0; i < str.Length; i++)
+        {
+            if (str[i] == '%')
+            {
+                if (i + 5 < str.Length && str[i + 1] == 'u' && int.TryParse(str.AsSpan(i + 2, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var wide))
+                {
+                    result.Append((char)wide);
+                    i += 5;
+                    continue;
+                }
+
+                if (i + 2 < str.Length && int.TryParse(str.AsSpan(i + 1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var narrow))
+                {
+                    result.Append((char)narrow);
+                    i += 2;
+                    continue;
+                }
+            }
+
+            result.Append(str[i]);
+        }
+
+        return result.ToString();
+    }
 
     [JSExport("encodeURI")]
     public static string EncodeURI(string str)
