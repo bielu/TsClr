@@ -321,7 +321,16 @@ function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>,
       walkExpressionForFunctions(expr.right, outerScope, mld, pp);
       break;
     case "UnaryOp":
+    case "UpdateOp":
+    case "TypeOf":
       walkExpressionForFunctions(expr.operand, outerScope, mld, pp);
+      break;
+    case "Spread":
+      walkExpressionForFunctions(expr.argument, outerScope, mld, pp);
+      break;
+    case "InstanceOf":
+      walkExpressionForFunctions(expr.left, outerScope, mld, pp);
+      walkExpressionForFunctions(expr.right, outerScope, mld, pp);
       break;
     case "Assignment":
       walkExpressionForFunctions(expr.target, outerScope, mld, pp);

@@ -143,6 +143,25 @@ function findCapturesInExpression(expr: IRExpression, addCapture: (name: string)
       findCapturesInExpression(expr.callee, addCapture);
       for (const a of expr.args) findCapturesInExpression(a, addCapture);
       break;
+    case "UnaryOp":
+    case "UpdateOp":
+    case "TypeOf":
+      findCapturesInExpression(expr.operand, addCapture);
+      break;
+    case "TemplateLiteral":
+      for (const e of expr.expressions) findCapturesInExpression(e, addCapture);
+      break;
+    case "Spread":
+      findCapturesInExpression(expr.argument, addCapture);
+      break;
+    case "InstanceOf":
+      findCapturesInExpression(expr.left, addCapture);
+      findCapturesInExpression(expr.right, addCapture);
+      break;
+    case "Boxing":
+    case "Unboxing":
+      findCapturesInExpression(expr.inner, addCapture);
+      break;
   }
 }
 
@@ -172,7 +191,11 @@ function hasNestedFunctionsExpr(expr: any): boolean {
   if (expr.kind === "Call") return hasNestedFunctionsExpr(expr.callee) || expr.args?.some((a: any) => hasNestedFunctionsExpr(a));
   if (expr.kind === "New") return expr.args?.some((a: any) => hasNestedFunctionsExpr(a));
   if (expr.kind === "BinaryOp") return hasNestedFunctionsExpr(expr.left) || hasNestedFunctionsExpr(expr.right);
-  if (expr.kind === "UnaryOp") return hasNestedFunctionsExpr(expr.operand);
+  if (expr.kind === "UnaryOp" || expr.kind === "UpdateOp" || expr.kind === "TypeOf") return hasNestedFunctionsExpr(expr.operand);
+  if (expr.kind === "TemplateLiteral") return expr.expressions?.some((e: any) => hasNestedFunctionsExpr(e));
+  if (expr.kind === "Spread") return hasNestedFunctionsExpr(expr.argument);
+  if (expr.kind === "InstanceOf") return hasNestedFunctionsExpr(expr.left) || hasNestedFunctionsExpr(expr.right);
+  if (expr.kind === "Boxing" || expr.kind === "Unboxing") return hasNestedFunctionsExpr(expr.inner);
   if (expr.kind === "Assignment") return hasNestedFunctionsExpr(expr.value);
   if (expr.kind === "Conditional") return hasNestedFunctionsExpr(expr.condition) || hasNestedFunctionsExpr(expr.consequent) || hasNestedFunctionsExpr(expr.alternate);
   if (expr.kind === "ArrayLiteral") return expr.elements?.some((e: any) => hasNestedFunctionsExpr(e));
