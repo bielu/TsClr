@@ -52,6 +52,17 @@ public class TypedArrayConstructor : ICreatePrototype
         ctor.TsClrSet("BYTES_PER_ELEMENT", bytesPerElement);
         ctor.TsClrSet("prototype", proto);
 
+        // TypedArray.of and TypedArray.from, as Array has them
+        ctor.DefineMethod("of", (_, args) =>
+        {
+            var items = realm.CreateArray();
+            foreach (var arg in args) items.Push(arg);
+            return JSValue.FromObject(CreateTypedArray(realm, proto, name, bytesPerElement, [JSValue.FromObject(items)]));
+        }, 0);
+
+        ctor.DefineMethod("from", (thisArg, args) =>
+            JSValue.FromObject(CreateTypedArray(realm, proto, name, bytesPerElement, [ArrayPrototype.From(thisArg, args)])), 1);
+
         // Uint8Array-specific: fromBase64, fromHex, toBase64, toHex
         if (name == "Uint8Array")
         {
