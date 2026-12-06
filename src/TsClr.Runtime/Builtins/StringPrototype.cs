@@ -355,6 +355,17 @@ public class StringPrototype : ICreatePrototype
         if (args.Length == 0) return JSValue.Null;
         if (args[0].AsRegExp() is { } regex)
         {
+            if (regex.Flags.Contains('g'))
+            {
+                // A global match returns every matching text, without groups, and starts over afterwards
+                regex.TsClrSet("lastIndex", 0);
+                var found = regex.DotNetRegex.Matches(s);
+                if (found.Count == 0) return JSValue.Null;
+                var all = Environment.Realm.Current.CreateArray();
+                foreach (Match m in found) all.Push(new JSString(m.Value));
+                return all;
+            }
+
             return regex.TsClrGet("exec").Call(regex, [new JSString(s)]);
         }
         var pattern = args[0].ToStringJS();
