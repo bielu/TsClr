@@ -263,8 +263,8 @@ public readonly struct JSValue : IEquatable<JSValue>
         JSType.Number => GetNumberProp((double)self._ref!, key),
         JSType.Boolean => GetBooleanProp((double)self._ref!, key),
         JSType.Symbol => GetSymbolProp((JSSymbol)self._ref!, key),
-        JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{key}')"),
-        JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{key}')"),
+        JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{key}'){CallerNote()}"),
+        JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{key}'){CallerNote()}"),
         _ => Undefined
     };
 
@@ -294,8 +294,8 @@ public readonly struct JSValue : IEquatable<JSValue>
                 key.Type == JSType.Symbol ? "@@sym:" + ((JSSymbol)key._ref!).SymbolId : key.ToStringJS()),
         JSType.Number => GetNumberProp((double)self._ref!, key.ToStringJS()),
         JSType.Boolean => GetBooleanProp((double)self._ref!, key.ToStringJS()),
-        JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{SafeKeyString(key)}')"),
-        JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{SafeKeyString(key)}')"),
+        JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{SafeKeyString(key)}'){CallerNote()}"),
+        JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{SafeKeyString(key)}'){CallerNote()}"),
         _ => Undefined
     };
 
@@ -445,7 +445,12 @@ public readonly struct JSValue : IEquatable<JSValue>
     /// so the message says which compiled method made the call, as a JavaScript engine would name the callee.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static JSTypeError NotAFunction(JSValue func)
+    private static JSTypeError NotAFunction(JSValue func) =>
+        new($"{ToStr(func)} is not a function{CallerNote()}");
+
+    /// <summary>' (called from a <- b)' for the compiled methods that are running, or nothing. Only used when an error is made.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string CallerNote()
     {
         string caller = "";
         try
@@ -463,9 +468,7 @@ public readonly struct JSValue : IEquatable<JSValue>
             // The name is a courtesy; the error itself is what matters
         }
 
-        return new JSTypeError(caller.Length == 0
-            ? $"{ToStr(func)} is not a function"
-            : $"{ToStr(func)} is not a function (called from {caller})");
+        return caller.Length == 0 ? "" : $" (called from {caller})";
     }
 
     public static JSValue CallFunc(JSValue func, JSValue thisArg, JSValue[] args)
