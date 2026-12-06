@@ -630,6 +630,7 @@ export class StatementWriter implements StatementHandler {
           if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
           this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
           this.s.storeLocal(stmt.catchParam);
+          if (this.s.capturedVars.has(stmt.catchParam)) this.s.syncVarToEnv(stmt.catchParam);
         } else {
           this.s.w.emit(`pop`);
         }
@@ -685,6 +686,7 @@ export class StatementWriter implements StatementHandler {
           if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
           this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
           this.s.storeLocal(stmt.catchParam);
+          if (this.s.capturedVars.has(stmt.catchParam)) this.s.syncVarToEnv(stmt.catchParam);
         } else {
           this.s.w.emit(`pop`);
         }
@@ -778,6 +780,7 @@ export class StatementWriter implements StatementHandler {
             if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
             this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
             this.s.storeLocal(stmt.catchParam);
+            if (this.s.capturedVars.has(stmt.catchParam)) this.s.syncVarToEnv(stmt.catchParam);
           } else {
             this.s.w.emit(`pop`);
           }
