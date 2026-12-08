@@ -16,6 +16,7 @@ export interface ExpressionEmitContext {
   emitAsFloat64(expr: IRExpression): void;
   /** Store a value to an assignment target (identifier, property, element) */
   emitStoreTarget(target: any): void;
+  preEvaluateAssignmentTarget(target: IRExpression): IRExpression;
   /** Emit a property name string load (cached in a static field) */
   emitPropertyNameLoad(name: string): void;
   /** Emit a JSValue[] array from expression list */
