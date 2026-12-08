@@ -5,7 +5,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import { execSync, execFile } from "child_process";
+import { execSync, execFile, execFileSync } from "child_process";
 import { compile } from "../../src/TsClr/compiler";
 
 const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
@@ -25,6 +25,23 @@ function ensureRuntime(): void {
   runtimeBuilt = true;
 }
 
+const IL_SDK_VERSION = "10.0.0-rc.1.25451.107";
+let ilasmPath: string | null | undefined;
+
+/**
+ * The ilasm of the IL SDK package, once an earlier build has restored it. Calling it directly skips what MSBuild
+ * spends about a second on for each test: starting up, restoring and evaluating a project.
+ */
+function findIlasm(): string | null {
+  if (ilasmPath !== undefined) return ilasmPath;
+  const platform = ({ win32: "win", linux: "linux", darwin: "osx" } as Record<string, string>)[process.platform];
+  const rid = `${platform}-${os.arch()}`;
+  const packages = process.env.NUGET_PACKAGES ?? path.join(os.homedir(), ".nuget", "packages");
+  const candidate = path.join(packages, `runtime.${rid}.microsoft.netcore.ilasm`, IL_SDK_VERSION, "runtimes", rid, "native", process.platform === "win32" ? "ilasm.exe" : "ilasm");
+  ilasmPath = platform && fs.existsSync(candidate) ? candidate : null;
+  return ilasmPath;
+}
+
 export async function compileAndRun(
   tsSource: string,
   fileName: string = "test.ts",
@@ -33,6 +50,15 @@ export async function compileAndRun(
   options: Partial<Parameters<typeof compile>[0]> = {},
 ): Promise<string> {
   ensureRuntime();
+
+  // TSCLR_TIMING=1 prints where the time of each test goes
+  const laps: Record<string, number> = {};
+  let last = performance.now();
+  const lap = (name: string): void => {
+    const now = performance.now();
+    laps[name] = Math.round(now - last);
+    last = now;
+  };
 
   // Create temp directory
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tsclr-test-"));
@@ -56,6 +82,8 @@ export async function compileAndRun(
       outputDir: tmpDir,
       ...options,
     });
+
+    lap("compile");
 
     // Write IL
     const ilPath = path.join(tmpDir, "TestApp.il");
@@ -94,19 +122,36 @@ export async function compileAndRun(
       fs.writeFileSync(path.join(tmpDir, "tsclr.imports.json"), result.importsJson, "utf-8");
     }
 
-    // Build
+    // Build: with ilasm itself when it is there, else through MSBuild, which also restores it for the next test
+    const ilasm = process.env.TSCLR_MSBUILD ? null : findIlasm();
     try {
-      execSync(`dotnet build "${ilprojPath}" -v q`, {
-        cwd: tmpDir,
-        encoding: "utf-8",
-        stdio: ["pipe", "pipe", "pipe"],
-      });
+      if (ilasm) {
+        const out = path.join(tmpDir, "bin/Debug/net10.0");
+        fs.mkdirSync(out, { recursive: true });
+        execFileSync(ilasm, ["-QUIET", "-NOLOGO", "-OPTIMIZE", "-EXE", `-OUTPUT=${path.join(out, "TestApp.dll")}`, ilPath], {
+          cwd: tmpDir,
+          encoding: "utf-8",
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+        fs.writeFileSync(path.join(out, "TestApp.runtimeconfig.json"), JSON.stringify({
+          runtimeOptions: { tfm: "net10.0", framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } },
+        }), "utf-8");
+      } else {
+        execSync(`dotnet build "${ilprojPath}" -v q`, {
+          cwd: tmpDir,
+          encoding: "utf-8",
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+        ilasmPath = undefined;
+      }
     } catch (err: any) {
       const ilContent = fs.readFileSync(ilPath, "utf-8");
       throw new Error(
         `Build failed:\n${err.stderr || err.stdout || err.message}\n\nGenerated IL:\n${ilContent}`
       );
     }
+
+    lap("build");
 
     // Copy runtime + config to output
     const binDir = path.join(tmpDir, "bin/Debug/net10.0");
@@ -141,6 +186,9 @@ export async function compileAndRun(
         else resolve(stdout);
       });
     });
+    lap("run");
+    if (process.env.TSCLR_TIMING) process.stderr.write(`[timing] ${JSON.stringify(laps)}
+`);
     return output;
   } finally {
     // Cleanup
