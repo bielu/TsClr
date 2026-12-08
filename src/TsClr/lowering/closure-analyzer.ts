@@ -53,12 +53,11 @@ export function analyzeClosures(mod: IRModule): void {
   for (const stmt of mod.body) {
     if (stmt.kind === "FunctionDecl") {
       analyzeFunctionClosures(stmt, moduleScope, moduleLevelDecls);
-
-
     }
-    // Also walk top-level expressions for inline functions
-    walkStatementsForFunctions(mod.body, moduleScope, moduleLevelDecls);
   }
+  // Also walk top-level expressions for inline functions. This walks the whole body, so it is done once:
+  // inside the loop it ran once per top-level statement, which is quadratic in the size of a module.
+  walkStatementsForFunctions(mod.body, moduleScope, moduleLevelDecls);
 }
 
 /**

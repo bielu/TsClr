@@ -40,6 +40,11 @@ export interface CompileOptions {
   lowerAsync?: boolean;
   /** inputFiles are already in evaluation order; do not re-sort module initialisation */
   keepModuleOrder?: boolean;
+  /**
+   * Do not type-check the whole program to collect TypeScript's diagnostics, which are only reported as warnings.
+   * It saves about a seventh of the time of a large compile; the checker still answers the lowering's own queries.
+   */
+  skipTypeDiagnostics?: boolean;
 }
 
 /** Sanitize a name for use as a .NET identifier — preserve original casing */
@@ -58,8 +63,28 @@ export interface CompileResult {
   importsJson: string;
 }
 
+/** TSCLR_TIMING=1 prints where the time of a compile goes, to stderr */
+const timings = new Map<string, number>();
+function timed<T>(name: string, work: () => T): T {
+  if (!process.env.TSCLR_TIMING) return work();
+  const start = performance.now();
+  try {
+    return work();
+  } finally {
+    timings.set(name, (timings.get(name) ?? 0) + performance.now() - start);
+  }
+}
+
+function reportTimings(total: number): void {
+  if (!process.env.TSCLR_TIMING) return;
+  const lines = [...timings].sort((a, b) => b[1] - a[1]).map(([name, ms]) => `  ${(ms / 1000).toFixed(2).padStart(7)} s  ${name}`);
+  process.stderr.write(`[compile ${(total / 1000).toFixed(1)} s]\n${lines.join("\n")}\n`);
+  timings.clear();
+}
+
 export function compile(options: CompileOptions): CompileResult {
   const diagnostics: string[] = [];
+  const compileStart = performance.now();
 
   // Phase 1: Parse and type-check via TypeScript Compiler API
   const hasJsFiles = options.inputFiles.some(f => f.endsWith(".js"));
@@ -83,7 +108,7 @@ export function compile(options: CompileOptions): CompileResult {
       const original = inputs.has(path.resolve(fileName)) ? host.readFile(fileName) : undefined;
       if (original !== undefined) {
         try {
-          const lowered = lowerAsync(fileName, original);
+          const lowered = timed("  babel lowerAsync (inside createProgram)", () => lowerAsync(fileName, original));
           if (lowered !== original) return ts.createSourceFile(fileName, lowered, languageVersion, true);
         } catch (err: any) {
           // A missing Babel install must not silently produce unlowered output
@@ -95,7 +120,7 @@ export function compile(options: CompileOptions): CompileResult {
     };
   }
 
-  const program = ts.createProgram(options.inputFiles, compilerOptions, host);
+  const program = timed("1 createProgram: read, parse, babel", () => ts.createProgram(options.inputFiles, compilerOptions, host));
 
   const checker = program.getTypeChecker();
 
@@ -103,7 +128,7 @@ export function compile(options: CompileOptions): CompileResult {
   // Wrapped in try/catch because TS checker can crash on certain JS patterns
   // (e.g., x[Symbol.iterator] = function() {} in .js files)
   try {
-    for (const diag of ts.getPreEmitDiagnostics(program)) {
+    for (const diag of options.skipTypeDiagnostics ? [] : timed("2 type-check for diagnostics (getPreEmitDiagnostics)", () => ts.getPreEmitDiagnostics(program))) {
       if (diag.file && diag.start !== undefined) {
         const { line } = diag.file.getLineAndCharacterOfPosition(diag.start);
         diagnostics.push(
@@ -147,19 +172,20 @@ export function compile(options: CompileOptions): CompileResult {
     let moduleName = wanted;
     for (let n = 2; usedModuleNames.has(moduleName); n++) moduleName = `${wanted}_${n}`;
     usedModuleNames.add(moduleName);
-    const irModule = lowerer.lowerSourceFile(sourceFile, moduleName);
-    analyzeClosures(irModule);
+    const irModule = timed("3 lower to IR (AstToIR, incl. type queries)", () => lowerer.lowerSourceFile(sourceFile, moduleName));
+    timed("4 closure analysis", () => analyzeClosures(irModule));
     modules.push(irModule);
   }
 
-  diagnostics.push(...linkModules(modules, options.resolveImport));
+  diagnostics.push(...timed("5 link modules", () => linkModules(modules, options.resolveImport)));
 
   // Phase 3: Emit CIL
   const emitter = new CILEmitter(options.assemblyName, modules, options.keepModuleOrder);
-  const result = emitter.emit();
+  const result = timed("6 emit IL", () => emitter.emit());
 
   // Phase 4: Generate import map (tsclr.imports.json)
-  const importsConfig = generateImportsConfig(options.assemblyName, modules, options.inputFiles, options.npmAssemblyMap);
+  const importsConfig = timed("7 imports map", () => generateImportsConfig(options.assemblyName, modules, options.inputFiles, options.npmAssemblyMap));
+  reportTimings(performance.now() - compileStart);
 
   return {
     il: result.il,
