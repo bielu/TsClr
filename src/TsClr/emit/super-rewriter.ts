@@ -575,6 +575,8 @@ function superCallToBlock(callExpr: IRExpression & { kind: "Call" }, sv: string)
 }
 
 function rewriteSuperInStmt(stmt: IRStatement, sv: string): IRStatement {
+  // An empty statement, as in while (x);, is lowered to null
+  if (stmt == null) return stmt;
   switch (stmt.kind) {
     case "ExpressionStmt":
       if (stmt.expression.kind === "Call" && stmt.expression.callee.kind === "Identifier" && stmt.expression.callee.name === "super") {
