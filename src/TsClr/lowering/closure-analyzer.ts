@@ -165,6 +165,14 @@ function captureSiblingFunctions(body: IRStatement[]): void {
   }
 }
 
+/** The names a function declares itself (parameters and body declarations) added to those of its enclosing functions. */
+function withOwnLocals(parentLocals: Set<string>, params: { name: string }[], body: IRStatement[]): Set<string> {
+  const own = new Set(parentLocals);
+  for (const p of params) own.add(p.name);
+  for (const s of body) collectDeclarations(s, own);
+  return own;
+}
+
 function walkStatementsForFunctions(stmts: IRStatement[], outerScope: Set<string>, mld: Set<string> = new Set(), pp: Set<string> = new Set()): void {
   for (const stmt of stmts) walkStatementForFunctions(stmt, outerScope, mld, pp);
 }
@@ -204,7 +212,8 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
         if (stmt.constructor) {
           const ctorScope = new Set([...classScope, "arguments", ...stmt.constructor.params.map(p => p.name)]);
           for (const s of stmt.constructor.body) collectDeclarations(s, ctorScope);
-          walkStatementsForFunctions(stmt.constructor.body, ctorScope, mld, pp);
+          // The constructor's own parameters and locals shadow module names for the closures inside it
+          walkStatementsForFunctions(stmt.constructor.body, ctorScope, mld, withOwnLocals(pp, stmt.constructor.params, stmt.constructor.body));
           captureSiblingFunctions(stmt.constructor.body);
 
           // Detect constructor references to outer-scope variables (e.g., class self-name).
@@ -228,7 +237,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
         for (const method of stmt.methods) {
           const methodScope = new Set([...classScope, ...method.params.map(p => p.name)]);
           for (const s of method.body) collectDeclarations(s, methodScope);
-          walkStatementsForFunctions(method.body, methodScope, mld, pp);
+          walkStatementsForFunctions(method.body, methodScope, mld, withOwnLocals(pp, method.params, method.body));
           captureSiblingFunctions(method.body);
 
           // Detect method references to outer-scope variables.
@@ -264,7 +273,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
         for (const method of stmt.staticMethods ?? []) {
           const methodScope = new Set([...classScope, ...method.params.map((p: any) => p.name)]);
           for (const s of method.body) collectDeclarations(s, methodScope);
-          walkStatementsForFunctions(method.body, methodScope, mld, pp);
+          walkStatementsForFunctions(method.body, methodScope, mld, withOwnLocals(pp, method.params, method.body));
           captureSiblingFunctions(method.body);
 
           const methodRefs = new Set<string>();

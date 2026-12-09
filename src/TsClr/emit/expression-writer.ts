@@ -239,10 +239,12 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     // read from ClosureEnv to see mutations made by callbacks.
     // Only apply for function-scoped vars (not module vars, not import bindings,
     // and not function params — params are synced to env at start so local is fine for reads).
+    // A module variable or function is a static field, not a local, while the module initialiser runs; inside a function
+    // a local of the same name is a different variable and does share its slot with the closures.
+    const isModuleLevelName = this.s.isInModuleInit && (this.s.moduleVarNames.has(id.name) || this.s.functionDeclNames.has(id.name));
     if (this.s.capturedVars.has(id.name) && this.s.locals.has("$env")
-        && this.s.locals.has(id.name) && !this.s.moduleVarNames.has(id.name)
+        && this.s.locals.has(id.name) && !isModuleLevelName
         && !this.s.importBindings.has(id.name)
-        && !this.s.functionDeclNames.has(id.name)
         && id.name !== "this" && id.name !== "arguments") {
       const slot = this.s.capturedVars.get(id.name)!;
       this.s.loadLocal("$env");
