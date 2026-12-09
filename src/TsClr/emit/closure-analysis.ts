@@ -74,6 +74,11 @@ function findCapturesInStatement(stmt: IRStatement, addCapture: (name: string) =
       for (const s of (stmt as any).finallyBlock ?? []) findCapturesInStatement(s, addCapture);
       break;
     case "ClassDecl":
+      // What the class extends is read by its constructor and methods when they run. Each evaluation of the class
+      // has its own, so it lives in the closure environment of the function that defines the class, like the class name
+      if ((stmt as any).superClass) addCapture(`$super_${stmt.name}`);
+      // The same goes for the names of computed fields, which are worked out once when the class is defined
+      ((stmt as any).properties ?? []).forEach((p: any, i: number) => { if (p.isComputed && p.computedKey) addCapture(`$cpk_${stmt.name}_${i}`); });
       // Class constructor, methods, and property initializers can reference outer variables
       if (stmt.constructor) {
         for (const s of stmt.constructor.body) findCapturesInStatement(s, addCapture);

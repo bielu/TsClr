@@ -11,8 +11,17 @@ export const classDeclarationLowerer: StatementLowerer = {
     const name = cls.name?.text
       ?? (cls.modifiers?.some(m => m.kind === ts.SyntaxKind.DefaultKeyword) ? "$default_export" : "<anonymous>");
 
-    const { superClass, constructor: ctor, methods, properties, staticMethods, staticProperties } =
+    const { superClass: heritage, constructor: ctor, methods, properties, staticMethods, staticProperties } =
       lowerClassMembers(cls, ctx, { constructorIsStrict: true });
+
+    // The module class writer extends a name. Anything else (`extends mixin(Base)`, `extends ns.Base`) is evaluated
+    // once, before the class, into a constant of its own, which is what the class then extends.
+    let superClass = heritage;
+    if (heritage && heritage.kind !== "Identifier") {
+      const superName = ctx.tmpName("superclass");
+      ctx.pendingStatements.push({ kind: "VarDecl", name: superName, declKind: "const", strategy: DYNAMIC, init: heritage } as any);
+      superClass = { kind: "Identifier", name: superName, binding: "local", strategy: DYNAMIC };
+    }
 
     // Collect decorators
     const decorators: IRExpression[] = [];

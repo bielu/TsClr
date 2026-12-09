@@ -28,6 +28,9 @@ function collectRefs(stmts: any[]): Set<string> {
 }
 
 export class LocalClassEmitter {
+  /** Names of the values of a class being emitted (what it extends, its computed field names) held in the closure environment rather than in a static field */
+  private envLocals = new Set<string>();
+
   constructor(
     private s: EmitState,
     private emitLocalFunctionDecl: (fn: IRFunctionDecl) => void,
@@ -37,7 +40,12 @@ export class LocalClassEmitter {
     const ctorBody = cls.constructor?.body ?? [];
     const ctorParams = cls.constructor?.params ?? [];
     const hasSuperClass = cls.superClass !== null;
-    const superVarName = `$super_${cls.name}_${this.s.functionCounter++}`;
+    // In a function that closures share a frame with, the value lives in that frame, one per evaluation of the class;
+    // otherwise in a static field, one per class in the source
+    const envName = `$super_${cls.name}`;
+    const superInEnv = hasSuperClass && this.s.capturedVars.has(envName) && this.s.locals.has("$env") && !this.s.isInModuleInit;
+    const superVarName = superInEnv ? envName : `$super_${cls.name}_${this.s.functionCounter++}`;
+    if (superInEnv) this.envLocals.add(superVarName);
 
     if (hasSuperClass) {
       if (!this.s.locals.has(superVarName)) this.s.addLocal(superVarName, JSV);
@@ -46,23 +54,29 @@ export class LocalClassEmitter {
       this.s.w.emit(`dup`);
       this.s.w.emit(`call void ${JSRT}::ValidateClassHeritage(${JSV})`);
       this.s.storeLocal(superVarName);
+      if (superInEnv) this.s.syncVarToEnv(superVarName);
     }
 
     // Evaluate computed field keys at class definition time (ES §14.5.14 step 27).
     // Per spec, ToPropertyKey is called during ClassDefinitionEvaluation, not in the constructor.
     // This means errors from ToPrimitive/toString must throw during class definition.
     const computedKeyLocals = new Map<IRClassProperty, string>();
-    for (const p of cls.properties) {
+    const keyNames: string[] = [];
+    for (const [index, p] of cls.properties.entries()) {
       if (p.isComputed && p.computedKey) {
-        const keyLocal = `$cpk_${cls.name}_${this.s.functionCounter++}`;
+        const envKey = `$cpk_${cls.name}_${index}`;
+        const keyInEnv = this.s.capturedVars.has(envKey) && this.s.locals.has("$env") && !this.s.isInModuleInit;
+        const keyLocal = keyInEnv ? envKey : `$cpk_${cls.name}_${this.s.functionCounter++}`;
+        if (keyInEnv) { this.envLocals.add(keyLocal); keyNames.push(keyLocal); }
         if (!this.s.locals.has(keyLocal)) this.s.addLocal(keyLocal, JSV);
         this.s.expressions.emit(p.computedKey);
         // Call ToPropertyKey to trigger ToPrimitive/toString, then wrap back as JSValue
         this.s.w.emit(`call string [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::ToPropertyKey(${JSV})`);
         this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
         this.s.storeLocal(keyLocal);
+        if (keyInEnv) this.s.syncVarToEnv(keyLocal);
         // Store as module-level static for constructor access
-        if (!this.s.moduleVarNames.has(keyLocal)) {
+        if (!keyInEnv && !this.s.moduleVarNames.has(keyLocal)) {
           this.s.moduleVarNames.add(keyLocal);
           this.s.deferredStaticFields.push(`.field public static ${JSV} ${sanitizeName(keyLocal)}`);
           this.s.loadLocal(keyLocal);
@@ -90,7 +104,7 @@ export class LocalClassEmitter {
     const propInits = this.buildPropertyInits(cls, computedKeyLocals);
     const rewrittenBody = hasSuperClass ? rewriteSuperCalls(ctorBody, superVarName) : ctorBody;
 
-    if (hasSuperClass && !this.s.moduleVarNames.has(superVarName)) {
+    if (hasSuperClass && !superInEnv && !this.s.moduleVarNames.has(superVarName)) {
       this.s.moduleVarNames.add(superVarName);
       this.s.deferredStaticFields.push(`.field public static ${JSV} ${sanitizeName(superVarName)}`);
       this.s.loadLocal(superVarName);
@@ -141,6 +155,8 @@ export class LocalClassEmitter {
 
     this.emitPrototypeMethods(cls, hasSuperClass, superVarName, allLocalCaptures);
     this.emitStaticMembers(cls, superVarName, staticComputedKeyLocals, allLocalCaptures);
+    this.envLocals.delete(superVarName);
+    for (const name of keyNames) this.envLocals.delete(name);
   }
 
   private buildPropertyInits(cls: IRClassDecl, computedKeyLocals?: Map<IRClassProperty, string>): IRStatement[] {
@@ -202,14 +218,19 @@ export class LocalClassEmitter {
   }
 
   private buildCtorCaptures(ctorFullBody: IRStatement[], allLocalCaptures: string[], superVarName: string): string[] {
+    const ctorRefs = collectRefs(ctorFullBody);
+    let captures: string[] = [];
     if (this.s.readsClosure.length > 0 && this.s.locals.has("$env") && this.s.capturedVars.size > 0) {
-      const ctorRefs = collectRefs(ctorFullBody);
       const readsFromOuter = new Set(this.s.readsClosure);
-      return allLocalCaptures.filter(n =>
+      captures = allLocalCaptures.filter(n =>
         ctorRefs.has(n) && (readsFromOuter.has(n) || n === superVarName)
       );
     }
-    return [];
+    // What the class extends and its computed field names are in this function's own environment, one set per evaluation of the class
+    for (const name of this.envLocals) {
+      if (ctorRefs.has(name) && !captures.includes(name)) captures.push(name);
+    }
+    return captures;
   }
 
   private emitPrototypeMethods(cls: IRClassDecl, hasSuperClass: boolean, superVarName: string, allLocalCaptures: string[]): void {
@@ -225,7 +246,7 @@ export class LocalClassEmitter {
       this.s.w.emit(`dup`);
       const methodBody = hasSuperClass ? rewriteSuperCalls(method.body, superVarName) : method.body;
       const methodRefs = allLocalCaptures.length > 0 ? collectRefs(methodBody) : new Set<string>();
-      const methodCaptures = allLocalCaptures.filter(n => methodRefs.has(n) && n !== superVarName);
+      const methodCaptures = allLocalCaptures.filter(n => methodRefs.has(n) && (n !== superVarName || this.envLocals.has(n)));
       if (method.isComputed && method.computedKey) {
         this.s.expressions.emit(method.computedKey);
         this.s.expressions.emit({
@@ -272,7 +293,7 @@ export class LocalClassEmitter {
         if (accMethod) {
           const body = hasSuperClass ? rewriteSuperCalls(accMethod.body, superVarName) : accMethod.body;
           const refs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
-          const captures = allLocalCaptures.filter(n => refs.has(n) && n !== superVarName);
+          const captures = allLocalCaptures.filter(n => refs.has(n) && (n !== superVarName || this.envLocals.has(n)));
           this.s.expressions.emit({
             kind: "Function", name: `${type === "getter" ? "get" : "set"} ${name}`,
             params: accMethod.params, body,
@@ -295,7 +316,7 @@ export class LocalClassEmitter {
   private emitStaticMembers(cls: IRClassDecl, superVarName: string, staticComputedKeyLocals?: Map<IRClassProperty, string>, allLocalCaptures: string[] = []): void {
     const capturesOf = (body: any[]) => {
       const refs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
-      return allLocalCaptures.filter(n => refs.has(n) && n !== superVarName);
+      return allLocalCaptures.filter(n => refs.has(n) && (n !== superVarName || this.envLocals.has(n)));
     };
     if (cls.staticMethods && cls.staticMethods.length > 0) {
       const { normalMethods: normalStatics, accessors: staticAccessors } = this.separateAccessors(cls.staticMethods);

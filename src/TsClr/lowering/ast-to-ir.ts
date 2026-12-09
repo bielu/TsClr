@@ -247,6 +247,11 @@ export class AstToIR implements LoweringContext {
         exports.push({ kind: "Export", local, exported: "default", isDefault: true });
       } else {
         const irStmt = this.lowerStatement(stmt);
+        // Statements the lowering needs before this one, such as the value a class extends
+        if (this.pendingStatements.length > 0) {
+          body.push(...this.pendingStatements);
+          this.pendingStatements = [];
+        }
         if (irStmt) body.push(irStmt);
         this.collectExports(stmt, exports);
       }

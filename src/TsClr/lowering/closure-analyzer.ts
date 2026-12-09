@@ -565,6 +565,8 @@ function collectNestedCapturesStmt(stmt: IRStatement, result: string[]): void {
   if (stmt.kind === "FunctionDecl") {
     for (const cap of stmt.closureCaptures) result.push(cap);
   } else if (stmt.kind === "ClassDecl") {
+    // And the constructor's, which a class expression's wrapper function has to capture for it
+    for (const cap of (stmt as any).constructor?.closureCaptures ?? []) result.push(cap);
     // Propagate method outer captures (variables methods reference from beyond class scope)
     for (const method of [...(stmt as any).methods ?? [], ...(stmt as any).staticMethods ?? []]) {
       for (const cap of (method as any)._outerCaptures ?? []) result.push(cap);
