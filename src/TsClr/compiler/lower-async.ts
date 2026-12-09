@@ -40,6 +40,37 @@ function spreadOutsideSuper(api: any, options: any): any {
   };
 }
 
+/**
+ * Regenerator hoists every variable of an async or generator function to one function scope, which merges a
+ * `let`/`const` with the name of a parameter or of a variable in an enclosing block: `for (const b of bs)` in a
+ * generator with a parameter `b` wrote to the parameter. Babel's block-scoping plugin renames such variables first
+ * in a normal pipeline; this does the same for those functions only.
+ */
+function renameShadowingBlockBindings(): any {
+  return {
+    name: "tsclr-rename-shadowing-block-bindings",
+    visitor: {
+      Program(program: any) {
+        program.traverse({
+          Scopable(path: any) {
+            if (path.isFunction() || path.isProgram() || path.isClass()) return;
+            const fn = path.getFunctionParent();
+            if (!fn || !(fn.node.generator || fn.node.async)) return;
+            for (const name of Object.keys(path.scope.bindings)) {
+              const kind = path.scope.bindings[name].kind;
+              if (kind !== "let" && kind !== "const") continue;
+              for (let s = path.scope.parent; s; s = s.parent) {
+                if (s.hasOwnBinding(name)) { path.scope.rename(name, path.scope.generateUid(name)); break; }
+                if (s.path === fn) break;
+              }
+            }
+          },
+        });
+      },
+    },
+  };
+}
+
 /** Return the rewritten source, or the original when nothing needs rewriting. */
 export function lowerAsync(fileName: string, source: string): string {
   if (/\.d\.[cm]?ts$/.test(fileName) || !needsLowering(fileName, source)) return source;
@@ -53,6 +84,7 @@ export function lowerAsync(fileName: string, source: string): string {
     sourceType: "unambiguous",
     presets: [[require.resolve("@babel/preset-typescript"), { allowDeclareFields: true }]],
     plugins: [
+      renameShadowingBlockBindings,
       // regenerator cannot rewrite these when they appear in a generator body
       require.resolve("@babel/plugin-transform-optional-chaining"),
       require.resolve("@babel/plugin-transform-nullish-coalescing-operator"),

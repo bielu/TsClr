@@ -75,11 +75,34 @@ public class PromiseConstructor : ICreatePrototype
     }
 
     // === Combinators ===
+    /// <summary>
+    /// The elements of what Promise.all, race, allSettled and any are given: an array as it is, any other iterable
+    /// (a Map's values(), a Set, a generator) by its iterator. Null for a value that is not iterable.
+    /// </summary>
+    private static JSArray? Elements(JSValue iterable, Environment.Realm realm)
+    {
+        if (iterable.AsArray() is { } arr) return arr;
+        if (iterable.IsNullOrUndefined) return null;
+        var method = iterable.TsClrGet(JSValue.FromSymbol(JSSymbol.Iterator));
+        if (!method.IsCallable) return null;
+        var iter = method.Call(iterable, []);
+        var result = realm.CreateArray();
+        while (true)
+        {
+            var next = iter.TsClrGet("next");
+            if (!next.IsCallable) break;
+            var step = next.Call(iter, []);
+            if (JSValue.ToBool(step.TsClrGet("done"))) break;
+            result.Push(step.TsClrGet("value"));
+        }
+        return result;
+    }
+
 
     private static JSValue All(JSValue[] args, JSObject proto, Environment.Realm realm)
     {
         var iterable = Arg0(args);
-        if (iterable.AsArray() is not { } arr)
+        if (Elements(iterable, realm) is not { } arr)
             return JSPromise.Resolved(realm.CreateArray());
 
         if (arr.ArrayLength == 0)
@@ -122,7 +145,7 @@ public class PromiseConstructor : ICreatePrototype
     private static JSValue Race(JSValue[] args, JSObject proto)
     {
         var resultPromise = MakePromise(proto);
-        if (Arg0(args).AsArray() is { } arr)
+        if (Elements(Arg0(args), Environment.Realm.Current) is { } arr)
         {
             for (var i = 0; i < arr.ArrayLength; i++)
             {
@@ -146,7 +169,7 @@ public class PromiseConstructor : ICreatePrototype
     private static JSValue AllSettled(JSValue[] args, JSObject proto, Environment.Realm realm)
     {
         var iterable = Arg0(args);
-        if (iterable.AsArray() is not { } arr)
+        if (Elements(iterable, realm) is not { } arr)
         {
             var empty = MakePromise(proto);
             empty.Resolve(realm.CreateArray());
@@ -202,7 +225,7 @@ public class PromiseConstructor : ICreatePrototype
         var resultPromise = MakePromise(proto);
         var iterable = Arg0(args);
 
-        if (iterable.AsArray() is not { } arr || arr.ArrayLength == 0)
+        if (Elements(iterable, realm) is not { } arr || arr.ArrayLength == 0)
         {
             RejectWithAggregateError(resultPromise, realm, []);
             return resultPromise;
