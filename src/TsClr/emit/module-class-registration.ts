@@ -291,7 +291,8 @@ export class ModuleClassRegistration {
           this.s.pendingFunctions.push({
             name: lambdaName,
             decl: {
-              kind: "FunctionDecl", name: lambdaName, params: accMethod.params, body: accMethod.body,
+              kind: "FunctionDecl", name: lambdaName, params: accMethod.params,
+              body: stmt.superClass && stmt.superClass.kind === "Identifier" ? rewriteSuperCalls(accMethod.body, stmt.superClass.name) : accMethod.body,
               isArrow: false, isGenerator: false, isAsync: false, closureCaptures: [], strategy: DYNAMIC,
             }
           });

@@ -28,6 +28,23 @@ const STATEMENT_KINDS = new Set([
   "For", "ForOf", "Block", "Throw", "TryCatchFinally", "Break", "Continue",
 ]);
 
+const reflectMember = (name: string): IRExpression => ({
+  kind: "PropertyAccess", property: name, strategy: DYNAMIC,
+  object: { kind: "Identifier", name: "Reflect", binding: "global", strategy: DYNAMIC },
+});
+const thisRef = (): IRExpression => ({ kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC });
+const stringKey = (name: string): IRExpression => ({ kind: "Literal", value: name, strategy: DYNAMIC });
+
+/** A read of a property of the parent: a getter there runs with this as the receiver, not with the parent's prototype */
+function superGet(home: IRExpression, key: IRExpression): IRExpression {
+  return { kind: "Call", strategy: DYNAMIC, callee: reflectMember("get"), thisArg: null, args: [home, key, thisRef()] };
+}
+
+/** A write to a property of the parent: a setter there runs with this as the receiver */
+function superSet(home: IRExpression, key: IRExpression, value: IRExpression): IRExpression {
+  return { kind: "Call", strategy: DYNAMIC, callee: reflectMember("set"), thisArg: null, args: [home, key, value, thisRef()] };
+}
+
 /** Rewrite super(args) calls to $superVar.call(this, ...args) and
  *  super.method(args) to $superVar.prototype.method.call(this, ...args) */
 export function rewriteSuperCalls(stmts: IRStatement[], superVarName: string): IRStatement[] {
@@ -108,25 +125,27 @@ function rewriteSuperPropInExpr(expr: IRExpression, sv: string): IRExpression {
 
   // super.prop (non-call) → $super.prototype.prop
   if (expr.kind === "PropertyAccess" && expr.object.kind === "Identifier" && expr.object.name === "super") {
-    return {
-      kind: "PropertyAccess", property: expr.property, strategy: DYNAMIC,
-      object: {
-        kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
-        object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
-      },
-    };
+    return superGet({
+      kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
+    }, stringKey(expr.property));
   }
 
   // super[expr] (non-call) → $super.prototype[expr]
   if (expr.kind === "ElementAccess" && expr.object.kind === "Identifier" && expr.object.name === "super") {
-    return {
-      ...expr,
-      object: {
-        kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
-        object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
-      },
-      index: rewriteSuperPropInExpr(expr.index, sv),
-    };
+    return superGet({
+      kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
+    }, rewriteSuperPropInExpr(expr.index, sv));
+  }
+
+  // super.prop = value → Reflect.set($super.prototype, "prop", value, this)
+  if (expr.kind === "Assignment" && expr.op === "=" && expr.target.kind === "PropertyAccess"
+      && expr.target.object.kind === "Identifier" && expr.target.object.name === "super") {
+    return superSet({
+      kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
+    }, stringKey(expr.target.property), rewriteSuperPropInExpr(expr.value, sv));
   }
 
   // Do NOT rewrite super() — leave it for the expression-writer
@@ -261,19 +280,18 @@ function rewriteSuperStaticInExpr(expr: IRExpression, cn: string): IRExpression 
 
   // super.prop (non-call) → Object.getPrototypeOf(Class).prop
   if (expr.kind === "PropertyAccess" && expr.object.kind === "Identifier" && expr.object.name === "super") {
-    return {
-      kind: "PropertyAccess", property: expr.property, strategy: DYNAMIC,
-      object: superBase(),
-    };
+    return superGet(superBase(), stringKey(expr.property));
+  }
+
+  // super.prop = value → Reflect.set(Object.getPrototypeOf(Class), "prop", value, this)
+  if (expr.kind === "Assignment" && expr.op === "=" && expr.target.kind === "PropertyAccess"
+      && expr.target.object.kind === "Identifier" && expr.target.object.name === "super") {
+    return superSet(superBase(), stringKey(expr.target.property), rewriteSuperStaticInExpr(expr.value, cn));
   }
 
   // super[expr] (non-call) → Object.getPrototypeOf(Class)[expr]
   if (expr.kind === "ElementAccess" && expr.object.kind === "Identifier" && expr.object.name === "super") {
-    return {
-      ...expr,
-      object: superBase(),
-      index: rewriteSuperStaticInExpr(expr.index, cn),
-    };
+    return superGet(superBase(), rewriteSuperStaticInExpr(expr.index, cn));
   }
 
   // Recurse into subexpressions
@@ -667,25 +685,27 @@ function rewriteSuperInExpr(expr: IRExpression, sv: string): IRExpression {
 
   // super.prop (non-call) → $super.prototype.prop
   if (expr.kind === "PropertyAccess" && expr.object.kind === "Identifier" && expr.object.name === "super") {
-    return {
-      kind: "PropertyAccess", property: expr.property, strategy: DYNAMIC,
-      object: {
-        kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
-        object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
-      },
-    };
+    return superGet({
+      kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
+    }, stringKey(expr.property));
   }
 
   // super[expr] (non-call) → $super.prototype[expr]
   if (expr.kind === "ElementAccess" && expr.object.kind === "Identifier" && expr.object.name === "super") {
-    return {
-      ...expr,
-      object: {
-        kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
-        object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
-      },
-      index: rewriteSuperInExpr(expr.index, sv),
-    };
+    return superGet({
+      kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
+    }, rewriteSuperInExpr(expr.index, sv));
+  }
+
+  // super.prop = value → Reflect.set($super.prototype, "prop", value, this)
+  if (expr.kind === "Assignment" && expr.op === "=" && expr.target.kind === "PropertyAccess"
+      && expr.target.object.kind === "Identifier" && expr.target.object.name === "super") {
+    return superSet({
+      kind: "PropertyAccess", property: "prototype", strategy: DYNAMIC,
+      object: { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC },
+    }, stringKey(expr.target.property), rewriteSuperInExpr(expr.value, sv));
   }
 
   // Recurse into subexpressions

@@ -156,6 +156,54 @@ public class JSObject
         return JSValue.Undefined;
     }
 
+    /// <summary>Reads the key from this object up its prototype chain, running a getter with the receiver as this (Reflect.get, super.x)</summary>
+    public JSValue GetWithReceiver(string key, JSValue receiver)
+    {
+        for (JSObject? o = this; o != null; o = o.Prototype)
+        {
+            var desc = o.GetOwnPropertyDescriptor(key);
+            if (desc == null) continue;
+            if (desc.IsAccessorDescriptor)
+                return desc.Getter != null ? desc.Getter.Call(receiver, Array.Empty<JSValue>()) : JSValue.Undefined;
+            return desc.Value ?? JSValue.Undefined;
+        }
+        return JSValue.Undefined;
+    }
+
+    /// <summary>
+    /// Writes the key as OrdinarySet does with a receiver: a setter found on this object or up its chain runs with the
+    /// receiver as this; otherwise the value becomes a data property of the receiver itself, without calling a setter
+    /// the receiver has of its own.
+    /// </summary>
+    public bool SetWithReceiver(string key, JSValue value, JSValue receiver)
+    {
+        for (JSObject? o = this; o != null; o = o.Prototype)
+        {
+            var desc = o.GetOwnPropertyDescriptor(key);
+            if (desc == null) continue;
+            if (desc.IsAccessorDescriptor)
+            {
+                if (desc.Setter == null) return false;
+                desc.Setter.Call(receiver, [value]);
+                return true;
+            }
+            if (!desc.Writable) return false;
+            break;
+        }
+        if (!receiver.IsObject) return false;
+        var target = receiver.AsObject();
+        var own = target.GetOwnPropertyDescriptor(key);
+        if (own != null)
+        {
+            if (own.IsAccessorDescriptor || !own.Writable) return false;
+            own.Value = value;
+            return true;
+        }
+        if (!target.Extensible) return false;
+        target.Properties[key] = PropertyDescriptor.Data(value);
+        return true;
+    }
+
     private bool SetByStringKey(string key, JSValue value)
     {
         var ownDesc = GetOwnPropertyDescriptor(key);

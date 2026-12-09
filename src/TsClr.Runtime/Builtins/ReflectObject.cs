@@ -32,6 +32,9 @@ public class ReflectObject : ICreatePrototype
     {
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
+        // With a receiver, a getter runs with it as this
+        if (args.Length > 2 && target.IsObject && key.Type != JSType.Symbol)
+            return target.AsObject().GetWithReceiver(key.ToStringJS(), args[2]);
         return target.TsClrGet(key);
     }
 
@@ -40,6 +43,8 @@ public class ReflectObject : ICreatePrototype
         var target = args.Length > 0 ? args[0] : JSValue.Undefined;
         var key = args.Length > 1 ? args[1] : JSValue.Undefined;
         var value = args.Length > 2 ? args[2] : JSValue.Undefined;
+        if (args.Length > 3 && target.IsObject && key.Type != JSType.Symbol)
+            return JSValue.FromBool(target.AsObject().SetWithReceiver(key.ToStringJS(), value, args[3]));
         return JSValue.FromBool(target.TsClrSet(key, value));
     }
 
