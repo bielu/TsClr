@@ -275,10 +275,16 @@ export const forInStatementLowerer: StatementLowerer = {
           body: {
             kind: "Block",
             body: [
-              {
-                kind: "VarDecl", name: varName, declKind, strategy: DYNAMIC,
-                init: { kind: "ElementAccess", strategy: DYNAMIC, object: { kind: "Identifier", name: keysTmp, binding: "local", strategy: DYNAMIC }, index: { kind: "Identifier", name: iTmp, binding: "local", strategy: DYNAMIC } },
-              },
+              // for (target in obj): the key is assigned to an existing variable or property, not declared
+              ts.isVariableDeclarationList(s.initializer)
+                ? {
+                    kind: "VarDecl", name: varName, declKind, strategy: DYNAMIC,
+                    init: { kind: "ElementAccess", strategy: DYNAMIC, object: { kind: "Identifier", name: keysTmp, binding: "local", strategy: DYNAMIC }, index: { kind: "Identifier", name: iTmp, binding: "local", strategy: DYNAMIC } },
+                  }
+                : {
+                    kind: "ExpressionStmt",
+                    expression: { kind: "Assignment", op: "=", strategy: DYNAMIC, target: ctx.lowerExpression(s.initializer as ts.Expression), value: { kind: "ElementAccess", strategy: DYNAMIC, object: { kind: "Identifier", name: keysTmp, binding: "local", strategy: DYNAMIC }, index: { kind: "Identifier", name: iTmp, binding: "local", strategy: DYNAMIC } } },
+                  },
               ...(body ? [body] : []),
             ],
           },
