@@ -569,6 +569,12 @@ function collectNestedCapturesStmt(stmt: IRStatement, result: string[]): void {
     for (const method of [...(stmt as any).methods ?? [], ...(stmt as any).staticMethods ?? []]) {
       for (const cap of (method as any)._outerCaptures ?? []) result.push(cap);
     }
+    // A computed member name is evaluated where the class is defined, so the variables in it come from outside the class too
+    const keyRefs = new Set<string>();
+    for (const member of [...(stmt as any).methods ?? [], ...(stmt as any).staticMethods ?? [], ...(stmt as any).properties ?? [], ...(stmt as any).staticProperties ?? []]) {
+      if (member.isComputed && member.computedKey) collectExprRefs(member.computedKey, keyRefs);
+    }
+    for (const name of keyRefs) result.push(name);
   } else {
     forEachChild(stmt, s => collectNestedCapturesStmt(s, result), e => collectNestedCapturesExpr(e, result));
   }
