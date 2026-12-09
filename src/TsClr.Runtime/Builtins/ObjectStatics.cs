@@ -180,6 +180,8 @@ public class ObjectStatics : ICreatePrototype
         var jsObj = obj.AsObject();
 
         jsObj.Extensible = false;
+        // An array keeps its elements apart from its other properties, and reports them as frozen once this is set
+        if (jsObj is JSArray array) array.ElementsFrozen = true;
         foreach (var entry in jsObj.OwnPropertyEntries())
         {
             var desc = entry.Value;

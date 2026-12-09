@@ -312,7 +312,7 @@ public class JSObject
         return true;
     }
 
-    public string[] OwnPropertyKeys()
+    public virtual string[] OwnPropertyKeys()
     {
         // ES spec §9.1.11.1: integer indices first (ascending), then strings (insertion order), then symbols
         var keys = Properties.Keys.ToArray();
@@ -332,7 +332,7 @@ public class JSObject
         return result;
     }
 
-    public IEnumerable<KeyValuePair<string, PropertyDescriptor>> OwnPropertyEntries()
+    public virtual IEnumerable<KeyValuePair<string, PropertyDescriptor>> OwnPropertyEntries()
         => Properties.Entries;
 
     // === Helper for defining native methods ===

@@ -9,6 +9,9 @@ public class JSArray : JSObject
 {
     private readonly List<JSValue> _elements;
 
+    /// <summary>Set by Object.freeze: the elements and length can no longer be written or deleted.</summary>
+    public bool ElementsFrozen { get; set; }
+
     public JSArray() : this(0) { }
 
     public JSArray(int capacity)
@@ -71,6 +74,7 @@ public class JSArray : JSObject
             var i = (int)d;
             if (i == d && i >= 0)
             {
+                if (ElementsFrozen) return false;
                 SetIndex(i, value);
                 return true;
             }
@@ -83,6 +87,8 @@ public class JSArray : JSObject
 
     private bool SetByKey(string key, JSValue value)
     {
+        if (ElementsFrozen && (key == "length" || uint.TryParse(key, out _))) return false;
+
         if (key == "length")
         {
             var newLen = (int)value.ToNumber();
@@ -100,16 +106,39 @@ public class JSArray : JSObject
         return base.TsClrSet(JSValue.FromString(key), value);
     }
 
+    /// <summary>The indices of the elements, then length, then the other properties (§10.4.2: indices first, ascending)</summary>
+    public override string[] OwnPropertyKeys()
+    {
+        var others = base.OwnPropertyKeys();
+        var keys = new string[_elements.Count + 1 + others.Length];
+        for (var i = 0; i < _elements.Count; i++) keys[i] = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        keys[_elements.Count] = "length";
+        others.CopyTo(keys, _elements.Count + 1);
+        return keys;
+    }
+
+    /// <summary>The same, with the descriptors; Object.values, Object.entries and spread read these</summary>
+    public override IEnumerable<KeyValuePair<string, PropertyDescriptor>> OwnPropertyEntries()
+    {
+        for (var i = 0; i < _elements.Count; i++)
+            yield return new KeyValuePair<string, PropertyDescriptor>(
+                i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                PropertyDescriptor.Data(_elements[i], writable: !ElementsFrozen, enumerable: true, configurable: !ElementsFrozen));
+        yield return new KeyValuePair<string, PropertyDescriptor>(
+            "length", PropertyDescriptor.Data(JSNumber.Create(_elements.Count), writable: !ElementsFrozen, enumerable: false, configurable: false));
+        foreach (var entry in base.OwnPropertyEntries()) yield return entry;
+    }
+
     /// <summary>Override to include array indices stored in _elements</summary>
     public override PropertyDescriptor? GetOwnPropertyDescriptor(string key)
     {
         if (uint.TryParse(key, out var index) && index < (uint)_elements.Count)
         {
-            return PropertyDescriptor.Data(_elements[(int)index], writable: true, enumerable: true, configurable: true);
+            return PropertyDescriptor.Data(_elements[(int)index], writable: !ElementsFrozen, enumerable: true, configurable: !ElementsFrozen);
         }
         if (key == "length")
         {
-            return PropertyDescriptor.Data(JSNumber.Create(_elements.Count), writable: true, enumerable: false, configurable: false);
+            return PropertyDescriptor.Data(JSNumber.Create(_elements.Count), writable: !ElementsFrozen, enumerable: false, configurable: false);
         }
         return base.GetOwnPropertyDescriptor(key);
     }

@@ -67,29 +67,62 @@ export const templateExpressionLowerer: ExpressionLowerer = {
   },
 };
 
+/** A piece of a template as written in the source, without its delimiters (`, ${ and }), with line ends as LF */
+function rawTemplateText(node: ts.TemplateLiteralLikeNode): string {
+  const written = node.getText().replace(/\r\n?/g, "\n");
+  const closed = node.kind === ts.SyntaxKind.NoSubstitutionTemplateLiteral || node.kind === ts.SyntaxKind.TemplateTail;
+  return written.slice(1, closed ? -1 : -2);
+}
+
 export const taggedTemplateExpressionLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isTaggedTemplateExpression(node),
   lower: (node, ctx) => {
     const tagged = node as ts.TaggedTemplateExpression;
     const tagExpr = ctx.lowerExpression(tagged.tag);
     let quasis: string[];
+    let raws: string[];
     const valueExprs: IRExpression[] = [];
 
     if (ts.isNoSubstitutionTemplateLiteral(tagged.template)) {
       quasis = [tagged.template.text];
+      raws = [rawTemplateText(tagged.template)];
     } else {
       const tmpl = tagged.template as ts.TemplateExpression;
       quasis = [tmpl.head.text];
+      raws = [rawTemplateText(tmpl.head)];
       for (const span of tmpl.templateSpans) {
         valueExprs.push(ctx.lowerExpression(span.expression));
         quasis.push(span.literal.text);
+        raws.push(rawTemplateText(span.literal));
       }
     }
 
-    const stringsArray: IRExpression = {
+    // The template object: the cooked strings with a `raw` array of the strings as written, both frozen, like the
+    // one the language makes. (Not shared between evaluations of the same tagged template, which it should be.)
+    const strings = (list: string[]): IRExpression => ({
       kind: "ArrayLiteral", strategy: DYNAMIC,
-      elements: quasis.map(q => ({ kind: "Literal" as const, value: q, strategy: DYNAMIC })),
-    };
+      elements: list.map(q => ({ kind: "Literal" as const, value: q, strategy: DYNAMIC })),
+    });
+    const objectMember = (name: string): IRExpression => ({
+      kind: "PropertyAccess", strategy: DYNAMIC, property: name,
+      object: { kind: "Identifier", name: "Object", binding: "global", strategy: DYNAMIC },
+    });
+    const call = (callee: IRExpression, args: IRExpression[]): IRExpression => ({
+      kind: "Call", strategy: DYNAMIC, callee, thisArg: null, args,
+    });
+    const stringsArray: IRExpression = call(objectMember("freeze"), [
+      call(objectMember("defineProperty"), [
+        strings(quasis),
+        { kind: "Literal", value: "raw", strategy: DYNAMIC },
+        {
+          kind: "ObjectLiteral", strategy: DYNAMIC,
+          properties: [{
+            key: "value", isComputed: false, isSpread: false,
+            value: call(objectMember("freeze"), [strings(raws)]),
+          }],
+        },
+      ]),
+    ]);
 
     return {
       kind: "Call", strategy: DYNAMIC,
