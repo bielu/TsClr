@@ -50,6 +50,11 @@ describe("classes made by a function that is called more than once", () => {
       function mk(Base: any, tag: string) { return class extends Base { constructor(...a: any[]) { super(...a); (this as any).tags = ((this as any).tags ?? "") + tag; } }; }
       class P { v = 1; }
       console.log((new (mk(mk(P, "a"), "b"))() as any).tags);`, "ab"],
+    "super inside an arrow function in a method or a constructor": [`
+      class P { who() { return "p"; } constructor(public v = 1) {} }
+      function mk() { class C extends P { who() { const f = () => super.who(); return f() + "!"; } constructor() { const g = () => super(); g(); } } return C; }
+      const o: any = new (mk())();
+      console.log(o.who(), o.v);`, "p! 1"],
     "each call keeps its own computed field name": [`
       function mk(Base: any, k: symbol) {
         class B extends Base { readonly [k] = true; static [Symbol.hasInstance](o: any) { return typeof o === "object" && o !== null && k in o; } }

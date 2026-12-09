@@ -35,6 +35,9 @@ export function analyzeClosures(mod: IRModule): void {
     collectDeclarations(stmt, moduleScope);
   }
 
+  // What a module-level class extends is read from a static field, so it is not a variable to capture
+  for (const name of [...moduleScope]) if (name.startsWith("$super_")) moduleScope.delete(name);
+
   // Module-level function and class declarations are always accessible via static fields.
   // They should NOT be treated as closure captures — add them to global names.
   const moduleLevelDecls = new Set<string>();
@@ -59,6 +62,12 @@ export function analyzeClosures(mod: IRModule): void {
   // inside the loop it ran once per top-level statement, which is quadratic in the size of a module.
   walkStatementsForFunctions(mod.body, moduleScope, moduleLevelDecls);
 }
+
+/**
+ * The name under which the members of the class being analysed capture what it extends: `super` in them reads the
+ * variable `$super_<class>` of the function that defines the class (see the local class emitter).
+ */
+let superCaptureName: string | null = null;
 
 /**
  * Flags calls whose name is a parameter or local of an enclosing function, so that
@@ -208,6 +217,8 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
     case "ClassDecl":
       // Analyze constructor body, method bodies, and property initializers for closures
       {
+        const outerSuperCapture = superCaptureName;
+        superCaptureName = stmt.superClass ? `$super_${stmt.name}` : null;
         const classScope = new Set([...outerScope, stmt.name, "this"]);
         if (stmt.constructor) {
           const ctorScope = new Set([...classScope, "arguments", ...stmt.constructor.params.map(p => p.name)]);
@@ -300,6 +311,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
         for (const prop of stmt.staticProperties ?? []) {
           if (prop.init) walkExpressionForFunctions(prop.init, classScope, mld, pp);
         }
+        superCaptureName = outerSuperCapture;
       }
       break;
   }
@@ -394,6 +406,7 @@ export function collectDeclarations(stmt: IRStatement, scope: Set<string>): void
       break;
     case "ClassDecl":
       scope.add(stmt.name);
+      if (stmt.superClass) scope.add(`$super_${stmt.name}`);
       break;
     case "Block":
       for (const s of stmt.body) collectDeclarations(s, scope);
@@ -473,6 +486,7 @@ function collectExprRefs(expr: IRExpression, refs: Set<string>): void {
   switch (expr.kind) {
     case "Identifier":
       refs.add(expr.name);
+      if (expr.name === "super" && superCaptureName) refs.add(superCaptureName);
       break;
     case "BinaryOp":
       collectExprRefs(expr.left, refs);
