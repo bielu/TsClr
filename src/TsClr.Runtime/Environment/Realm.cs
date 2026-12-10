@@ -65,8 +65,10 @@ public class Realm
         // Function constructor — exposes Function.prototype for call/apply/bind
         var functionCtor = new JSNativeFunction((_, args) =>
         {
-            // Function("body") or Function("a", "b", "body") — not fully supported
-            return JSValue.Undefined;
+            // Function("body") and new Function("a", "b", "body") would compile source text at run time, which compiled code
+            // cannot do. Say so, as a host that forbids it does (a content security policy), so that a library that probes for it
+            // (zod does, and then checks without generating code) takes its other path.
+            throw new JSEvalError("Code generation from strings is not supported by compiled code");
         }, "Function", 1) { Prototype = FunctionPrototype };
         functionCtor.TsClrSet("prototype", JSValue.FromObject(FunctionPrototype));
         FunctionPrototype.DefineOwnProperty("constructor",

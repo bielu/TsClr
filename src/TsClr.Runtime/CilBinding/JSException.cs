@@ -17,6 +17,7 @@ public class JSException(JSValue value) : Exception(SafeToString(value))
 
 public class JSTypeError(string message) : JSException(JSErrorHelper.CreateErrorObject("TypeError", message));
 public class JSReferenceError(string message) : JSException(JSErrorHelper.CreateErrorObject("ReferenceError", message));
+public class JSEvalError(string message) : JSException(JSErrorHelper.CreateErrorObject("EvalError", message));
 public class JSRangeError(string message) : JSException(JSErrorHelper.CreateErrorObject("RangeError", message));
 public class JSSyntaxError(string message) : JSException(JSErrorHelper.CreateErrorObject("SyntaxError", message));
 
