@@ -235,6 +235,17 @@ public class StringPrototype : ICreatePrototype
         return arr;
     }
 
+    // The arguments a replacer function gets: the match, each capture group (undefined when it did not take part), the offset, the whole string
+    private static JSValue[] ReplacerArguments(System.Text.RegularExpressions.Match m, string s)
+    {
+        var args = new List<JSValue> { JSValue.FromString(m.Value) };
+        for (var i = 1; i < m.Groups.Count; i++)
+            args.Add(m.Groups[i].Success ? JSValue.FromString(m.Groups[i].Value) : JSValue.Undefined);
+        args.Add(JSValue.FromDouble(m.Index));
+        args.Add(JSValue.FromString(s));
+        return args.ToArray();
+    }
+
     [JSExport(ExpectedArgsLength =2)]
     public static JSValue Replace(JSValue thisArg, JSValue[] args)
     {
@@ -252,7 +263,7 @@ public class StringPrototype : ICreatePrototype
             {
                 return JSValue.FromString(dotnetRegex.Replace(s, m =>
                 {
-                    var matchArgs = new JSValue[] { JSValue.FromString(m.Value), JSValue.FromDouble(m.Index), JSValue.FromString(s) };
+                    var matchArgs = ReplacerArguments(m, s);
                     return replArg.Call(JSValue.Undefined, matchArgs).ToStringJS();
                 }, isGlobal ? int.MaxValue : 1));
             }

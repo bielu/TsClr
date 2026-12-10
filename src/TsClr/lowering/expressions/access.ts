@@ -68,11 +68,20 @@ export const callExpressionLowerer: ExpressionLowerer = {
         kind: "Call", callee: fullCallee, thisArg: obj,
         args: n.arguments.map(a => ctx.lowerExpression(a)), strategy: DYNAMIC,
       };
+      // a?.b?.(x): when a is there but b is not, there is nothing to call
+      const inner: IRExpression = callIsOptional
+        ? {
+          kind: "Conditional", strategy: DYNAMIC,
+          condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: fullCallee, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
+          consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+          alternate: callExpr,
+        }
+        : callExpr;
       return {
         kind: "Conditional", strategy: DYNAMIC,
         condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: obj, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
         consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
-        alternate: callExpr,
+        alternate: inner,
       };
     }
 
