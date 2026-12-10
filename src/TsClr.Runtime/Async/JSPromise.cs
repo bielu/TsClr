@@ -263,22 +263,30 @@ public class JSPromise : JSObject
             if (thisArg.AsPromise() is { } p)
             {
                 var onFinally = args.Length > 0 ? (JSValue?)args[0] : null;
+                if (onFinally is not { IsCallable: true }) return p.Then(onFinally, onFinally);
+                // §27.2.5.3.1 and .2: the callback's result is awaited before the original value or reason passes on, which takes
+                // the extra ticks Node takes
                 return p.Then(
                     new JSNativeFunction((_, a) =>
                     {
-                        if (onFinally is { IsCallable: true }) onFinally.Value.Call(JSValue.Undefined, []);
-                        return a.Length > 0 ? a[0] : JSValue.Undefined;
+                        var value = a.Length > 0 ? a[0] : JSValue.Undefined;
+                        var result = onFinally.Value.Call(JSValue.Undefined, []);
+                        return JSValue.FromObject(ResolveValue(result).Then(new JSNativeFunction((_, _) => value)));
                     }),
                     new JSNativeFunction((_, a) =>
                     {
-                        if (onFinally is { IsCallable: true }) onFinally.Value.Call(JSValue.Undefined, []);
-                        throw new JSException(a.Length > 0 ? a[0] : JSValue.Undefined);
+                        var reason = a.Length > 0 ? a[0] : JSValue.Undefined;
+                        var result = onFinally.Value.Call(JSValue.Undefined, []);
+                        return JSValue.FromObject(ResolveValue(result).Then(new JSNativeFunction((_, _) => throw new JSException(reason))));
                     })
                 );
             }
             return JSValue.Undefined;
         }, 1);
     }
+
+    /// <summary>Promise.resolve(value): a promise is returned as it is, anything else is wrapped</summary>
+    private static JSPromise ResolveValue(JSValue value) => value.AsPromise() ?? Resolved(value);
 
     /// <summary>
     /// Promise.resolve(value)
