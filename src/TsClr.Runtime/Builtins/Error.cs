@@ -35,7 +35,7 @@ public class Error : JSObject
         }
 
         // Store as own properties so CopyProperties works for subclass super() calls
-        SyncOwnProperties();
+        SyncOwnProperties(args.Length > 0 && !args[0].IsUndefined);
     }
 
     protected Error(string name, JSValue[] args)
@@ -50,7 +50,7 @@ public class Error : JSObject
             if (!cause.IsNullOrUndefined) Cause = cause;
         }
 
-        SyncOwnProperties();
+        SyncOwnProperties(args.Length > 0 && !args[0].IsUndefined);
     }
 
     /// <summary>
@@ -58,11 +58,16 @@ public class Error : JSObject
     /// when a user-defined class extends Error and calls super().
     /// </summary>
     [JSIgnore]
-    private void SyncOwnProperties()
+    private void SyncOwnProperties(bool hasMessage)
     {
-        // Not enumerable, as in the language (Object.keys(error) and JSON.stringify(error) do not list them)
+        // Not enumerable, as in the language (Object.keys(error) and JSON.stringify(error) do not list them). The message
+        // is an own property only when one was given (§20.5.1.1): without it a class that extends Error can supply a
+        // message getter on its prototype, as zod 3's ZodError does
         foreach (var (key, value) in new[] { ("name", Name), ("message", Message), ("stack", Stack) })
+        {
+            if (key == "message" && !hasMessage) continue;
             DefineOwnProperty(key, PropertyDescriptor.Data(JSValue.FromString(value), writable: true, enumerable: false, configurable: true));
+        }
     }
 
     /// <summary>Error.prototype.toString (§20.5.3.4): reads name and message from this, so it works on a subclass instance too</summary>
