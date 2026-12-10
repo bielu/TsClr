@@ -16,88 +16,184 @@ public static class Json
     public static JSValue StringifyExport(JSValue[] args)
     {
         if (args.Length == 0) return JSValue.Undefined;
-        var value = args[0];
-        var result = Stringify(value);
-        if (result == null) return JSValue.Undefined;
-        return new JSString(result);
+        var state = new StringifyState();
+        var replacer = args.Length > 1 ? args[1] : JSValue.Undefined;
+        if (replacer.IsCallable)
+        {
+            state.ReplacerFunction = replacer;
+        }
+        else if (replacer.AsArray() is { } list)
+        {
+            // Only these keys, once each, in this order
+            state.PropertyList = new List<string>();
+            for (var i = 0; i < list.ArrayLength; i++)
+            {
+                var item = list.GetIndex(i);
+                string? name = null;
+                if (item.Type == JSType.String) name = item.AsString();
+                else if (item.Type == JSType.Number) name = item.ToStringJS();
+                else if (item.Type == JSType.Object && item.AsObject() is { } wrapper && wrapper.HasInternalSlot("[[PrimitiveValue]]"))
+                    name = item.ToStringJS();
+                if (name != null && !state.PropertyList.Contains(name)) state.PropertyList.Add(name);
+            }
+        }
+
+        var space = args.Length > 2 ? args[2] : JSValue.Undefined;
+        if (space.Type == JSType.Object && space.AsObject() is { } boxed && boxed.HasInternalSlot("[[PrimitiveValue]]"))
+            space = space.ToNumber() is var n && !double.IsNaN(n) && JSValueIsNumberWrapper(space) ? JSValue.FromDouble(n) : JSValue.FromString(space.ToStringJS());
+        if (space.Type == JSType.Number)
+            state.Gap = new string(' ', (int)System.Math.Max(0, System.Math.Min(10, System.Math.Truncate(space.AsNumber()))));
+        else if (space.Type == JSType.String)
+            state.Gap = space.AsString().Length > 10 ? space.AsString()[..10] : space.AsString();
+
+        var wrapperHolder = Environment.Realm.Current.CreateObject();
+        wrapperHolder.TsClrSet("", args[0]);
+        var result = SerializeProperty(state, wrapperHolder, "", args[0]);
+        return result == null ? JSValue.Undefined : new JSString(result);
+    }
+
+    private static bool JSValueIsNumberWrapper(JSValue value) => value.AsObject()?.GetInternalSlot<object>("[[PrimitiveValue]]") is JSValue { Type: JSType.Number };
+
+    private sealed class StringifyState
+    {
+        public JSValue ReplacerFunction;
+        public List<string>? PropertyList;
+        public string Gap = "";
+        public string Indent = "";
+        public readonly List<JSObject> Stack = new();
+    }
+
+    // ES §25.5.2.2 SerializeJSONProperty; null means undefined (the property is left out)
+    private static string? SerializeProperty(StringifyState state, JSObject holder, string key, JSValue value)
+    {
+        if (value.Type == JSType.Object || value.Type == JSType.BigInt)
+        {
+            var toJson = JSValue.GetProp(value, "toJSON");
+            if (toJson.IsCallable) value = JSValue.CallFunc(toJson, value, new[] { JSValue.FromString(key) });
+        }
+
+        if (state.ReplacerFunction.IsCallable)
+            value = JSValue.CallFunc(state.ReplacerFunction, JSValue.FromObject(holder), new[] { JSValue.FromString(key), value });
+
+        if (value.Type == JSType.Object && value.AsObject() is { } wrapper && wrapper.HasInternalSlot("[[PrimitiveValue]]"))
+        {
+            var primitive = wrapper.GetInternalSlot<object>("[[PrimitiveValue]]");
+            if (primitive is JSValue p && p.Type is JSType.Number or JSType.String or JSType.Boolean)
+                value = p.Type == JSType.Number ? JSValue.FromDouble(value.ToNumber()) : p.Type == JSType.String ? JSValue.FromString(value.ToStringJS()) : p;
+        }
+
+        switch (value.Type)
+        {
+            case JSType.Null: return "null";
+            case JSType.Boolean: return value.ToBoolean() ? "true" : "false";
+            case JSType.String: return EscapeString(value.AsString());
+            case JSType.Number:
+                var num = value.AsNumber();
+                return double.IsNaN(num) || double.IsInfinity(num) ? "null" : value.ToStringJS();
+            case JSType.BigInt: throw new JSTypeError("Do not know how to serialize a BigInt");
+            case JSType.Object when !value.IsCallable:
+                return value.AsObject() is JSArray or { } && value.AsArray() != null
+                    ? SerializeArray(state, value.AsArray()!)
+                    : SerializeObject(state, value.AsObject()!);
+            default: return null; // undefined, symbols and functions
+        }
+    }
+
+    private static void Enter(StringifyState state, JSObject obj)
+    {
+        if (state.Stack.Contains(obj)) throw new JSTypeError("Converting circular structure to JSON");
+        state.Stack.Add(obj);
+    }
+
+    private static string SerializeObject(StringifyState state, JSObject obj)
+    {
+        Enter(state, obj);
+        var stepback = state.Indent;
+        state.Indent += state.Gap;
+        var keys = state.PropertyList ?? obj.OwnPropertyEntries()
+            .Where(e => e.Value.Enumerable && !e.Key.StartsWith("@@sym:", StringComparison.Ordinal)).Select(e => e.Key).ToList();
+        var parts = new List<string>();
+        foreach (var key in keys)
+        {
+            var text = SerializeProperty(state, obj, key, obj.TsClrGet(key));
+            if (text == null) continue;
+            parts.Add(EscapeString(key) + (state.Gap.Length > 0 ? ": " : ":") + text);
+        }
+        string result;
+        if (parts.Count == 0) result = "{}";
+        else if (state.Gap.Length == 0) result = "{" + string.Join(",", parts) + "}";
+        else result = "{\n" + state.Indent + string.Join(",\n" + state.Indent, parts) + "\n" + stepback + "}";
+        state.Stack.RemoveAt(state.Stack.Count - 1);
+        state.Indent = stepback;
+        return result;
+    }
+
+    private static string SerializeArray(StringifyState state, JSArray arr)
+    {
+        Enter(state, arr);
+        var stepback = state.Indent;
+        state.Indent += state.Gap;
+        var parts = new List<string>();
+        for (var i = 0; i < arr.ArrayLength; i++)
+            parts.Add(SerializeProperty(state, arr, i.ToString(CultureInfo.InvariantCulture), arr.GetIndex(i)) ?? "null");
+        string result;
+        if (parts.Count == 0) result = "[]";
+        else if (state.Gap.Length == 0) result = "[" + string.Join(",", parts) + "]";
+        else result = "[\n" + state.Indent + string.Join(",\n" + state.Indent, parts) + "\n" + stepback + "]";
+        state.Stack.RemoveAt(state.Stack.Count - 1);
+        state.Indent = stepback;
+        return result;
     }
 
     [JSExport("parse")]
-    public static JSValue Parse(string text)
+    public static JSValue ParseExport(JSValue[] args)
     {
+        var text = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        JSValue result;
         try
         {
-            using var doc = JsonDocument.Parse(text);
-            return ConvertJsonElement(doc.RootElement);
+            using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 10000 });
+            result = ConvertJsonElement(doc.RootElement);
         }
-        catch (JsonException)
+        catch (JsonException e)
         {
-            throw new JSException(JSValue.FromString("SyntaxError: Unexpected token in JSON"));
+            throw new JSSyntaxError($"Unexpected token in JSON: {e.Message}");
         }
+
+        if (args.Length > 1 && args[1].IsCallable)
+        {
+            var root = Environment.Realm.Current.CreateObject();
+            root.TsClrSet("", result);
+            return Revive(args[1], root, "");
+        }
+        return result;
     }
 
-    private static string? Stringify(JSValue value)
+    // ES §25.5.1.1 InternalizeJSONProperty
+    private static JSValue Revive(JSValue reviver, JSObject holder, string key)
     {
-        if (value.IsNullOrUndefined)
+        var value = holder.TsClrGet(key);
+        if (value.Type == JSType.Object && value.AsObject() is { } obj)
         {
-            if (value.Type == JSType.Null) return "null";
-            return null; // undefined returns undefined from stringify
-        }
-
-        if (value.Type == JSType.Boolean)
-            return value.ToBoolean() ? "true" : "false";
-
-        if (value.Type == JSType.Number)
-        {
-            var num = value.AsNumber();
-            if (double.IsNaN(num) || double.IsInfinity(num))
-                return "null";
-            return num.ToString("G", CultureInfo.InvariantCulture);
-        }
-
-        if (value.Type == JSType.String)
-            return EscapeString(value.AsString());
-
-        if (value.AsArray() is { } arr)
-        {
-            var sb = new StringBuilder("[");
-            for (var i = 0; i < arr.ArrayLength; i++)
+            if (value.AsArray() is { } arr)
             {
-                if (i > 0) sb.Append(',');
-                var elem = Stringify(arr.GetIndex(i));
-                sb.Append(elem ?? "null");
+                for (var i = 0; i < arr.ArrayLength; i++)
+                {
+                    var name = i.ToString(CultureInfo.InvariantCulture);
+                    var revived = Revive(reviver, arr, name);
+                    if (revived.Type == JSType.Undefined) arr.TsClrDelete(name); else arr.TsClrSet(name, revived);
+                }
             }
-            sb.Append(']');
-            return sb.ToString();
-        }
-
-        if (value.IsCallable)
-            return null; // functions are omitted
-
-        if (value.Type == JSType.Object && value.AsObject() is JSObject obj)
-        {
-            var sb = new StringBuilder("{");
-            var first = true;
-            foreach (var entry in obj.OwnPropertyEntries())
+            else
             {
-                if (!entry.Value.Enumerable) continue;
-                var val = entry.Value.Value ?? JSValue.Undefined;
-                if (val.IsCallable || val.Type == JSType.Undefined) continue;
-
-                var stringified = Stringify(val);
-                if (stringified == null) continue;
-
-                if (!first) sb.Append(',');
-                first = false;
-                sb.Append(EscapeString(entry.Key));
-                sb.Append(':');
-                sb.Append(stringified);
+                foreach (var name in obj.OwnPropertyEntries().Where(e => e.Value.Enumerable).Select(e => e.Key).ToList())
+                {
+                    var revived = Revive(reviver, obj, name);
+                    if (revived.Type == JSType.Undefined) obj.TsClrDelete(name); else obj.TsClrSet(name, revived);
+                }
             }
-            sb.Append('}');
-            return sb.ToString();
         }
-
-        return null;
+        return JSValue.CallFunc(reviver, JSValue.FromObject(holder), new[] { JSValue.FromString(key), value });
     }
 
     private static string EscapeString(string s)
