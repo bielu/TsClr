@@ -113,6 +113,8 @@ export function compile(options: CompileOptions): CompileResult {
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     strict: !hasJsFiles, // Relax strict mode for JS files
+    // Without it TypeScript collapses number | null to number, and a nullable value is then emitted as a double (null read as 0)
+    strictNullChecks: true,
     noEmit: true,
     skipLibCheck: true,
     allowJs: true,
