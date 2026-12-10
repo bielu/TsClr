@@ -334,6 +334,18 @@ public class JSObject
                 if (desc.HasEnumerable) existing.Enumerable = desc.Enumerable;
                 if (desc.HasConfigurable) existing.Configurable = desc.Configurable;
             }
+            else if (!desc.IsAccessorDescriptor && existing.IsAccessorDescriptor && (desc.Value != null || desc.HasWritable))
+            {
+                // Converting accessor to data (§9.1.6.3 step 5.b): the getter and setter go; configurable and enumerable stay
+                // unless given; writable is false unless given. (zod's lazy properties replace a getter by its value this way.)
+                existing.Getter = null;
+                existing.Setter = null;
+                existing.Value = desc.Value ?? JSValue.Undefined;
+                existing.Writable = desc.HasWritable && desc.Writable;
+                existing.HasWritable = true;
+                if (desc.HasEnumerable) existing.Enumerable = desc.Enumerable;
+                if (desc.HasConfigurable) existing.Configurable = desc.Configurable;
+            }
             else
             {
                 if (desc.Value != null) existing.Value = desc.Value;
