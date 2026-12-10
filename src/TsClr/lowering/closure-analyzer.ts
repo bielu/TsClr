@@ -221,7 +221,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
         superCaptureName = stmt.superClass ? `$super_${stmt.name}` : null;
         const classScope = new Set([...outerScope, stmt.name, "this"]);
         if (stmt.constructor) {
-          const ctorScope = new Set([...classScope, "arguments", ...stmt.constructor.params.map(p => p.name)]);
+          const ctorScope = new Set([...classScope, "arguments", "$newTarget", ...stmt.constructor.params.map(p => p.name)]);
           for (const s of stmt.constructor.body) collectDeclarations(s, ctorScope);
           // The constructor's own parameters and locals shadow module names for the closures inside it
           walkStatementsForFunctions(stmt.constructor.body, ctorScope, mld, withOwnLocals(pp, stmt.constructor.params, stmt.constructor.body));

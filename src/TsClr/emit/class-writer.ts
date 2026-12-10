@@ -6,7 +6,7 @@
 import type { IRClassDecl } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSRT, FUNC3, CLOSURE_ENV } from "./constants";
+import { JSV, JSOBJ, JSRT, JSFN, FUNC3, CLOSURE_ENV } from "./constants";
 import { EmitState, expectedArgumentCount, referencesArguments } from "./emit-state";
 import { findCapturedVars } from "./closure-analysis";
 import { rewriteSuperCalls, rewriteSuperPropertyAccess, bodyHasSuperInArrows } from "./super-rewriter";
@@ -50,6 +50,11 @@ export class ClassWriter {
       this.s.emitWrapObject();
       this.s.storeLocal("this");
 
+      // new.target: what `new` was applied to (arrows in the constructor capture it from here)
+      this.s.addLocal("$newTarget", JSV);
+      this.s.w.emit(`ldsfld ${JSV} ${JSFN}::CurrentNewTarget`);
+      this.s.storeLocal("$newTarget");
+
       // Make the class name accessible inside the constructor (named class expression self-reference)
       this.s.addLocal(cls.name, JSV);
       this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
@@ -87,6 +92,12 @@ export class ClassWriter {
         for (const prop of cls.properties) {
           if (prop.init) findCapturedVars([{ kind: "ExpressionStmt", expression: prop.init } as any], this.s.capturedVars);
         }
+        // An arrow that reads new.target takes it from the constructor's (the capture analysis does not know the name)
+        const mentionsNewTarget = (nodes: unknown) => JSON.stringify(nodes).includes('"$newTarget"');
+        if (!this.s.capturedVars.has("$newTarget")
+            && (mentionsNewTarget(cls.constructor?.body ?? []) || cls.properties.some(p => p.init && mentionsNewTarget(p.init)))) {
+          this.s.capturedVars.set("$newTarget", this.s.capturedVars.size);
+        }
         // If arrows capture super(), also capture $superCalled for the double-call guard
         if (needsSuperCalledCapture && !this.s.capturedVars.has("$superCalled")) {
           this.s.capturedVars.set("$superCalled", this.s.capturedVars.size);
@@ -121,6 +132,10 @@ export class ClassWriter {
             if (this.s.capturedVars.has(p.name)) {
               this.s.syncVarToEnv(p.name);
             }
+          }
+          // Sync $newTarget to env if an arrow in the constructor uses new.target
+          if (this.s.capturedVars.has("$newTarget")) {
+            this.s.syncVarToEnv("$newTarget");
           }
           // Sync $superCalled to env if captured
           if (needsSuperCalledCapture && this.s.capturedVars.has("$superCalled")) {
