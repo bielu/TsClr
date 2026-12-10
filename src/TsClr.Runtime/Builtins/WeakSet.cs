@@ -10,26 +10,27 @@ namespace TsClr.Runtime.Builtins;
 [JSExport("WeakSet")]
 public class WeakSet : JSObject
 {
-    private readonly HashSet<int> _store = new();
+    // Keyed by the object itself (weakly): a hash code of the boxed value never matched, and two objects can share a hash code
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<JSObject, object> _store = new();
 
     public WeakSet Add(JSValue[] args)
     {
         if (args.Length == 0 || args[0].Type != JSType.Object)
             throw new JSTypeError("Invalid value used in weak set");
-        _store.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(args[0]));
+        _store.AddOrUpdate(args[0].AsObject()!, this);
         return this;
     }
 
     public bool Has(JSValue[] args)
     {
         if (args.Length == 0 || args[0].Type != JSType.Object) return false;
-        return _store.Contains(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(args[0]));
+        return _store.TryGetValue(args[0].AsObject()!, out _);
     }
 
     [JSExport("delete")]
     public bool Remove(JSValue[] args)
     {
         if (args.Length == 0 || args[0].Type != JSType.Object) return false;
-        return _store.Remove(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(args[0]));
+        return _store.Remove(args[0].AsObject()!);
     }
 }
