@@ -480,7 +480,8 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       },
     };
 
-    if (call.callee.kind === "Identifier" && runtimeHelpers[call.callee.name]) {
+    // an own key only: a function named hasOwnProperty, toString or valueOf would otherwise find Object.prototype's method here and emit nothing
+    if (call.callee.kind === "Identifier" && Object.prototype.hasOwnProperty.call(runtimeHelpers, call.callee.name)) {
       runtimeHelpers[call.callee.name]();
       return;
     }
