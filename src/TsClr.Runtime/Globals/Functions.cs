@@ -25,24 +25,67 @@ public static class Functions
     [JSExport("isFinite")]
     public static bool IsFinite(double x) => !double.IsNaN(x) && !double.IsInfinity(x);
 
+    private static bool IsJsWhiteSpace(char c) => char.IsWhiteSpace(c) || c == '﻿';
+
+    /// <summary>ES §19.2.5 parseInt: the longest run of digits of the radix, after an optional sign and (for radix 16) 0x</summary>
     [JSExport("parseInt")]
     public static double ParseInt(string str, double radix = 0)
     {
-        str = str.Trim();
-        var r = (int)radix;
-        if (r == 0) r = 10;
-        if (r is < 2 or > 36) return double.NaN;
-        try { return Convert.ToInt64(str, r); }
-        catch { return double.NaN; }
+        var i = 0;
+        while (i < str.Length && IsJsWhiteSpace(str[i])) i++;
+        var negative = false;
+        if (i < str.Length && (str[i] == '+' || str[i] == '-')) { negative = str[i] == '-'; i++; }
+        var r = double.IsNaN(radix) || double.IsInfinity(radix) ? 0 : (int)(long)System.Math.Truncate(radix);
+        var stripPrefix = true;
+        if (r != 0)
+        {
+            if (r is < 2 or > 36) return double.NaN;
+            if (r != 16) stripPrefix = false;
+        }
+        else r = 10;
+        if (stripPrefix && i + 1 < str.Length && str[i] == '0' && (str[i + 1] == 'x' || str[i + 1] == 'X')) { i += 2; r = 16; }
+        var start = i;
+        double value = 0;
+        for (; i < str.Length; i++)
+        {
+            var c = str[i];
+            var digit = c is >= '0' and <= '9' ? c - '0' : c is >= 'a' and <= 'z' ? c - 'a' + 10 : c is >= 'A' and <= 'Z' ? c - 'A' + 10 : 99;
+            if (digit >= r) break;
+            value = value * r + digit;
+        }
+        if (i == start) return double.NaN;
+        return negative ? -value : value;
     }
 
+    /// <summary>ES §19.2.4 parseFloat: the longest prefix that reads as a decimal number (so "-1e" is -1 and "1.5px" is 1.5)</summary>
     [JSExport("parseFloat")]
     public static double ParseFloat(string str)
     {
-        str = str.Trim();
-        if (double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var result))
-            return result;
-        return double.NaN;
+        var i = 0;
+        while (i < str.Length && IsJsWhiteSpace(str[i])) i++;
+        var start = i;
+        if (i < str.Length && (str[i] == '+' || str[i] == '-')) i++;
+        if (string.CompareOrdinal(str, i, "Infinity", 0, 8) == 0)
+            return str[start] == '-' ? double.NegativeInfinity : double.PositiveInfinity;
+        var digits = 0;
+        while (i < str.Length && str[i] is >= '0' and <= '9') { i++; digits++; }
+        if (i < str.Length && str[i] == '.')
+        {
+            var afterPoint = i + 1;
+            var fraction = 0;
+            while (afterPoint < str.Length && str[afterPoint] is >= '0' and <= '9') { afterPoint++; fraction++; }
+            if (digits > 0 || fraction > 0) { i = afterPoint; digits += fraction; }
+        }
+        if (digits == 0) return double.NaN;
+        if (i < str.Length && (str[i] == 'e' || str[i] == 'E'))
+        {
+            var j = i + 1;
+            if (j < str.Length && (str[j] == '+' || str[j] == '-')) j++;
+            var exponent = j;
+            while (j < str.Length && str[j] is >= '0' and <= '9') j++;
+            if (j > exponent) i = j; // an exponent with no digits is left out
+        }
+        return double.Parse(str.AsSpan(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
     [JSExport("encodeURIComponent")]

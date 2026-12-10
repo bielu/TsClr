@@ -102,6 +102,10 @@ public class ObjectStatics : ICreatePrototype
         return result;
     }
 
+    /// <summary>The value of an own property as [[Get]] gives it: an accessor is called, not read as the empty value it stores</summary>
+    private static JSValue ValueOf(JSObject owner, KeyValuePair<string, PropertyDescriptor> entry)
+        => entry.Value.IsAccessorDescriptor ? owner.TsClrGet(entry.Key) : entry.Value.Value ?? JSValue.Undefined;
+
     public static JSValue Values(JSValue _, JSValue[] args)
     {
         var obj = args.Length > 0 ? args[0] : JSValue.Undefined;
@@ -115,7 +119,7 @@ public class ObjectStatics : ICreatePrototype
         {
             if (entry.Key.StartsWith("@@sym:")) continue;
             if (entry.Value.Enumerable)
-                result.Push(entry.Value.Value ?? JSValue.Undefined);
+                result.Push(ValueOf(jsObj, entry));
         }
         return result;
     }
@@ -136,7 +140,7 @@ public class ObjectStatics : ICreatePrototype
             {
                 var pair = realm.CreateArray();
                 pair.Push(JSValue.FromString(entry.Key));
-                pair.Push(entry.Value.Value ?? JSValue.Undefined);
+                pair.Push(ValueOf(jsObj, entry));
                 result.Push(pair);
             }
         }
@@ -164,8 +168,7 @@ public class ObjectStatics : ICreatePrototype
                 {
                     if (entry.Value.Enumerable)
                     {
-                        targetObj.TsClrSet(entry.Key,
-                            entry.Value.Value ?? JSValue.Undefined);
+                        targetObj.TsClrSet(entry.Key, ValueOf(srcObj, entry));
                     }
                 }
             }

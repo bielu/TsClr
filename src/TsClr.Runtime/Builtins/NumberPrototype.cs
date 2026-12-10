@@ -116,20 +116,8 @@ public static class NumberStatics
         return Math.Abs(num) <= 9007199254740991.0;
     }
 
-    public static double ParseFloat(string str)
-    {
-        var trimmed = str.Trim();
-        return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var result)
-            ? result : double.NaN;
-    }
+    public static double ParseFloat(string str) => Globals.Functions.ParseFloat(str);
 
     public static double ParseInt(JSValue[] args)
-    {
-        var str = (args.Length > 0 ? args[0].ToStringJS() : "").Trim();
-        var radix = args.Length > 1 ? (int)args[1].ToNumber() : 0;
-        if (radix == 0) radix = 10;
-        if (radix is < 2 or > 36) return double.NaN;
-        try { return Convert.ToInt64(str, radix); }
-        catch { return double.NaN; }
-    }
+        => Globals.Functions.ParseInt(args.Length > 0 ? args[0].ToStringJS() : "undefined", args.Length > 1 ? args[1].ToNumber() : 0);
 }

@@ -9,6 +9,12 @@ public class JSArray : JSObject
 {
     private readonly List<JSValue> _elements;
 
+    // Indices with no element (after delete, or past the end when a longer index is written): they read as undefined,
+    // but are not own properties, so they are not listed by Object.keys or for-in, and `in` is false
+    private HashSet<int>? _holes;
+
+    private bool IsHole(int index) => _holes != null && _holes.Contains(index);
+
     /// <summary>Set by Object.freeze: the elements and length can no longer be written or deleted.</summary>
     public bool ElementsFrozen { get; set; }
 
@@ -92,8 +98,8 @@ public class JSArray : JSObject
         if (key == "length")
         {
             var newLen = (int)value.ToNumber();
-            while (_elements.Count > newLen) _elements.RemoveAt(_elements.Count - 1);
-            while (_elements.Count < newLen) _elements.Add(JSValue.Undefined);
+            while (_elements.Count > newLen) { _elements.RemoveAt(_elements.Count - 1); _holes?.Remove(_elements.Count); }
+            while (_elements.Count < newLen) { (_holes ??= new()).Add(_elements.Count); _elements.Add(JSValue.Undefined); }
             return true;
         }
 
@@ -110,20 +116,24 @@ public class JSArray : JSObject
     public override string[] OwnPropertyKeys()
     {
         var others = base.OwnPropertyKeys();
-        var keys = new string[_elements.Count + 1 + others.Length];
-        for (var i = 0; i < _elements.Count; i++) keys[i] = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        keys[_elements.Count] = "length";
-        others.CopyTo(keys, _elements.Count + 1);
-        return keys;
+        var keys = new List<string>(_elements.Count + 1 + others.Length);
+        for (var i = 0; i < _elements.Count; i++)
+            if (!IsHole(i)) keys.Add(i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        keys.Add("length");
+        keys.AddRange(others);
+        return keys.ToArray();
     }
 
     /// <summary>The same, with the descriptors; Object.values, Object.entries and spread read these</summary>
     public override IEnumerable<KeyValuePair<string, PropertyDescriptor>> OwnPropertyEntries()
     {
         for (var i = 0; i < _elements.Count; i++)
+        {
+            if (IsHole(i)) continue;
             yield return new KeyValuePair<string, PropertyDescriptor>(
                 i.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 PropertyDescriptor.Data(_elements[i], writable: !ElementsFrozen, enumerable: true, configurable: !ElementsFrozen));
+        }
         yield return new KeyValuePair<string, PropertyDescriptor>(
             "length", PropertyDescriptor.Data(JSNumber.Create(_elements.Count), writable: !ElementsFrozen, enumerable: false, configurable: false));
         foreach (var entry in base.OwnPropertyEntries()) yield return entry;
@@ -134,6 +144,7 @@ public class JSArray : JSObject
     {
         if (uint.TryParse(key, out var index) && index < (uint)_elements.Count)
         {
+            if (IsHole((int)index)) return null;
             return PropertyDescriptor.Data(_elements[(int)index], writable: !ElementsFrozen, enumerable: true, configurable: !ElementsFrozen);
         }
         if (key == "length")
@@ -145,9 +156,9 @@ public class JSArray : JSObject
 
     public void SetIndex(int index, JSValue value)
     {
-        while (_elements.Count <= index)
-            _elements.Add(JSValue.Undefined);
-        _elements[index] = value;
+        while (_elements.Count < index) { (_holes ??= new()).Add(_elements.Count); _elements.Add(JSValue.Undefined); }
+        if (_elements.Count == index) _elements.Add(value);
+        else { _elements[index] = value; _holes?.Remove(index); }
     }
 
     public JSValue GetIndex(int index)
@@ -160,7 +171,7 @@ public class JSArray : JSObject
         return JSValue.Undefined;
     }
 
-    public void ClearElements() => _elements.Clear();
+    public void ClearElements() { _elements.Clear(); _holes = null; }
     public void Push(JSValue value) => _elements.Add(value);
 
     public JSValue Pop()
@@ -172,7 +183,39 @@ public class JSArray : JSObject
         
         var val = _elements[^1];
         _elements.RemoveAt(_elements.Count - 1);
+        _holes?.Remove(_elements.Count);
         return val;
+    }
+
+    /// <summary>False for an index that has no element: forEach, map and the others skip these</summary>
+    public bool HasElement(int index) => index >= 0 && index < _elements.Count && !IsHole(index);
+
+    /// <summary>Adds an index with no element (what map gives for one in its source)</summary>
+    public void PushHole()
+    {
+        (_holes ??= new()).Add(_elements.Count);
+        _elements.Add(JSValue.Undefined);
+    }
+
+    public override bool TsClrDelete(JSValue propertyKey)
+    {
+        var key = ToPropertyKey(propertyKey);
+        if (uint.TryParse(key, out var index) && index < (uint)_elements.Count)
+        {
+            if (ElementsFrozen) return false;
+            _elements[(int)index] = JSValue.Undefined;
+            (_holes ??= new()).Add((int)index);
+            return true;
+        }
+        return base.TsClrDelete(propertyKey);
+    }
+
+    public override bool TsClrHas(JSValue propertyKey) => TsClrHas(ToPropertyKey(propertyKey));
+
+    public override bool TsClrHas(string key)
+    {
+        if (uint.TryParse(key, out var index)) return index < (uint)_elements.Count ? !IsHole((int)index) : base.TsClrHas(key);
+        return key == "length" || base.TsClrHas(key);
     }
 
     public override string ToStringJS() => string.Join(",", _elements.Select(e => e.ToStringJS()));

@@ -158,7 +158,10 @@ public class ArrayPrototype : ICreatePrototype
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         var callbackThis = args.Length > 1 ? args[1] : JSValue.Undefined;
         for (var i = 0; i < arr.ArrayLength; i++)
+        {
+            if (!arr.HasElement(i)) continue;
             callback.Call(callbackThis, arr.GetIndex(i), JSValue.FromDouble(i), arr);
+        }
         return JSValue.Undefined;
     }
 
@@ -171,6 +174,7 @@ public class ArrayPrototype : ICreatePrototype
         var result = Realm.Current.CreateArray();
         for (var i = 0; i < arr.ArrayLength; i++)
         {
+            if (!arr.HasElement(i)) { result.PushHole(); continue; }
             var mapped = callback.Call(callbackThis, arr.GetIndex(i), JSValue.FromDouble(i), arr);
             result.Push(mapped);
         }
@@ -186,6 +190,7 @@ public class ArrayPrototype : ICreatePrototype
         var result = Realm.Current.CreateArray();
         for (var i = 0; i < arr.ArrayLength; i++)
         {
+            if (!arr.HasElement(i)) continue;
             var elem = arr.GetIndex(i);
             var keep = callback.Call(callbackThis, elem, JSValue.FromDouble(i), arr);
             if (keep.ToBoolean()) result.Push(elem);
@@ -214,8 +219,11 @@ public class ArrayPrototype : ICreatePrototype
         }
 
         for (var i = startIdx; i < arr.ArrayLength; i++)
+        {
+            if (!arr.HasElement(i)) continue;
             accumulator = callback.Call(JSValue.Undefined,
                 accumulator, arr.GetIndex(i), JSValue.FromDouble(i), arr);
+        }
 
         return accumulator;
     }
@@ -294,7 +302,7 @@ public class ArrayPrototype : ICreatePrototype
         var arr = AsArray(thisArg);
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         for (var i = 0; i < arr.ArrayLength; i++)
-            if (callback.Call(JSValue.Undefined, arr.GetIndex(i), JSValue.FromDouble(i), arr).ToBoolean())
+            if (arr.HasElement(i) && callback.Call(JSValue.Undefined, arr.GetIndex(i), JSValue.FromDouble(i), arr).ToBoolean())
                 return JSValue.True;
         return JSValue.False;
     }
@@ -305,7 +313,7 @@ public class ArrayPrototype : ICreatePrototype
         var arr = AsArray(thisArg);
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         for (var i = 0; i < arr.ArrayLength; i++)
-            if (!callback.Call(JSValue.Undefined, arr.GetIndex(i), JSValue.FromDouble(i), arr).ToBoolean())
+            if (arr.HasElement(i) && !callback.Call(JSValue.Undefined, arr.GetIndex(i), JSValue.FromDouble(i), arr).ToBoolean())
                 return JSValue.False;
         return JSValue.True;
     }
