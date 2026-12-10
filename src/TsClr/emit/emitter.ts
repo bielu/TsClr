@@ -13,7 +13,10 @@ import { FunctionWriter } from "./function-writer";
 import { AssemblyWriter } from "./assembly-writer";
 
 export interface EmitResult {
-  il: string;
+  /** The assembly as text, joined when read */
+  readonly il: string;
+  /** The same, one line each, never joined */
+  readonly ilLines: readonly string[];
   assemblyName: string;
 }
 
@@ -64,6 +67,12 @@ export class CILEmitter {
     }
 
     this.assemblyWriter.emitEntryPoint();
-    return { il: this.s.w.toString(), assemblyName: this.s.assemblyName };
+    const writer = this.s.w;
+    return {
+      // Joined only when read: the text of a large SDK is close to the longest string the engine can hold
+      get il() { return writer.toString(); },
+      ilLines: writer.getLines(),
+      assemblyName: this.s.assemblyName,
+    };
   }
 }

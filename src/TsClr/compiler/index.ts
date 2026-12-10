@@ -55,12 +55,32 @@ function sanitizeModuleName(name: string): string {
 }
 
 export interface CompileResult {
-  il: string;
+  /** The assembly as text, joined when read (for a very large one write ilLines with writeIl instead) */
+  readonly il: string;
+  /** The same, one line each, never joined */
+  readonly ilLines: readonly string[];
   assemblyName: string;
   modules: IRModule[];
   diagnostics: string[];
   /** Generated tsclr.imports.json content */
   importsJson: string;
+}
+
+/**
+ * Writes the assembly text to a file in pieces. The text of a large SDK is close to the longest string the engine can hold,
+ * so `result.il` may throw (RangeError: Invalid string length) where this does not.
+ */
+export function writeIl(file: string, result: Pick<CompileResult, "ilLines">): void {
+  const fd = fs.openSync(file, "w");
+  try {
+    const lines = result.ilLines;
+    const piece = 50000;
+    for (let i = 0; i < lines.length; i += piece) {
+      fs.writeSync(fd, lines.slice(i, i + piece).join("\n") + "\n");
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** TSCLR_TIMING=1 prints where the time of a compile goes, to stderr */
@@ -188,7 +208,8 @@ export function compile(options: CompileOptions): CompileResult {
   reportTimings(performance.now() - compileStart);
 
   return {
-    il: result.il,
+    get il() { return result.il; },
+    ilLines: result.ilLines,
     assemblyName: result.assemblyName,
     modules,
     diagnostics,

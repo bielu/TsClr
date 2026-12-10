@@ -41,6 +41,11 @@ export class ILWriter {
   toString(): string {
     return this.lines.join("\n") + "\n";
   }
+
+  /** The lines as they are, for a caller that writes them out in pieces: a very large assembly does not fit one string */
+  getLines(): readonly string[] {
+    return this.lines;
+  }
 }
 
 /** Escape a string for CIL string literals */
