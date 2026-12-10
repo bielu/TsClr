@@ -255,6 +255,8 @@ export class AssemblyWriter {
     this.s.localCount = 0;
     this.s.currentLocals = [];
     this.s.staticNumberLocals = new Set();
+    // The const names of one module must not reach the next (a class field initializer in a later module assigned to a `let` of the same name threw)
+    this.s.constLocals = new Set();
     this.s.isInModuleInit = true; // Set before prescan so module vars don't get locals
 
     for (const stmt of mod.body) {

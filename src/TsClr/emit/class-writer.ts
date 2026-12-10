@@ -22,7 +22,11 @@ export class ClassWriter {
   emitClassAsFunction(cls: IRClassDecl): void {
     const ctorParams = cls.constructor?.params ?? [];
 
+    // The constructor is a function of its own: the const names of whatever was emitted before it (the module's init, another
+    // module) are not consts here, and a field initializer may assign to a `let` of the same name
+    const savedConstLocals = this.s.constLocals;
     const { bodyLines } = this.s.emitWithDeferredBody(() => {
+      this.s.constLocals = new Set();
       this.s.locals = new Map();
       this.s.localCount = 0;
       this.s.currentLocals = [];
@@ -214,6 +218,7 @@ export class ClassWriter {
     // Write the method with header (deferred pattern)
     const sig = `.method public hidebysig static ${JSV}\n  ${sanitizeName("$new_" + cls.name)}(${JSV} 'thisArg', ${JSV}[] 'args') cil managed`;
     this.s.emitMethodWithBody(sig, bodyLines);
+    this.s.constLocals = savedConstLocals;
 
     // Also emit a JSFunction constructor wrapper
     this.s.w.emit(`.method public hidebysig static ${JSV}`);
