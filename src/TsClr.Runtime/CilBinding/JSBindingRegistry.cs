@@ -622,7 +622,17 @@ public static class JSBindingRegistry
             nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
         }
 
-        var backing = constructorInfo.Invoke(nativeArgs);
+        // A constructor that throws a JS error (new URL("bad")) arrives wrapped by reflection; the script has to see the error itself
+        object backing;
+        try
+        {
+            backing = constructorInfo.Invoke(nativeArgs);
+        }
+        catch (System.Reflection.TargetInvocationException e) when (e.InnerException is JSException inner)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();
+            throw;
+        }
 
         // JSObject subclasses ARE the JS object — no wrapper needed
         if (backing is JSObject jsObj)
