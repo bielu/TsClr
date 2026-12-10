@@ -381,6 +381,19 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       }
     }
 
+    // import("x") of a module that is part of the compilation: run it if it has not run, hand out its namespace in a settled promise
+    if (call.callee.kind === "Identifier" && call.callee.name === "$dynamicImport" && first?.kind === "Literal") {
+      const linked = this.s.requireTargets.get("\0import:" + String(first.value));
+      if (linked && !linked.commonJs) {
+        this.s.w.emit(`call void ${linked.moduleClass}::'$Initialize'()`);
+        this.s.w.emit(`call ${JSV} ${linked.moduleClass}::${sanitizeName("$GetExport$*")}()`);
+        this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::ResolvedPromise(${JSV})`);
+      } else {
+        this.emit(call.args[1]); // not part of the compilation: the promise that rejects
+      }
+      return;
+    }
+
     // Runtime helper dispatch — map of $runtime_xxx names to emitters
     const runtimeHelpers: Record<string, () => void> = {
       "$runtime_keys": () => {

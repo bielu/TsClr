@@ -23,11 +23,16 @@ export const dynamicImportLowerer: ExpressionLowerer = {
       kind: "BinaryOp", op: "+", strategy: DYNAMIC, left: text(DYNAMIC_IMPORT_MESSAGE + ": "), right: specifier,
     };
     const promise = global("Promise");
-    return {
+    const rejected: IRExpression = {
       kind: "Call", strategy: DYNAMIC, thisArg: promise,
       callee: { kind: "PropertyAccess", object: promise, property: "reject", strategy: DYNAMIC },
       args: [{ kind: "New", callee: global("Error"), args: [message], strategy: DYNAMIC }],
     };
+    // import("x") with a literal can be bound to a module of the compilation once the modules are linked; until then the rejection stands
+    if (specifier.kind === "Literal" && typeof specifier.value === "string") {
+      return { kind: "Call", callee: global("$dynamicImport"), thisArg: null, args: [specifier, rejected], strategy: DYNAMIC };
+    }
+    return rejected;
   },
 };
 

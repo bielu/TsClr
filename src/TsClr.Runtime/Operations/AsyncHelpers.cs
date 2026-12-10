@@ -15,6 +15,9 @@ public static class AsyncHelpers
     /// If it's a thenable (has .then), calls .then synchronously.
     /// Otherwise returns the value as-is.
     /// </summary>
+    /// <summary>A promise that is already fulfilled with the value (a linked import() of a module that has run)</summary>
+    public static JSValue ResolvedPromise(JSValue value) => JSValue.FromObject(JSPromise.Resolved(value));
+
     public static JSValue AwaitSync(JSValue value)
     {
         // Real JSPromise — check if already resolved
