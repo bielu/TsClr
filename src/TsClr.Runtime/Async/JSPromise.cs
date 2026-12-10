@@ -16,6 +16,18 @@ public class JSPromise : JSObject
 
     public enum PromiseState { Pending, Fulfilled, Rejected }
     public PromiseState State { get; internal set; } = PromiseState.Pending;
+
+    // Reactions wait here while the promise is pending and are queued as microtasks the moment it settles (§27.2.1.4),
+    // so a reaction runs one tick after the settling, as in Node
+    private List<Action>? _reactions;
+
+    private void FlushReactions()
+    {
+        var reactions = _reactions;
+        _reactions = null;
+        if (reactions == null) return;
+        foreach (var reaction in reactions) reaction();
+    }
     public JSValue? ResultValue { get; internal set; }
 
     /// <summary>
@@ -62,10 +74,19 @@ public class JSPromise : JSObject
         // If value is a thenable, chain to it
         if (value.AsPromise() is { } otherPromise)
         {
-            otherPromise.Then(
+            if (ReferenceEquals(otherPromise, this))
+            {
+                Reject(new JSTypeError("Chaining cycle detected for promise").ErrorValue);
+                return;
+            }
+            // NewPromiseResolveThenableJob (§27.2.2.2): the then of the other promise is called from a microtask, so
+            // following a promise takes two ticks after it settles, not one
+            var loop = EventLoop.Current;
+            void Follow() => otherPromise.Then(
                 new JSNativeFunction((_, args) => { Resolve(args.Length > 0 ? args[0] : JSValue.Undefined); return JSValue.Undefined; }),
                 new JSNativeFunction((_, args) => { Reject(args.Length > 0 ? args[0] : JSValue.Undefined); return JSValue.Undefined; })
             );
+            if (loop != null) loop.EnqueueMicrotask(Follow); else Follow();
             return;
         }
 
@@ -110,6 +131,7 @@ public class JSPromise : JSObject
 
         State = PromiseState.Fulfilled;
         ResultValue = value;
+        FlushReactions();
         Tcs.TrySetResult(value);
     }
 
@@ -130,6 +152,7 @@ public class JSPromise : JSObject
         if (State != PromiseState.Pending) return;
         State = PromiseState.Rejected;
         ResultValue = reason;
+        FlushReactions();
         Tcs.TrySetException(new JSException(reason));
     }
 
@@ -205,19 +228,8 @@ public class JSPromise : JSObject
         }
         else
         {
-            // Pending — schedule when settled.
-            // Use the current SynchronizationContext so the continuation
-            // routes through the event loop's microtask queue.
-            var ctx = SynchronizationContext.Current;
-            if (ctx != null)
-            {
-                Tcs.Task.ContinueWith(_ => ScheduleCallback(),
-                    TaskScheduler.FromCurrentSynchronizationContext());
-            }
-            else
-            {
-                Tcs.Task.ContinueWith(_ => ScheduleCallback());
-            }
+            // Pending: queued as a microtask by whatever settles this promise
+            (_reactions ??= new()).Add(ScheduleCallback);
         }
 
         return next;
