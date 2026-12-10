@@ -114,7 +114,14 @@ export class LocalClassEmitter {
     const allLocalCaptures = this.buildLocalCaptures(hasSuperClass, superVarName, cls.name);
 
     // Build and emit constructor
-    const ctorFullBody = [...propInits, ...rewrittenBody];
+    // A derived class initialises its fields when super() returns, a base class before its body: otherwise a field
+    // the parent declares (with or without a value) overwrites the one a subclass gave it
+    let ctorFullBody: IRStatement[] = [...propInits, ...rewrittenBody];
+    if (hasSuperClass) {
+      const callsSuper = (stmt: IRStatement) => JSON.stringify(stmt).includes('"callee":{"kind":"Identifier","name":"super"');
+      const superAt = ctorBody.findIndex(callsSuper);
+      if (superAt >= 0) ctorFullBody = [...rewrittenBody.slice(0, superAt + 1), ...propInits, ...rewrittenBody.slice(superAt + 1)];
+    }
     const ctorCaptures = this.buildCtorCaptures(ctorFullBody, allLocalCaptures, superVarName);
     // Also include any captures detected by the closure analyzer (e.g., class self-name reference)
     if (cls.constructor?.closureCaptures) {
