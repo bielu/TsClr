@@ -15,10 +15,12 @@ namespace TsClr.Runtime.Builtins;
 [JSExport("Error")]
 public class Error : JSObject
 {
-    public string Name { get; set; }
-    public string Message { get; }
-    public string Stack { get; }
-    public JSValue Cause { get; } = JSValue.Undefined;
+    // Read by native code; the JS-visible name, message, stack and cause are own properties (SyncOwnProperties), and
+    // name and message also sit on the prototype as writable data properties, so these are not exported
+    [JSIgnore] public string Name { get; set; }
+    [JSIgnore] public string Message { get; }
+    [JSIgnore] public string Stack { get; }
+    [JSIgnore] public JSValue Cause { get; } = JSValue.Undefined;
 
     public Error(JSValue[] args)
     {
@@ -63,11 +65,19 @@ public class Error : JSObject
         TsClrSet("stack", Stack);
     }
 
-    [JSExport("toString")]
-    public string ErrorToString()
+    /// <summary>Error.prototype.toString (§20.5.3.4): reads name and message from this, so it works on a subclass instance too</summary>
+    [JSIgnore]
+    public static JSValue ToStringOf(JSValue thisArg, JSValue[] args)
     {
-        if (Message.Length == 0) return Name;
-        return $"{Name}: {Message}";
+        if (!thisArg.IsObject) throw new JSTypeError("Error.prototype.toString called on a non-object");
+        var obj = thisArg.AsObject();
+        var name = obj.TsClrGet("name");
+        var message = obj.TsClrGet("message");
+        var n = name.IsUndefined ? "Error" : name.ToStringJS();
+        var m = message.IsUndefined ? "" : message.ToStringJS();
+        if (n.Length == 0) return JSValue.FromString(m);
+        if (m.Length == 0) return JSValue.FromString(n);
+        return JSValue.FromString($"{n}: {m}");
     }
 
     // Error.isError(value) — static on the Error constructor

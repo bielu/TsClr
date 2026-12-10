@@ -469,6 +469,16 @@ public static class JSBindingRegistry
             proto.DefineMethod(jsName, invoker, method.GetParameters().Length);
         }
 
+        // An error's prototype: name and message as writable data properties (a class that extends it sets them), and a
+        // toString that reads them from this
+        if (typeof(Builtins.Error).IsAssignableFrom(type))
+        {
+            var errorName = type.GetCustomAttribute<JSExportAttribute>()?.Name ?? "Error";
+            proto.DefineOwnProperty("name", PropertyDescriptor.Data(JSValue.FromString(errorName), writable: true, enumerable: false, configurable: true));
+            proto.DefineOwnProperty("message", PropertyDescriptor.Data(JSValue.FromString(""), writable: true, enumerable: false, configurable: true));
+            if (type == typeof(Builtins.Error)) proto.DefineMethod("toString", Builtins.Error.ToStringOf, 0);
+        }
+
         // Install property getters
         foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
