@@ -73,14 +73,8 @@ public static class AsyncHelpers
         var thenProp = value.TsClrGet(new JSString("then"));
         if (thenProp.IsCallable)
         {
-            JSValue? extractedResult = null;
-            var extractFn = new JSNativeFunction((_, args) =>
-            {
-                extractedResult = args.Length > 0 ? args[0] : JSValue.Undefined;
-                return JSValue.Undefined;
-            });
-            thenProp.Call(value, [extractFn]);
-            return extractedResult ?? JSValue.Undefined;
+            // Followed as a promise would be: its then runs in a microtask and may settle later or reject
+            return AwaitSync(JSValue.FromObject(JSPromise.Resolved(value)));
         }
 
         // Not a thenable — return as-is

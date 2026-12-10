@@ -25,3 +25,16 @@ describe("an error and the classes that extend it", () => {
     expect((await compileAndRun(source, "test.ts", {}, { lowerAsync: true })).trim()).toBe(expected);
   }, 120000);
 });
+
+describe("the own properties of an error", () => {
+  it("name, message and stack are not enumerable, and a class that extends Error still gets them", async () => {
+    const o = await compileAndRun(`
+      class K extends Error { code = 7; }
+      function run() {
+        const e = new K("boom"), p = new Error("plain");
+        console.log(JSON.stringify(Object.keys(e)), JSON.stringify(p), e.message, e instanceof K, typeof e.stack);
+      }
+      run();`);
+    expect(o.trim()).toBe('["code"] {} boom true string');
+  }, 120000);
+});

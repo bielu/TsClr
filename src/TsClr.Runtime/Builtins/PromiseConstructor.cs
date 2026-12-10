@@ -115,7 +115,7 @@ public class PromiseConstructor : ICreatePrototype
         for (var i = 0; i < arr.ArrayLength; i++)
         {
             var idx = i;
-            var item = arr.GetIndex(i);
+            var item = JSPromise.Adopt(arr.GetIndex(i));
             if (item.AsPromise() is { } itemPromise)
             {
                 itemPromise.Then(
@@ -149,7 +149,7 @@ public class PromiseConstructor : ICreatePrototype
         {
             for (var i = 0; i < arr.ArrayLength; i++)
             {
-                var item = arr.GetIndex(i);
+                var item = JSPromise.Adopt(arr.GetIndex(i));
                 if (item.AsPromise() is { } itemPromise)
                 {
                     itemPromise.Then(
@@ -204,7 +204,7 @@ public class PromiseConstructor : ICreatePrototype
         for (var i = 0; i < arr.ArrayLength; i++)
         {
             var idx = i;
-            var item = arr.GetIndex(i);
+            var item = JSPromise.Adopt(arr.GetIndex(i));
             if (item.AsPromise() is { } itemPromise)
             {
                 itemPromise.Then(
@@ -237,7 +237,7 @@ public class PromiseConstructor : ICreatePrototype
         for (var i = 0; i < arr.ArrayLength; i++)
         {
             var idx = i;
-            var item = arr.GetIndex(i);
+            var item = JSPromise.Adopt(arr.GetIndex(i));
             if (item.AsPromise() is { } itemPromise)
             {
                 itemPromise.Then(

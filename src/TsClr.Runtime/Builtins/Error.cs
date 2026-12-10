@@ -60,9 +60,9 @@ public class Error : JSObject
     [JSIgnore]
     private void SyncOwnProperties()
     {
-        TsClrSet("name", Name);
-        TsClrSet("message", Message);
-        TsClrSet("stack", Stack);
+        // Not enumerable, as in the language (Object.keys(error) and JSON.stringify(error) do not list them)
+        foreach (var (key, value) in new[] { ("name", Name), ("message", Message), ("stack", Stack) })
+            DefineOwnProperty(key, PropertyDescriptor.Data(JSValue.FromString(value), writable: true, enumerable: false, configurable: true));
     }
 
     /// <summary>Error.prototype.toString (§20.5.3.4): reads name and message from this, so it works on a subclass instance too</summary>

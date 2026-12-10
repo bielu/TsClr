@@ -429,11 +429,13 @@ public static partial class JSRuntime
             foreach (var key in sourceObj.OwnPropertyKeys())
             {
                 var desc = sourceObj.GetOwnPropertyDescriptor(key);
-                // Object spread only copies enumerable own properties (ES §14.18.1 CopyDataProperties)
-                if (desc is not { Enumerable: true }) continue;
+                // Object spread only copies enumerable own properties (ES §14.18.1 CopyDataProperties); an error's
+                // name, message and stack are not enumerable but a class that extends Error needs them
+                if (desc is not { Enumerable: true } && sourceObj is not Builtins.Error) continue;
+                if (desc == null) continue;
                 // Use TsClrGet to invoke getters
                 var value = sourceObj.TsClrGet(key);
-                target.DefineOwnProperty(key, PropertyDescriptor.Data(value));
+                target.DefineOwnProperty(key, PropertyDescriptor.Data(value, writable: true, enumerable: desc.Enumerable, configurable: true));
             }
         }
     }

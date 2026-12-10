@@ -69,9 +69,57 @@ public class JSPromise : JSObject
             return;
         }
 
+        // Any other object with a callable then is adopted too (§27.2.1.3.2): its then runs in a microtask with
+        // functions that settle this promise, the first call winning
+        if (value.IsObject)
+        {
+            if (ReferenceEquals(value.AsObject(), this))
+            {
+                Reject(new JSTypeError("Chaining cycle detected for promise").ErrorValue);
+                return;
+            }
+            JSValue then;
+            try { then = value.AsObject().TsClrGet("then"); }
+            catch (JSException ex) { Reject(ex.ErrorValue); return; }
+            if (then.IsCallable)
+            {
+                var thenable = value;
+                EventLoop.Current!.EnqueueMicrotask(() =>
+                {
+                    var called = false;
+                    var resolveFn = new JSNativeFunction((_, args) =>
+                    {
+                        if (called) return JSValue.Undefined;
+                        called = true;
+                        Resolve(args.Length > 0 ? args[0] : JSValue.Undefined);
+                        return JSValue.Undefined;
+                    }, "resolve", 1);
+                    var rejectFn = new JSNativeFunction((_, args) =>
+                    {
+                        if (called) return JSValue.Undefined;
+                        called = true;
+                        Reject(args.Length > 0 ? args[0] : JSValue.Undefined);
+                        return JSValue.Undefined;
+                    }, "reject", 1);
+                    try { then.Call(thenable, [resolveFn, rejectFn]); }
+                    catch (JSException ex) { if (!called) { called = true; Reject(ex.ErrorValue); } }
+                });
+                return;
+            }
+        }
+
         State = PromiseState.Fulfilled;
         ResultValue = value;
         Tcs.TrySetResult(value);
+    }
+
+    /// <summary>A thenable that is not a promise, as a promise that follows it; anything else unchanged</summary>
+    internal static JSValue Adopt(JSValue value)
+    {
+        if (!value.IsObject || value.AsPromise() != null) return value;
+        JSValue then;
+        try { then = value.AsObject().TsClrGet("then"); } catch (JSException) { return value; }
+        return then.IsCallable ? JSValue.FromObject(Resolved(value)) : value;
     }
 
     /// <summary>
