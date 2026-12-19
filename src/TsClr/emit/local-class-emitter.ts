@@ -10,6 +10,7 @@ import { rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSRT } from "./constants";
 import { EmitState } from "./emit-state";
+import { collectDeclarations } from "../lowering/closure-analyzer";
 
 /** Collect all Identifier names referenced in an IR tree */
 function collectRefs(stmts: any[]): Set<string> {
@@ -23,6 +24,15 @@ function collectRefs(stmts: any[]): Set<string> {
     }
   };
   stmts.forEach(walk);
+  return refs;
+}
+
+/** The names a member reads from outside: those it refers to, without its own parameters and locals */
+function outerRefs(params: { name: string }[], body: IRStatement[]): Set<string> {
+  const refs = collectRefs([...params, ...body]);
+  const own = new Set(params.map(p => p.name));
+  for (const stmt of body) collectDeclarations(stmt, own);
+  for (const name of own) refs.delete(name);
   return refs;
 }
 
@@ -121,7 +131,7 @@ export class LocalClassEmitter {
       const superAt = ctorBody.findIndex(callsSuper);
       if (superAt >= 0) ctorFullBody = [...rewrittenBody.slice(0, superAt + 1), ...propInits, ...rewrittenBody.slice(superAt + 1)];
     }
-    const ctorCaptures = this.buildCtorCaptures(ctorFullBody, allLocalCaptures, superVarName);
+    const ctorCaptures = this.buildCtorCaptures(new Set([...collectRefs(propInits), ...outerRefs(ctorParams, rewrittenBody)]), allLocalCaptures, superVarName);
     // Also include any captures detected by the closure analyzer (e.g., class self-name reference)
     if (cls.constructor?.closureCaptures) {
       for (const cap of cls.constructor.closureCaptures) {
@@ -226,8 +236,7 @@ export class LocalClassEmitter {
     return allLocalCaptures;
   }
 
-  private buildCtorCaptures(ctorFullBody: IRStatement[], allLocalCaptures: string[], superVarName: string): string[] {
-    const ctorRefs = collectRefs(ctorFullBody);
+  private buildCtorCaptures(ctorRefs: Set<string>, allLocalCaptures: string[], superVarName: string): string[] {
     let captures: string[] = [];
     if (this.s.readsClosure.length > 0 && this.s.locals.has("$env") && this.s.capturedVars.size > 0) {
       const readsFromOuter = new Set(this.s.readsClosure);
@@ -254,7 +263,7 @@ export class LocalClassEmitter {
     for (const method of normalMethods) {
       this.s.w.emit(`dup`);
       const methodBody = hasSuperClass ? rewriteSuperCalls(method.body, superVarName) : method.body;
-      const methodRefs = allLocalCaptures.length > 0 ? collectRefs(methodBody) : new Set<string>();
+      const methodRefs = allLocalCaptures.length > 0 ? outerRefs(method.params, methodBody) : new Set<string>();
       const methodCaptures = allLocalCaptures.filter(n => methodRefs.has(n) && (n !== superVarName || this.envLocals.has(n)));
       if (method.isComputed && method.computedKey) {
         this.s.expressions.emit(method.computedKey);
@@ -301,7 +310,7 @@ export class LocalClassEmitter {
         const accMethod = acc[type];
         if (accMethod) {
           const body = hasSuperClass ? rewriteSuperCalls(accMethod.body, superVarName) : accMethod.body;
-          const refs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
+          const refs = allLocalCaptures.length > 0 ? outerRefs(accMethod.params, body) : new Set<string>();
           const captures = allLocalCaptures.filter(n => refs.has(n) && (n !== superVarName || this.envLocals.has(n)));
           this.s.expressions.emit({
             kind: "Function", name: `${type === "getter" ? "get" : "set"} ${name}`,
@@ -323,8 +332,8 @@ export class LocalClassEmitter {
   }
 
   private emitStaticMembers(cls: IRClassDecl, superVarName: string, staticComputedKeyLocals?: Map<IRClassProperty, string>, allLocalCaptures: string[] = []): void {
-    const capturesOf = (body: any[]) => {
-      const refs = allLocalCaptures.length > 0 ? collectRefs(body) : new Set<string>();
+    const capturesOf = (params: { name: string }[], body: any[]) => {
+      const refs = allLocalCaptures.length > 0 ? outerRefs(params, body) : new Set<string>();
       return allLocalCaptures.filter(n => refs.has(n) && (n !== superVarName || this.envLocals.has(n)));
     };
     if (cls.staticMethods && cls.staticMethods.length > 0) {
@@ -352,7 +361,7 @@ export class LocalClassEmitter {
         this.s.expressions.emit({
           kind: "Function", name: sm.name, params: sm.params, body: smBody,
           isArrow: false, isGenerator: sm.isGenerator ?? false,
-          isAsync: sm.isAsync ?? false, closureCaptures: capturesOf(smBody), strategy: DYNAMIC,
+          isAsync: sm.isAsync ?? false, closureCaptures: capturesOf(sm.params, smBody), strategy: DYNAMIC,
         });
         if (sm.isComputed && sm.computedKey) {
           this.s.emitSetPropNonEnumJSV();
@@ -389,7 +398,7 @@ export class LocalClassEmitter {
               kind: "Function", name: `${type === "getter" ? "get" : "set"} ${name}`,
               params: accMethod.params, body: accBody,
               isArrow: false, isGenerator: false, isAsync: false,
-              closureCaptures: capturesOf(accBody), strategy: DYNAMIC,
+              closureCaptures: capturesOf(accMethod.params, accBody), strategy: DYNAMIC,
             });
           } else {
             this.s.emitLoadUndefined();

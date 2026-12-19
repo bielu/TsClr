@@ -2,14 +2,14 @@
  * Optional pre-pass: rewrite async and generator functions into state machines
  * with Babel, so that `await` suspends its caller instead of blocking it.
  *
- * Only files that contain such functions are rewritten. A rewritten file loses
- * its type annotations, so numeric optimisations do not apply to it.
+ * Only files that contain such functions are rewritten, and those where a loop needs
+ * its variables renamed or copied per iteration. A rewritten file loses its type
+ * annotations, so numeric optimisations do not apply to it.
  */
 
 import * as ts from "typescript";
 
-function needsLowering(fileName: string, source: string): boolean {
-  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false);
+function hasAsyncOrGenerator(sourceFile: ts.SourceFile): boolean {
   const visit = (node: ts.Node): boolean => {
     if (ts.isFunctionLike(node)) {
       const fn = node as ts.FunctionLikeDeclaration;
@@ -20,6 +20,46 @@ function needsLowering(fileName: string, source: string): boolean {
     return ts.forEachChild(node, visit) ?? false;
   };
   return visit(sourceFile);
+}
+
+/**
+ * Whether a loop needs its `let` and `const` made explicit. The emitter gives a function one variable per name, which is wrong
+ * when a closure made in a loop keeps the variable of its iteration, or when a `for…of` variable shadows another of its name.
+ */
+function hasLoopScopes(sourceFile: ts.SourceFile): boolean {
+  const declared = new Map<string, number>();
+  const loopNames: string[] = [];
+  let closureInLoop = false;
+  const isBlockScoped = (list: ts.Node): boolean => ts.isVariableDeclarationList(list) && (list.flags & ts.NodeFlags.BlockScoped) !== 0;
+  const namesOf = (name: ts.BindingName): string[] => ts.isIdentifier(name) ? [name.text]
+    : name.elements.flatMap(e => ts.isOmittedExpression(e) ? [] : namesOf(e.name));
+  const visit = (node: ts.Node, loop: { binds: boolean } | null): void => {
+    if (closureInLoop) return;
+    if ((ts.isVariableDeclaration(node) || ts.isParameter(node))) {
+      for (const name of namesOf(node.name)) declared.set(name, (declared.get(name) ?? 0) + 1);
+    } else if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isImportSpecifier(node)) && node.name) {
+      declared.set(node.name.text, (declared.get(node.name.text) ?? 0) + 1);
+    }
+    if (loop && isBlockScoped(node)) loop.binds = true;
+    if (loop && (ts.isFunctionLike(node) || ts.isClassLike(node))) {
+      // A binding of the loop may follow the function in the source
+      if (loop.binds || ts.isFunctionDeclaration(node)) { closureInLoop = true; return; }
+      ts.forEachChild(node, child => visit(child, null));
+      return;
+    }
+    if (ts.isIterationStatement(node, false)) {
+      const initializer = (node as ts.ForOfStatement).initializer;
+      if ((ts.isForOfStatement(node) || ts.isForInStatement(node)) && isBlockScoped(initializer)) {
+        loopNames.push(...(initializer as ts.VariableDeclarationList).declarations.flatMap(d => namesOf(d.name)));
+      }
+      const inner = { binds: loop?.binds ?? false };
+      ts.forEachChild(node, child => visit(child, inner));
+      return;
+    }
+    ts.forEachChild(node, child => visit(child, loop));
+  };
+  visit(sourceFile, null);
+  return closureInLoop || loopNames.some(name => declared.get(name)! > 1);
 }
 
 /**
@@ -148,7 +188,10 @@ function regeneratorOutsideMethods(api: any, options: any, dirname: string): any
 
 /** Return the rewritten source, or the original when nothing needs rewriting. */
 export function lowerAsync(fileName: string, source: string): string {
-  if (/\.d\.[cm]?ts$/.test(fileName) || !needsLowering(fileName, source)) return source;
+  if (/\.d\.[cm]?ts$/.test(fileName)) return source;
+  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false);
+  const lowersFunctions = hasAsyncOrGenerator(sourceFile);
+  if (!lowersFunctions && !hasLoopScopes(sourceFile)) return source;
 
   // Loaded lazily: Babel is only needed when the option is on.
   const babel = require("@babel/core");
@@ -158,7 +201,7 @@ export function lowerAsync(fileName: string, source: string): string {
     configFile: false,
     sourceType: "unambiguous",
     presets: [[require.resolve("@babel/preset-typescript"), { allowDeclareFields: true }]],
-    plugins: [
+    plugins: !lowersFunctions ? [require.resolve("@babel/plugin-transform-block-scoping")] : [
       hoistClasses,
       tagGenerators,
       require.resolve("@babel/plugin-transform-block-scoping"),

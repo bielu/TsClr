@@ -152,10 +152,17 @@ export const forOfStatementLowerer: StatementLowerer = {
       }
     }
 
+    // for (target of ...), where the target is an existing variable, a member or a pattern: each item is assigned to it
+    const item = ctx.tmpName("forof_item");
+    const target = s.initializer as ts.Expression;
+    const assignment: IRExpression = ts.isArrayLiteralExpression(target) || ts.isObjectLiteralExpression(target)
+      ? ctx.lowerExpression(ts.factory.createAssignment(target, ts.factory.createIdentifier(item)))
+      : { kind: "Assignment", op: "=", strategy: DYNAMIC, target: ctx.lowerExpression(target), value: { kind: "Identifier", name: item, binding: "local", strategy: DYNAMIC } };
     return {
-      kind: "ForOf", variable: "<forof>",
+      kind: "ForOf", variable: item,
       iterable: ctx.lowerExpression(s.expression),
-      body: ctx.lowerStatement(s.statement)!,
+      body: { kind: "Block", body: [{ kind: "ExpressionStmt", expression: assignment }, ctx.lowerStatement(s.statement)!] },
+      isAwait: !!s.awaitModifier,
     };
   },
 };

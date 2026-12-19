@@ -11,7 +11,7 @@
  * a reference to this array.
  */
 
-import type { IRStatement, IRExpression, IRFunctionDecl, IRModule, IRObjectProperty, IRParam } from "../ir/nodes";
+import type { IRStatement, IRExpression, IRClassDecl, IRFunctionDecl, IRModule, IRObjectProperty, IRParam } from "../ir/nodes";
 import { callParts, fieldValues } from "../ir/nodes";
 
 export interface ClosureInfo {
@@ -159,6 +159,42 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
   }
 }
 
+/**
+ * Field initializers run inside the constructor but do not see its parameters and locals. One of those that has the name of
+ * a variable an initializer reads gets another name: `class { x = c; constructor() { const c = 1; } }`.
+ */
+function separateFieldScope(cls: IRClassDecl): void {
+  const ctor = cls.constructor;
+  if (!ctor || !cls.properties?.some(p => p.init)) return;
+  const read = new Set<string>();
+  for (const p of cls.properties) if (p.init) collectExprRefs(p.init, read);
+  const own = new Set(ctor.params.map(p => p.name));
+  for (const s of ctor.body) collectDeclarations(s, own);
+  const renames = new Map([...own].filter(name => read.has(name)).map(name => [name, `${name}$ctor`]));
+  if (renames.size === 0) return;
+  for (const p of ctor.params) {
+    p.name = renames.get(p.name) ?? p.name;
+    renameLocals(p.defaultValue, renames);
+  }
+  for (const s of ctor.body) renameLocals(s, renames);
+}
+
+/** Renames variables of a function where they are declared and used, except in nested functions that declare the name themselves */
+function renameLocals(node: any, renames: Map<string, string>): void {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node.params) && Array.isArray(node.body)) {
+    const own = new Set<string>(node.params.map((p: IRParam) => p.name));
+    for (const s of node.body) collectDeclarations(s, own);
+    renames = new Map([...renames].filter(([name]) => !own.has(name)));
+  }
+  if (node.kind === "Identifier" || node.kind === "VarDecl" || node.kind === "FunctionDecl" || node.kind === "ClassDecl") {
+    node.name = renames.get(node.name) ?? node.name;
+  }
+  if (node.kind === "ForOf") node.variable = renames.get(node.variable) ?? node.variable;
+  if (node.kind === "TryCatchFinally" && node.catchParam) node.catchParam = renames.get(node.catchParam) ?? node.catchParam;
+  for (const child of fieldValues(node)) renameLocals(child, renames);
+}
+
 /** Add sibling and self FunctionDecl references to each declaration's closureCaptures */
 function captureSiblingFunctions(body: IRStatement[]): void {
   const siblingFuncNames = new Set<string>();
@@ -224,6 +260,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
     case "ClassDecl":
       // Analyze constructor body, method bodies, and property initializers for closures
       {
+        separateFieldScope(stmt);
         const outerSuperCapture = superCaptureName;
         superCaptureName = stmt.superClass ? `$super_${stmt.name}` : null;
         const classScope = new Set([...outerScope, stmt.name, "this"]);
