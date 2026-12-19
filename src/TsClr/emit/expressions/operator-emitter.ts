@@ -180,12 +180,12 @@ export class OperatorEmitter {
     }
     if (expr.op === "<=") {
       this.ctx.emitAsFloat64(expr.left); this.ctx.emitAsFloat64(expr.right);
-      this.ctx.s.w.emit(`cgt`); this.ctx.s.w.emit(`ldc.i4.0`); this.ctx.s.w.emit(`ceq`);
+      this.ctx.s.w.emit(`cgt.un`); this.ctx.s.w.emit(`ldc.i4.0`); this.ctx.s.w.emit(`ceq`);
       return true;
     }
     if (expr.op === ">=") {
       this.ctx.emitAsFloat64(expr.left); this.ctx.emitAsFloat64(expr.right);
-      this.ctx.s.w.emit(`clt`); this.ctx.s.w.emit(`ldc.i4.0`); this.ctx.s.w.emit(`ceq`);
+      this.ctx.s.w.emit(`clt.un`); this.ctx.s.w.emit(`ldc.i4.0`); this.ctx.s.w.emit(`ceq`);
       return true;
     }
     if (expr.op === "===" || expr.op === "==") {

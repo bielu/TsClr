@@ -56,7 +56,7 @@ export class FunctionWriter implements FunctionHandler {
       && fn.closureCaptures.length === 0
       && this.s.moduleVarNames.has(fn.name)
       && !fn.name.startsWith("$")
-      && this.s.isPureNumericBody(fn.body, fn.name);
+      && this.s.isPureNumericFunction(fn);
 
     if (allParamsNumber) {
       this.emitFastVariant(fn);
@@ -101,7 +101,7 @@ export class FunctionWriter implements FunctionHandler {
     this.s.allowFloat64Promotion = this.s.moduleVarNames.has(fn.name) && !fn.name.startsWith("$")
       && fn.closureCaptures.length === 0 && fn.params.length > 0
       && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
-      && this.s.isPureNumericBody(fn.body, fn.name);
+      && this.s.isPureNumericFunction(fn);
     return saved;
   }
 
@@ -338,6 +338,14 @@ export class FunctionWriter implements FunctionHandler {
     }
   }
 
+  /** The arguments of a $fast or $typed variant. A parameter named like a module variable is in a boxed local. */
+  private loadNumericParams(fn: IRFunctionDecl): void {
+    for (const p of fn.params) {
+      this.s.loadLocal(p.name);
+      if (!this.s.staticNumberLocals.has(p.name)) this.s.emitUnboxDouble();
+    }
+  }
+
   /** Emit the function body: typed variant redirect or normal statement emission */
   private emitFunctionBody(fn: IRFunctionDecl): void {
     // Check if all params are typed number AND body is pure numeric -> $fast variant redirect
@@ -346,7 +354,7 @@ export class FunctionWriter implements FunctionHandler {
       && fn.closureCaptures.length === 0
       && this.s.moduleVarNames.has(fn.name)
       && !fn.name.startsWith("$")
-      && this.s.isPureNumericBody(fn.body, fn.name);
+      && this.s.isPureNumericFunction(fn);
 
     // Check if we can redirect to a typed variant (params are native float64)
     const hasTypedNumberParams = fn.params.length > 0
@@ -359,18 +367,14 @@ export class FunctionWriter implements FunctionHandler {
 
     if (isPureNumeric) {
       // Redirect to $fast variant (all-float64 body)
-      for (const p of fn.params) {
-        this.s.loadLocal(p.name);
-      }
+      this.loadNumericParams(fn);
       const paramTypes = fn.params.map(() => "float64").join(", ");
       this.s.w.emit(`call float64 ${this.s.currentModuleClass}::${sanitizeName(fn.name + "$fast")}(${paramTypes})`);
       this.s.emitBoxDouble();
       this.s.w.emit(`ret`);
     } else if (hasTypedNumberParams) {
       // Redirect to $typed variant (native params, normal body)
-      for (const p of fn.params) {
-        this.s.loadLocal(p.name);
-      }
+      this.loadNumericParams(fn);
       const paramTypes = fn.params.map(() => "float64").join(", ");
       this.s.w.emit(`call ${JSV} ${this.s.currentModuleClass}::${sanitizeName(fn.name + "$typed")}(${paramTypes})`);
       this.s.w.emit(`ret`);

@@ -485,39 +485,43 @@ export class EmitState {
     }
   }
 
-  isPureNumericBody(body: IRStatement[], funcName: string): boolean {
-    return body.every(s => this.isPureNumericStmt(s, funcName));
-  }
-
-  private isPureNumericStmt(stmt: IRStatement, fn: string): boolean {
-    switch (stmt.kind) {
-      case "Return": return !stmt.value || this.isPureNumericExpr(stmt.value, fn);
-      case "If": return this.isPureNumericExpr(stmt.condition, fn)
-        && this.isPureNumericStmt(stmt.then, fn) && (!stmt.else_ || this.isPureNumericStmt(stmt.else_, fn));
-      case "Block": return stmt.body.every(s => this.isPureNumericStmt(s, fn));
-      // A local named like a module binding is stored boxed, which $fast cannot read.
-      case "VarDecl": return !this.moduleVarNames.has(stmt.name)
-        && (!stmt.init || this.isPureNumericExpr(stmt.init, fn));
-      // TODO: For/While/DoWhile in $fast need assignment/update emission fixes
-      // case "For": ...
-      // case "While": ...
-      // case "ExpressionStmt": ...
-      default: return false;
-    }
-  }
-
-  private isPureNumericExpr(expr: IRExpression, fn: string): boolean {
-    switch (expr.kind) {
-      case "Literal": return typeof expr.value === "number" || typeof expr.value === "boolean";
-      case "Identifier": return true;
-      case "BinaryOp": return this.isPureNumericExpr(expr.left, fn) && this.isPureNumericExpr(expr.right, fn);
-      case "UnaryOp": return this.isPureNumericExpr(expr.operand, fn);
-      case "Conditional": return this.isPureNumericExpr(expr.condition, fn)
-        && this.isPureNumericExpr(expr.consequent, fn) && this.isPureNumericExpr(expr.alternate, fn);
-      case "Call": return expr.callee.kind === "Identifier" && (expr.callee as any).name === fn
-        && expr.args.every(a => this.isPureNumericExpr(a, fn));
-      default: return false;
-    }
+  /**
+   * Whether the $fast variant, which keeps every value as a float64, can hold the whole function: it only returns
+   * arithmetic on numbers it was given or made itself, and only compares numbers in its conditions.
+   */
+  isPureNumericFunction(fn: { name: string; params: { name: string }[]; body: IRStatement[] }): boolean {
+    const known = new Set(fn.params.map(p => p.name));
+    const value = (e: IRExpression): boolean => {
+      switch (e.kind) {
+        case "Literal": return typeof e.value === "number";
+        case "Identifier": return known.has(e.name);
+        case "BinaryOp": return ["+", "-", "*", "/", "%", "**"].includes(e.op) && value(e.left) && value(e.right);
+        case "Call": return e.callee.kind === "Identifier" && e.callee.name === fn.name && !known.has(fn.name)
+          && e.args.length === fn.params.length && e.args.every(value);
+        default: return false;
+      }
+    };
+    const condition = (e: IRExpression): boolean => e.kind === "BinaryOp"
+      && ["<", ">", "<=", ">=", "===", "!==", "==", "!="].includes(e.op) && value(e.left) && value(e.right);
+    const statement = (stmt: IRStatement): boolean => {
+      switch (stmt.kind) {
+        case "Return": return !!stmt.value && value(stmt.value);
+        case "If": return condition(stmt.condition) && statement(stmt.then) && (!stmt.else_ || statement(stmt.else_));
+        case "Block": return stmt.body.every(statement);
+        case "VarDecl": {
+          // A local named like a module binding is stored boxed, which $fast cannot read
+          if (this.moduleVarNames.has(stmt.name) || !stmt.init || !value(stmt.init)) return false;
+          known.add(stmt.name);
+          return true;
+        }
+        default: return false;
+      }
+    };
+    // Running off the end returns undefined, which is not a float64
+    const returns = (stmt: IRStatement | undefined): boolean => !!stmt && (stmt.kind === "Return"
+      || (stmt.kind === "Block" && returns(stmt.body[stmt.body.length - 1]))
+      || (stmt.kind === "If" && returns(stmt.then) && returns(stmt.else_ ?? undefined)));
+    return fn.body.every(statement) && returns(fn.body[fn.body.length - 1]);
   }
 }
 
