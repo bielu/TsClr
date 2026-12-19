@@ -344,7 +344,7 @@ export class AstToIR implements LoweringContext {
         strategy: this.getStrategy(p.name),
         isRest: !!p.dotDotDotToken,
       };
-    });
+    }).filter(p => p.name !== "this"); // a TypeScript declaration of the type of this, not a parameter
   }
 
   injectParamDestructuring(

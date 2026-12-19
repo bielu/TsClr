@@ -134,6 +134,12 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
   const combinedScope = new Set([...outerScope, ...localScope]);
   // Every enclosing function's locals shadow the module, not only the nearest one's
   const myLocals = new Set([...parentParams, ...fn.params.map(p => p.name), ...localScope]);
+  // A module-level function is read from its static field, inside itself too: its name is no local that nested functions could capture
+  if (moduleLevelDecls.has(fn.name) && !parentParams.has(fn.name)) {
+    const declared = new Set(fn.params.map(p => p.name));
+    for (const stmt of fn.body) collectDeclarations(stmt, declared);
+    if (!declared.has(fn.name)) myLocals.delete(fn.name);
+  }
   walkStatementsForFunctions(fn.body, combinedScope, moduleLevelDecls, myLocals);
   for (const p of fn.params) {
     if (p.defaultValue) walkExpressionForFunctions(p.defaultValue, combinedScope, moduleLevelDecls, myLocals);
@@ -557,7 +563,7 @@ const GLOBAL_NAMES = new Set([
   "console", "Math", "globalThis", "undefined", "NaN", "Infinity",
   "isNaN", "isFinite", "parseInt", "parseFloat",
   "Object", "Array", "Function", "String", "Number", "Boolean",
-  "Error", "TypeError", "RangeError", "ReferenceError",
+  "Error", "AggregateError", "TypeError", "RangeError", "ReferenceError",
   "JSON", "Date", "Map", "Set", "Promise", "Symbol",
   "true", "false", "null",
 ]);
