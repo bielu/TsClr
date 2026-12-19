@@ -23,7 +23,7 @@ public class ProxyConstructor : ICreatePrototype
             throw new JSTypeError("Cannot create proxy with a non-object as target or handler");
         var target = (args[0].Type == JSType.Object ? args[0].AsObject() : null) ?? throw new JSTypeError("Cannot create proxy with a non-object as target");
         var handler = (args[1].Type == JSType.Object ? args[1].AsObject() : null) ?? throw new JSTypeError("Cannot create proxy with a non-object as handler");
-        return new JSProxy(target, handler);
+        return JSProxy.Create(target, handler);
     }
 
     private static JSValue Revocable(Environment.Realm realm, JSValue[] args)
@@ -33,7 +33,7 @@ public class ProxyConstructor : ICreatePrototype
         var target = (args[0].Type == JSType.Object ? args[0].AsObject() : null) ?? throw new JSTypeError("Cannot create proxy with a non-object as target");
         var handler = (args[1].Type == JSType.Object ? args[1].AsObject() : null) ?? throw new JSTypeError("Cannot create proxy with a non-object as handler");
 
-        var proxy = new JSProxy(target, handler);
+        var proxy = JSProxy.Create(target, handler);
         var result = realm.CreateObject();
         result.TsClrSet("proxy", proxy);
         result.TsClrSet("revoke", new JSNativeFunction(Revoke));
