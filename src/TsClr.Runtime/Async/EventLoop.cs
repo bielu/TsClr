@@ -231,8 +231,14 @@ public class EventLoop
             {
                 // Unhandled rejection — log to stderr
                 Console.Error.WriteLine($"Unhandled microtask error: {ex.Message}");
+                // a reflection call wraps what the compiled code threw; the wrapped exception is the one that says what happened
+                for (var inner = ex.InnerException; inner != null; inner = inner.InnerException)
+                {
+                    Console.Error.WriteLine($"  caused by {inner.GetType().Name}: {inner.Message}");
+                    Console.Error.WriteLine(inner.StackTrace);
+                }
                 // Invalid IL is a defect of the compiler; the frames say which compiled method it is
-                if (ex is InvalidProgramException or BadImageFormatException or TypeLoadException or MissingMethodException)
+                if (ex is InvalidProgramException or BadImageFormatException or TypeLoadException or MissingMethodException or System.Reflection.TargetInvocationException)
                     Console.Error.WriteLine(ex.StackTrace);
             }
         }

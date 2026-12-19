@@ -4,6 +4,14 @@ using TsClr.Runtime.Environment;
 
 namespace TsClr.Runtime.CilBinding;
 
+/// <summary>MethodInfo.Invoke without the TargetInvocationException: what a bound method throws (a JSException from a
+/// call such as AbortSignal.throwIfAborted()) reaches the compiled code's catch blocks and the promise machinery as itself.</summary>
+internal static class MethodInvokeExtensions
+{
+    public static object? InvokeUnwrapped(this MethodBase method, object? target, object?[]? args) =>
+        method.Invoke(target, BindingFlags.DoNotWrapExceptions, null, args, null);
+}
+
 /// <summary>
 ///   Scans for [JSExport]-attributed classes and installs them into the Realm.
 ///   [JSExport] on a class:
@@ -532,12 +540,12 @@ public static class JSBindingRegistry
         if (parameters.Length == 1 && parameters[0].ParameterType == typeof(JSValue[]))
         {
             if (returnType == typeof(JSValue))
-                return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? (JSValue)method.Invoke(t, [args])! : JSValue.Undefined; };
+                return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? (JSValue)method.InvokeUnwrapped(t, [args])! : JSValue.Undefined; };
             if (returnType == typeof(bool))
-                return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? JSValue.FromBool((bool)method.Invoke(t, [args])!) : JSValue.False; };
+                return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? JSValue.FromBool((bool)method.InvokeUnwrapped(t, [args])!) : JSValue.False; };
             if (returnType == typeof(void))
-                return (thisArg, args) => { var t = ResolveTarget(thisArg); if (t != null) method.Invoke(t, [args]); return JSValue.Undefined; };
-            return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? ConvertToJSValue(method.Invoke(t, [args])) : JSValue.Undefined; };
+                return (thisArg, args) => { var t = ResolveTarget(thisArg); if (t != null) method.InvokeUnwrapped(t, [args]); return JSValue.Undefined; };
+            return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? ConvertToJSValue(method.InvokeUnwrapped(t, [args])) : JSValue.Undefined; };
         }
 
         // General fallback — convert each parameter
@@ -551,7 +559,7 @@ public static class JSBindingRegistry
                 var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
                 nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
             }
-            var result = method.Invoke(t, nativeArgs);
+            var result = method.InvokeUnwrapped(t, nativeArgs);
             return ConvertToJSValue(result);
         };
     }
@@ -651,7 +659,7 @@ public static class JSBindingRegistry
     /// <summary>
     /// Build an optimized invoker for instance methods.
     /// Returns a Func that takes the backing instance + JS args and returns JSValue.
-    /// Uses expression trees for the most common signatures to avoid method.Invoke().
+    /// Uses expression trees for the most common signatures to avoid method.InvokeUnwrapped().
     /// </summary>
     private static Func<object, JSValue[], JSValue> BuildInstanceInvoker(MethodInfo method)
     {
@@ -676,29 +684,29 @@ public static class JSBindingRegistry
 
             if (returnType == typeof(bool))
                 return (instance, args) =>
-                    JSValue.FromBool((bool)method.Invoke(instance, [args])!);
+                    JSValue.FromBool((bool)method.InvokeUnwrapped(instance, [args])!);
 
             if (returnType == typeof(void))
-                return (instance, args) => { method.Invoke(instance, [args]); return JSValue.Undefined; };
+                return (instance, args) => { method.InvokeUnwrapped(instance, [args]); return JSValue.Undefined; };
 
             // Return type is a [JSExport] class (Map.set returns Map, etc.)
             if (returnType.GetCustomAttribute<JSExportAttribute>() != null)
-                return (instance, args) => Wrap(Realm.Current, method.Invoke(instance, [args])!);
+                return (instance, args) => Wrap(Realm.Current, method.InvokeUnwrapped(instance, [args])!);
         }
 
         // Fast path: no params
         if (parameters.Length == 0)
         {
             if (returnType == typeof(JSValue))
-                return (instance, _) => (JSValue)method.Invoke(instance, null)!;
+                return (instance, _) => (JSValue)method.InvokeUnwrapped(instance, null)!;
             if (returnType == typeof(int))
-                return (instance, _) => JSValue.FromDouble((int)method.Invoke(instance, null)!);
+                return (instance, _) => JSValue.FromDouble((int)method.InvokeUnwrapped(instance, null)!);
             if (returnType == typeof(double))
-                return (instance, _) => JSValue.FromDouble((double)method.Invoke(instance, null)!);
+                return (instance, _) => JSValue.FromDouble((double)method.InvokeUnwrapped(instance, null)!);
             if (returnType == typeof(string))
-                return (instance, _) => JSValue.FromString((string)method.Invoke(instance, null)!);
+                return (instance, _) => JSValue.FromString((string)method.InvokeUnwrapped(instance, null)!);
             if (returnType == typeof(bool))
-                return (instance, _) => JSValue.FromBool((bool)method.Invoke(instance, null)!);
+                return (instance, _) => JSValue.FromBool((bool)method.InvokeUnwrapped(instance, null)!);
         }
 
         // General fallback
@@ -710,7 +718,7 @@ public static class JSBindingRegistry
                 var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
                 nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
             }
-            var result = method.Invoke(instance, nativeArgs);
+            var result = method.InvokeUnwrapped(instance, nativeArgs);
             return ConvertToJSValue(result);
         };
     }
@@ -770,7 +778,7 @@ public static class JSBindingRegistry
                 nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
             }
 
-            var result = method.Invoke(instance, nativeArgs);
+            var result = method.InvokeUnwrapped(instance, nativeArgs);
             return ConvertToJSValue(result);
         };
     }
@@ -953,7 +961,7 @@ public static class JSBindingRegistry
                 nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
             }
 
-            var result = method.Invoke(null, nativeArgs);
+            var result = method.InvokeUnwrapped(null, nativeArgs);
             return ConvertToJSValue(result);
         };
     }

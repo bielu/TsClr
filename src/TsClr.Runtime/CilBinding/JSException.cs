@@ -44,6 +44,12 @@ internal static class JSErrorHelper
             // Set prototype to the error constructor's prototype
             var proto = ctor.IsCallable ? ctor.TsClrGet("prototype") : JSValue.Undefined;
             if (proto.IsObject) errObj.Prototype = proto.AsObject();
+            else
+            {
+                // a name with no constructor of its own (AbortError, TimeoutError) is still an Error
+                var errorProto = realm.GlobalObject.TsClrGet("Error").TsClrGet("prototype");
+                if (errorProto.IsObject) errObj.Prototype = errorProto.AsObject();
+            }
         }
         catch { /* Ignore prototype setup failures during init */ }
         return errObj;

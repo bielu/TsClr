@@ -19,7 +19,7 @@ public class AbortController : JSObject
 
     public void Abort(JSValue[] args)
     {
-        var reason = args.Length > 0 ? args[0] : JSValue.FromString("AbortError: The operation was aborted.");
+        var reason = args.Length > 0 ? args[0] : JSErrorHelper.CreateErrorObject("AbortError", "This operation was aborted");
         _signal.DoAbort(reason);
     }
 }
@@ -27,6 +27,7 @@ public class AbortController : JSObject
 /// <summary>
 ///   AbortSignal.abort("reason")  → already-aborted signal
 ///   AbortSignal.timeout(5000)    → signal that aborts after delay
+///   AbortSignal.any([a, b])      → signal that aborts with the first of them
 ///   signal.aborted / signal.reason / signal.throwIfAborted()
 ///   signal.addEventListener("abort", fn) / signal.removeEventListener("abort", fn)
 /// </summary>
@@ -35,6 +36,7 @@ public class AbortSignal : JSObject
 {
     private readonly CancellationTokenSource _cts = new();
     private readonly Dictionary<string, List<JSValue>> _listeners = new();
+    private readonly List<AbortSignal> _dependents = new(); // the AbortSignal.any() signals that follow this one
     private bool _aborted;
     private JSValue _reason = JSValue.Undefined;
 
@@ -50,7 +52,7 @@ public class AbortSignal : JSObject
     public void ThrowIfAborted()
     {
         if (_aborted)
-            throw new JSException(_reason.IsNullOrUndefined ? JSValue.FromString("AbortError") : _reason);
+            throw new JSException(_reason.IsNullOrUndefined ? JSErrorHelper.CreateErrorObject("AbortError", "This operation was aborted") : _reason);
     }
 
     public void AddEventListener(string type, JSValue callback)
@@ -71,7 +73,7 @@ public class AbortSignal : JSObject
     public static AbortSignal AbortFactory(JSValue[] args)
     {
         var signal = new AbortSignal();
-        var reason = args.Length > 0 ? args[0] : JSValue.FromString("AbortError: The operation was aborted.");
+        var reason = args.Length > 0 ? args[0] : JSErrorHelper.CreateErrorObject("AbortError", "This operation was aborted");
         signal.DoAbort(reason);
         return signal;
     }
@@ -84,10 +86,31 @@ public class AbortSignal : JSObject
         cts.Token.Register(() =>
         {
             var loop = EventLoop.Current;
-            var abort = () => signal.DoAbort(JSValue.FromString("TimeoutError: The operation timed out."));
+            var abort = () => signal.DoAbort(JSErrorHelper.CreateErrorObject("TimeoutError", "The operation was aborted due to timeout"));
             if (loop != null) loop.EnqueueMicrotask(abort);
             else abort();
         });
+        return signal;
+    }
+
+    /// <summary>AbortSignal.any(signals): aborts with the reason (the same value) of the first of them that aborts</summary>
+    public static AbortSignal Any(JSValue[] args)
+    {
+        var sources = new List<AbortSignal>();
+        foreach (var value in Operations.JSRuntime.Iterate(args.Length > 0 ? args[0] : JSValue.Undefined))
+        {
+            if (!value.IsObject || value.AsObject() is not AbortSignal source)
+                throw new JSTypeError("The signals must be instances of AbortSignal");
+            sources.Add(source);
+        }
+
+        var signal = new AbortSignal();
+        if (sources.Find(s => s._aborted) is { } aborted)
+        {
+            signal.DoAbort(aborted._reason);
+            return signal;
+        }
+        foreach (var source in sources) source._dependents.Add(signal);
         return signal;
     }
 
@@ -110,6 +133,9 @@ public class AbortSignal : JSObject
             foreach (var cb in list.ToArray())
                 cb.Call(JSValue.Undefined, [JSValue.FromObject(evt)]);
         }
+
+        // after this signal's own listeners, as the DOM specification orders them
+        foreach (var dependent in _dependents) dependent.DoAbort(reason);
     }
 
     [JSIgnore]
