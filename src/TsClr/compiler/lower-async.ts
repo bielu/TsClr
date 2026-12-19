@@ -103,6 +103,38 @@ function hoistClasses({ types: t }: any): any {
   };
 }
 
+/**
+ * regenerator expects that classes and object methods were compiled away before it runs. It leaves functions inside the one
+ * it rewrites alone, but not methods: it moves their variables out to the surrounding function, where every call shares them
+ * (Babel's own `var _this = this` included). Methods are complete by then, so their bodies are out of its sight meanwhile.
+ */
+function regeneratorOutsideMethods(api: any, options: any, dirname: string): any {
+  const plugin = require("@babel/plugin-transform-regenerator").default(api, options, dirname);
+  const { types: t } = api;
+  const shielded = (rewrite: (this: unknown, path: any, state: unknown) => void) => function (this: unknown, path: any, state: unknown): void {
+    if (!path.isFunction() || (!path.node.async && !path.node.generator)) return rewrite.call(this, path, state);
+    const bodies: { method: any; body: any }[] = [];
+    const hide = (method: any, empty: any): void => {
+      bodies.push({ method: method.node, body: method.node.body });
+      method.node.body = empty;
+    };
+    path.get("body").traverse({
+      Function(inner: any) { if (inner.isMethod()) hide(inner, t.blockStatement([])); else inner.skip(); },
+      StaticBlock(inner: any) { hide(inner, []); },
+    });
+    try {
+      rewrite.call(this, path, state);
+    } finally {
+      for (const { method, body } of bodies) method.body = body;
+    }
+  };
+  const visitor: Record<string, any> = {};
+  for (const [type, handlers] of Object.entries<any>(plugin.visitor)) {
+    visitor[type] = handlers?.exit ? { ...handlers, exit: [].concat(handlers.exit).map(shielded) } : handlers;
+  }
+  return { ...plugin, visitor };
+}
+
 /** Return the rewritten source, or the original when nothing needs rewriting. */
 export function lowerAsync(fileName: string, source: string): string {
   if (/\.d\.[cm]?ts$/.test(fileName) || !needsLowering(fileName, source)) return source;
@@ -131,7 +163,7 @@ export function lowerAsync(fileName: string, source: string): string {
       spreadOutsideSuper,
       require.resolve("@babel/plugin-transform-async-generator-functions"),
       require.resolve("@babel/plugin-transform-async-to-generator"),
-      require.resolve("@babel/plugin-transform-regenerator"),
+      regeneratorOutsideMethods,
     ],
   });
   return result.code;
