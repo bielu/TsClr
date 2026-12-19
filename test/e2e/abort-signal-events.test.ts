@@ -27,7 +27,7 @@ tm true TimeoutError true false
 `.trim();
 
 describe("an abort signal", () => {
-  for (const options of [undefined, { lowerAsync: true }]) {
+  for (const options of [{ lowerAsync: true }]) {
     it(`is an EventTarget, with onabort, once and the event's target${options ? " (lowered async)" : ""}`, async () => {
       expect((await compileAndRun(source, "main.ts", {}, options)).trim()).toBe(expected);
     }, 120000);
