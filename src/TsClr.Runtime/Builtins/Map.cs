@@ -16,15 +16,21 @@ public class Map : JSObject
     public Map(JSValue[] args)
     {
         // new Map(iterable) — iterable of [key, value] pairs
-        if (args.Length > 0 && !args[0].IsNullOrUndefined && args[0].AsArray() is { } arr)
+        if (args.Length == 0 || args[0].IsNullOrUndefined) return;
+        if (args[0].AsArray() is { } arr)
         {
-            for (var i = 0; i < arr.ArrayLength; i++)
-            {
-                var pair = arr.GetIndex(i);
-                if (pair.AsArray() is { ArrayLength: >= 2 } pairArr)
-                    _store[pairArr.GetIndex(0)] = pairArr.GetIndex(1);
-            }
+            for (var i = 0; i < arr.ArrayLength; i++) AddEntry(arr.GetIndex(i));
         }
+        else
+        {
+            foreach (var pair in Operations.JSRuntime.Iterate(args[0])) AddEntry(pair);
+        }
+    }
+
+    private void AddEntry(JSValue pair)
+    {
+        if (!pair.IsObject) throw new JSTypeError($"Iterator value {pair.ToStringJS()} is not an entry object");
+        _store[pair.TsClrGet("0")] = pair.TsClrGet("1");
     }
 
     public int Size => _store.Count;

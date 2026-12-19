@@ -292,6 +292,19 @@ public static partial class JSRuntime
         return result;
     }
 
+    /// <summary>The values of an iterable, for runtime code that reads one (new Set(iterable), AbortSignal.any)</summary>
+    public static IEnumerable<JSValue> Iterate(JSValue iterable)
+    {
+        var iterator = GetIterator(iterable);
+        var next = iterator.TsClrGet("next");
+        while (true)
+        {
+            var step = next.Call(iterator, []);
+            if (JSValue.ToBool(step.TsClrGet("done"))) yield break;
+            yield return step.TsClrGet("value");
+        }
+    }
+
     // === Iterator protocol for for-of ===
     public static JSValue GetIterator(JSValue iterable)
     {

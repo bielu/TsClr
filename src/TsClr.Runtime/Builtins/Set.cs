@@ -23,20 +23,9 @@ public class Set : JSObject
                 for (var i = 0; i < arr.ArrayLength; i++)
                     _store.Add(arr.GetIndex(i));
             }
-            else if (args[0].Type == JSType.Object)
+            else
             {
-                // Try iterator protocol
-                try
-                {
-                    var iter = Operations.JSRuntime.GetIterator(args[0]);
-                    while (true)
-                    {
-                        var next = iter.Call(JSValue.Undefined, []);
-                        if (JSValue.ToBool(next.TsClrGet("done"))) break;
-                        _store.Add(next.TsClrGet("value"));
-                    }
-                }
-                catch { }
+                foreach (var value in Operations.JSRuntime.Iterate(args[0])) _store.Add(value);
             }
         }
     }
