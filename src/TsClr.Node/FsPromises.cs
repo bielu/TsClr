@@ -65,6 +65,8 @@ public static class FsPromises
     public static JSValue Readdir(string path)
     {
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(() =>
         {
             try
@@ -73,11 +75,11 @@ public static class FsPromises
                 var result = Realm.Current.CreateArray();
                 foreach (var entry in entries)
                     result.Push(JSValue.FromString(System.IO.Path.GetFileName(entry)));
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.FromObject(result)));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.FromObject(result)); });
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); });
             }
         });
         return JSValue.FromObject(promise);
@@ -87,16 +89,18 @@ public static class FsPromises
     {
         var path = Args.RequireString(args, 0, "path");
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(() =>
         {
             try
             {
                 Directory.CreateDirectory(path);
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.Undefined); });
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); });
             }
         });
         return JSValue.FromObject(promise);
@@ -113,21 +117,23 @@ public static class FsPromises
             force = args[1].AsObject().TsClrGet("force").ToBoolean();
         }
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(() =>
         {
             try
             {
                 if (Directory.Exists(path)) Directory.Delete(path, recursive);
                 else if (File.Exists(path)) File.Delete(path);
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.Undefined); });
             }
             catch when (force)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.Undefined); });
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); });
             }
         });
         return JSValue.FromObject(promise);
@@ -138,10 +144,12 @@ public static class FsPromises
     public static JSValue Unlink(string path)
     {
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(() =>
         {
-            try { File.Delete(path); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
-            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+            try { File.Delete(path); loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.Undefined); }); }
+            catch (Exception ex) { loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); }); }
         });
         return JSValue.FromObject(promise);
     }
@@ -150,15 +158,17 @@ public static class FsPromises
     {
         var path = Args.RequireString(args, 0, "path");
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(() =>
         {
             try
             {
                 if (!File.Exists(path) && !Directory.Exists(path))
                     throw new FileNotFoundException("ENOENT", path);
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.Undefined); });
             }
-            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+            catch (Exception ex) { loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); }); }
         });
         return JSValue.FromObject(promise);
     }
@@ -168,10 +178,12 @@ public static class FsPromises
         var path = Args.RequireString(args, 0, "path");
         var data = args.Length > 1 ? args[1].ToStringJS() : "";
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(async () =>
         {
-            try { await File.AppendAllTextAsync(path, data); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
-            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+            try { await File.AppendAllTextAsync(path, data); loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.Undefined); }); }
+            catch (Exception ex) { loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); }); }
         });
         return JSValue.FromObject(promise);
     }
@@ -181,10 +193,12 @@ public static class FsPromises
         var src = Args.RequireString(args, 0, "src");
         var dest = Args.RequireString(args, 1, "dest");
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(() =>
         {
-            try { File.Copy(src, dest, overwrite: true); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
-            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+            try { File.Copy(src, dest, overwrite: true); loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.Undefined); }); }
+            catch (Exception ex) { loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); }); }
         });
         return JSValue.FromObject(promise);
     }
@@ -192,10 +206,12 @@ public static class FsPromises
     public static JSValue Rename(string oldPath, string newPath)
     {
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(() =>
         {
-            try { File.Move(oldPath, newPath, overwrite: true); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
-            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+            try { File.Move(oldPath, newPath, overwrite: true); loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.Undefined); }); }
+            catch (Exception ex) { loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); }); }
         });
         return JSValue.FromObject(promise);
     }
@@ -203,15 +219,17 @@ public static class FsPromises
     public static JSValue Mkdtemp(string prefix)
     {
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(() =>
         {
             try
             {
                 var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), prefix + System.IO.Path.GetRandomFileName().Replace(".", ""));
                 Directory.CreateDirectory(dir);
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.FromString(dir)));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.FromString(dir)); });
             }
-            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+            catch (Exception ex) { loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); }); }
         });
         return JSValue.FromObject(promise);
     }
@@ -219,14 +237,16 @@ public static class FsPromises
     public static JSValue Realpath(string path)
     {
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
         Task.Run(() =>
         {
             try
             {
                 var full = System.IO.Path.GetFullPath(path);
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.FromString(full)));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(JSValue.FromString(full)); });
             }
-            catch (Exception ex) { EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex))); }
+            catch (Exception ex) { loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); }); }
         });
         return JSValue.FromObject(promise);
     }

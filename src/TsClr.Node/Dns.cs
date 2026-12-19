@@ -81,6 +81,8 @@ public static class Dns
     {
         var ip = Args.RequireString(args, 0, "ip");
         var promise = new JSPromise();
+        var loop = EventLoop.Current;
+        loop?.Ref();
 
         Task.Run(async () =>
         {
@@ -89,11 +91,11 @@ public static class Dns
                 var entry = await System.Net.Dns.GetHostEntryAsync(ip);
                 var arr = Realm.Current.CreateArray();
                 arr.Push(JSValue.FromString(entry.HostName));
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(arr));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Resolve(arr); });
             }
             catch (Exception ex)
             {
-                EventLoop.Current?.EnqueueMicrotask(() => promise.Reject(Fs.CreateNodeError(ex)));
+                loop?.EnqueueMicrotask(() => { loop.Unref(); promise.Reject(Fs.CreateNodeError(ex)); });
             }
         });
         return promise;

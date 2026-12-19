@@ -30,7 +30,7 @@ public class FetchApi : JSObject
         var method = "GET";
         var bodyArg = JSValue.Undefined;
         var headersArg = JSValue.Undefined;
-        var ct = CancellationToken.None;
+        var signal = JSValue.Undefined;
 
         if (urlArg.Type == JSType.Object)
         {
@@ -43,7 +43,7 @@ public class FetchApi : JSObject
                 var reqBody = reqObj.TsClrGet("body");
                 if (!reqBody.IsNullOrUndefined) bodyArg = reqBody;
                 var sig = reqObj.TsClrGet("signal");
-                if (!sig.IsNullOrUndefined) ct = AbortSignal.GetToken(sig);
+                if (!sig.IsNullOrUndefined) signal = sig;
             }
             else url = urlArg.ToStringJS();
         }
@@ -54,8 +54,16 @@ public class FetchApi : JSObject
             var m = options.TsClrGet("method"); if (!m.IsNullOrUndefined) method = m.ToStringJS();
             var h = options.TsClrGet("headers"); if (!h.IsNullOrUndefined) headersArg = h;
             var b = options.TsClrGet("body"); if (!b.IsNullOrUndefined) bodyArg = b;
-            var sig = options.TsClrGet("signal"); if (!sig.IsNullOrUndefined) ct = AbortSignal.GetToken(sig);
+            var sig = options.TsClrGet("signal"); if (!sig.IsNullOrUndefined) signal = sig;
         }
+
+        var abort = signal.IsObject ? signal.AsObject() as AbortSignal : null;
+        if (abort is { Aborted: true })
+        {
+            promise.Reject(abort.Reason);
+            return JSValue.FromObject(promise);
+        }
+        var ct = abort?.Token ?? CancellationToken.None;
 
         var requestMessage = new HttpRequestMessage(new HttpMethod(method.ToUpperInvariant()), url);
 
@@ -70,6 +78,7 @@ public class FetchApi : JSObject
             requestMessage.Content = new StringContent(bodyArg.ToStringJS(), Encoding.UTF8);
 
         var callerLoop = EventLoop.Current;
+        callerLoop?.Ref(); // a request keeps the program alive
 
         Task.Run(async () =>
         {
@@ -95,16 +104,22 @@ public class FetchApi : JSObject
                     promise.Resolve(JSValue.FromObject(resp));
                 }
 
-                if (callerLoop != null) callerLoop.EnqueueMicrotask(Resolve);
+                if (callerLoop != null) callerLoop.EnqueueMicrotask(() => { callerLoop.Unref(); Resolve(); });
                 else Resolve();
             }
             catch (Exception ex)
             {
-                void Reject() => promise.Reject(JSValue.FromString(ex.Message));
-                if (callerLoop != null) callerLoop.EnqueueMicrotask(Reject);
+                void Reject()
+                {
+                    if (abort is { Aborted: true }) { promise.Reject(abort.Reason); return; }
+                    var error = JSErrorHelper.CreateErrorObject("TypeError", "fetch failed");
+                    error.AsObject().TsClrSet("cause", JSErrorHelper.CreateErrorObject("Error", ex.Message));
+                    promise.Reject(error);
+                }
+                if (callerLoop != null) callerLoop.EnqueueMicrotask(() => { callerLoop.Unref(); Reject(); });
                 else Reject();
             }
-        }, ct);
+        });
 
         return JSValue.FromObject(promise);
     }

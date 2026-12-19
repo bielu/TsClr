@@ -360,7 +360,7 @@ public static class JSBindingRegistry
         JSObject proto;
         if (typeof(JSObject).IsAssignableFrom(type) && type != typeof(JSObject))
         {
-            proto = BuildPrototypeForJSObjectType(type);
+            proto = PrototypeOfJSObjectType(type);
             JSObjectPrototypeCache[type] = proto;
             // Also store in main cache so constructor.prototype resolves correctly
             PrototypeCache[type] = proto;
@@ -440,6 +440,18 @@ public static class JSBindingRegistry
         obj.Prototype = proto;
     }
 
+    private static JSObject PrototypeOfJSObjectType(Type type)
+    {
+        // One per type and realm: a type that another one extends may already have it (AbortSignal before EventTarget)
+        if (PrototypeCache.TryGetValue(type, out var cached))
+        {
+            var root = cached;
+            while (root.Prototype is { } next) root = next;
+            if (root == Realm.Current?.ObjectPrototype) return cached;
+        }
+        return PrototypeCache[type] = BuildPrototypeForJSObjectType(type);
+    }
+
     private static JSObject BuildPrototypeForJSObjectType(Type type)
     {
         var proto = new JSObject();
@@ -450,12 +462,7 @@ public static class JSBindingRegistry
         {
             if (baseType.GetCustomAttribute<JSExportAttribute>() != null)
             {
-                if (!PrototypeCache.TryGetValue(baseType, out var baseProto))
-                {
-                    baseProto = BuildPrototypeForJSObjectType(baseType);
-                    PrototypeCache[baseType] = baseProto;
-                }
-                proto.Prototype = baseProto;
+                proto.Prototype = PrototypeOfJSObjectType(baseType);
             }
         }
 

@@ -70,57 +70,104 @@ public class CustomEvent : Event
 [JSExport("EventTarget")]
 public class EventTargetBinding : JSObject
 {
-    private readonly Dictionary<string, List<JSValue>> _listeners = new();
+    private readonly Dictionary<string, List<Listener>> _listeners = new();
 
-    public void AddEventListener(string type, JSValue callback)
+    private sealed record Listener(JSValue Callback, bool Capture, bool Once)
     {
-        if (!callback.IsCallable) return;
-        if (!_listeners.TryGetValue(type, out var list)) { list = []; _listeners[type] = list; }
-        if (!list.Contains(callback)) list.Add(callback);
+        public bool Removed { get; set; }
     }
 
-    public void RemoveEventListener(string type, JSValue callback)
+    public void AddEventListener(JSValue[] args)
     {
-        if (_listeners.TryGetValue(type, out var list)) list.Remove(callback);
+        var type = args.Length > 0 ? args[0].ToStringJS() : "undefined";
+        var callback = args.Length > 1 ? args[1] : JSValue.Undefined;
+        if (!callback.IsObject && !callback.IsCallable) return;
+        var options = args.Length > 2 && args[2].IsObject ? args[2].AsObject() : null;
+        var capture = options?.TsClrGet("capture").ToBoolean() ?? (args.Length > 2 && args[2].ToBoolean());
+
+        if (options?.TsClrGet("signal") is { IsObject: true } signal && signal.AsObject() is AbortSignal abort)
+        {
+            if (abort.Aborted) return;
+            abort.Token.Register(() => Remove(type, callback, capture));
+        }
+
+        if (!_listeners.TryGetValue(type, out var list)) { list = []; _listeners[type] = list; }
+        if (Find(list, callback, capture) != null) return;
+        list.Add(new Listener(callback, capture, options?.TsClrGet("once").ToBoolean() ?? false));
+    }
+
+    public void RemoveEventListener(JSValue[] args)
+    {
+        if (args.Length < 2) return;
+        var capture = args.Length > 2 && (args[2].IsObject ? args[2].AsObject().TsClrGet("capture").ToBoolean() : args[2].ToBoolean());
+        Remove(args[0].ToStringJS(), args[1], capture);
+    }
+
+    private static Listener? Find(List<Listener> list, JSValue callback, bool capture) =>
+        list.Find(l => l.Capture == capture && l.Callback.Equals(callback));
+
+    private void Remove(string type, JSValue callback, bool capture)
+    {
+        if (!_listeners.TryGetValue(type, out var list) || Find(list, callback, capture) is not { } listener) return;
+        listener.Removed = true; // also for an event that is being dispatched
+        list.Remove(listener);
     }
 
     public bool DispatchEvent(JSValue[] args)
     {
-        if (args.Length == 0) return false;
-        var evtValue = args[0];
-        if (evtValue.Type != JSType.Object) return false;
-        var evtObj = evtValue.AsObject();
+        if (args.Length == 0 || !args[0].IsObject)
+            throw new JSTypeError("The \"event\" argument must be an instance of Event");
+        var value = args[0];
+        var target = value.AsObject();
+        var self = JSValue.FromObject(this);
 
-        // Try to get the backing Event instance
-        var backing = evtObj.GetInternalSlot<object>("[[Backing]]");
-        var selfValue = JSValue.FromObject(this);
-
-        if (backing is Event evt)
+        if (target is Event evt)
         {
-            evt.Target = selfValue;
-            evt.CurrentTarget = selfValue;
-
-            if (_listeners.TryGetValue(evt.Type, out var list))
-            {
-                foreach (var listener in list.ToArray())
-                {
-                    if (evt.ImmediateStopped) break;
-                    listener.Call(selfValue, [evtValue]);
-                }
-            }
+            evt.Target = self;
+            evt.CurrentTarget = self;
+            Notify(evt.Type, value, () => evt.ImmediateStopped);
+            evt.CurrentTarget = JSValue.Null;
             return !evt.DefaultPrevented;
         }
 
-        // Fallback: plain JSObject event
-        evtObj.TsClrSet("target", selfValue);
-        evtObj.TsClrSet("currentTarget", selfValue);
+        // an event of another implementation, such as a class of the program
+        target.TsClrSet("target", self);
+        target.TsClrSet("currentTarget", self);
+        Notify(target.TsClrGet("type").ToStringJS(), value, () => false);
+        return !target.TsClrGet("defaultPrevented").ToBoolean();
+    }
 
-        var type = evtObj.TsClrGet("type").ToStringJS();
-        if (_listeners.TryGetValue(type, out var listeners))
+    private void Notify(string type, JSValue evt, Func<bool> stopped)
+    {
+        var self = JSValue.FromObject(this);
+        if (_listeners.TryGetValue(type, out var list))
         {
-            foreach (var listener in listeners.ToArray())
-                listener.Call(selfValue, [evtValue]);
+            foreach (var listener in list.ToArray())
+            {
+                if (stopped()) return;
+                if (listener.Removed) continue;
+                if (listener.Once) Remove(type, listener.Callback, listener.Capture);
+                Invoke(listener.Callback, self, evt);
+            }
         }
-        return !evtObj.TsClrGet("defaultPrevented").ToBoolean();
+        // the handler property (onabort); a browser orders it by when it was set, here it comes last
+        var handler = TsClrGet("on" + type);
+        if (handler.IsCallable && !stopped()) Invoke(handler, self, evt);
+    }
+
+    /// <summary>An error of one listener does not keep the others from running; it is reported as an uncaught one</summary>
+    private static void Invoke(JSValue callback, JSValue self, JSValue evt)
+    {
+        try
+        {
+            if (callback.IsCallable) { callback.Call(self, [evt]); return; }
+            var handle = callback.AsObject().TsClrGet("handleEvent");
+            if (handle.IsCallable) handle.Call(callback, [evt]);
+        }
+        catch (JSException e)
+        {
+            if (Async.EventLoop.Current is not { } loop) throw;
+            loop.EnqueueMicrotask(() => System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e).Throw());
+        }
     }
 }

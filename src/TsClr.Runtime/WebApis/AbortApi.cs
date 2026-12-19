@@ -32,10 +32,9 @@ public class AbortController : JSObject
 ///   signal.addEventListener("abort", fn) / signal.removeEventListener("abort", fn)
 /// </summary>
 [JSExport("AbortSignal")]
-public class AbortSignal : JSObject
+public class AbortSignal : EventTargetBinding
 {
     private readonly CancellationTokenSource _cts = new();
-    private readonly Dictionary<string, List<JSValue>> _listeners = new();
     private readonly List<AbortSignal> _dependents = new(); // the AbortSignal.any() signals that follow this one
     private bool _aborted;
     private JSValue _reason = JSValue.Undefined;
@@ -55,18 +54,6 @@ public class AbortSignal : JSObject
             throw new JSException(_reason.IsNullOrUndefined ? JSErrorHelper.CreateErrorObject("AbortError", "This operation was aborted") : _reason);
     }
 
-    public void AddEventListener(string type, JSValue callback)
-    {
-        if (!callback.IsCallable) return;
-        if (!_listeners.TryGetValue(type, out var list)) { list = []; _listeners[type] = list; }
-        list.Add(callback);
-    }
-
-    public void RemoveEventListener(string type, JSValue callback)
-    {
-        if (_listeners.TryGetValue(type, out var list)) list.Remove(callback);
-    }
-
     // === Static (→ constructor statics) ===
 
     [JSExport("abort")]
@@ -81,15 +68,11 @@ public class AbortSignal : JSObject
     public static AbortSignal Timeout(double ms)
     {
         var signal = new AbortSignal();
-        var cts = new CancellationTokenSource();
-        cts.CancelAfter((int)ms);
-        cts.Token.Register(() =>
-        {
-            var loop = EventLoop.Current;
-            var abort = () => signal.DoAbort(JSErrorHelper.CreateErrorObject("TimeoutError", "The operation was aborted due to timeout"));
-            if (loop != null) loop.EnqueueMicrotask(abort);
-            else abort();
-        });
+        void Abort() => signal.DoAbort(JSErrorHelper.CreateErrorObject("TimeoutError", "The operation was aborted due to timeout"));
+        // On the thread of the script, where its listeners have to run. As in Node the timer keeps no process alive.
+        if (EventLoop.Current is { } loop) loop.SetTimeout(Abort, (int)ms, keepAlive: false);
+        else signal._cts.Token.Register(Abort); // no loop, no script that listens: only the token matters
+        if (EventLoop.Current == null) signal._cts.CancelAfter((int)ms);
         return signal;
     }
 
@@ -120,22 +103,24 @@ public class AbortSignal : JSObject
     internal void DoAbort(JSValue reason)
     {
         if (_aborted) return;
+        // All signals that follow are aborted before any listener runs, as the DOM specification orders it
+        var aborted = new List<AbortSignal>();
+        Mark(reason, aborted);
+        foreach (var signal in aborted)
+        {
+            try { signal._cts.Cancel(); } catch { }
+            signal.DispatchEvent([JSValue.FromObject(new Event("abort"))]);
+        }
+    }
+
+    private void Mark(JSValue reason, List<AbortSignal> aborted)
+    {
+        if (_aborted) return;
         _aborted = true;
         _reason = reason;
-
-        if (!_cts.IsCancellationRequested)
-            try { _cts.Cancel(); } catch { }
-
-        if (_listeners.TryGetValue("abort", out var list))
-        {
-            var evt = new JSObject();
-            evt.TsClrSet("type", "abort");
-            foreach (var cb in list.ToArray())
-                cb.Call(JSValue.Undefined, [JSValue.FromObject(evt)]);
-        }
-
-        // after this signal's own listeners, as the DOM specification orders them
-        foreach (var dependent in _dependents) dependent.DoAbort(reason);
+        aborted.Add(this);
+        foreach (var dependent in _dependents) dependent.Mark(reason, aborted);
+        _dependents.Clear();
     }
 
     [JSIgnore]
@@ -144,11 +129,7 @@ public class AbortSignal : JSObject
     [JSIgnore]
     public static CancellationToken GetToken(JSValue signal)
     {
-        if (signal.Type == JSType.Object)
-        {
-            var backing = signal.AsObject().GetInternalSlot<object>("[[Backing]]");
-            if (backing is AbortSignal asb) return asb.Token;
-        }
+        if (signal.IsObject && signal.AsObject() is AbortSignal abort) return abort.Token;
         return CancellationToken.None;
     }
 }
