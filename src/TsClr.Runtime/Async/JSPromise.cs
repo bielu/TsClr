@@ -11,6 +11,8 @@ public class JSPromise : JSObject
     /// <summary>Cache the Promise prototype so Resolved/Rejected can use it.</summary>
     internal static JSObject? CachedPrototype { get; set; }
 
+    public JSPromise() => Prototype = CachedPrototype ?? Environment.Realm.Current?.ObjectPrototype;
+
     internal TaskCompletionSource<JSValue> Tcs { get; } = new();
     internal Task<JSValue> Task => Tcs.Task;
 
@@ -293,10 +295,7 @@ public class JSPromise : JSObject
     /// </summary>
     public static JSPromise Resolved(JSValue value)
     {
-        var p = new JSPromise
-        {
-            Prototype = CachedPrototype ?? Environment.Realm.Current?.ObjectPrototype
-        };
+        var p = new JSPromise();
         p.Resolve(value);
         return p;
     }
@@ -306,10 +305,7 @@ public class JSPromise : JSObject
     /// </summary>
     public static JSPromise Rejected(JSValue reason)
     {
-        var p = new JSPromise
-        {
-            Prototype = CachedPrototype ?? Environment.Realm.Current?.ObjectPrototype
-        };
+        var p = new JSPromise();
         p.Reject(reason);
         return p;
     }

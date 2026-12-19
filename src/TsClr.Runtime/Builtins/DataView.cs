@@ -42,13 +42,13 @@ public class DataView : JSObject
     public JSValue GetBigUint64(JSValue[] args) => JSValue.FromBigInt(new JSBigInt(ReadAsU64(args)));
 
     // Set methods
-    public void SetInt8(double offset, double value) => Buffer[Offset + (int)offset] = (byte)(sbyte)value;
-    public void SetUint8(double offset, double value) => Buffer[Offset + (int)offset] = (byte)value;
+    public void SetInt8(double offset, double value) => Buffer[Offset + (int)offset] = (byte)Operations.JSRuntime.ToInt32(value);
+    public void SetUint8(double offset, double value) => Buffer[Offset + (int)offset] = (byte)Operations.JSRuntime.ToInt32(value);
 
-    public void SetInt16(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((short)GetVal(args)), 2);
-    public void SetUint16(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((ushort)GetVal(args)), 2);
-    public void SetInt32(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((int)GetVal(args)), 4);
-    public void SetUint32(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((uint)GetVal(args)), 4);
+    public void SetInt16(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((short)Operations.JSRuntime.ToInt32(GetVal(args))), 2);
+    public void SetUint16(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((ushort)Operations.JSRuntime.ToInt32(GetVal(args))), 2);
+    public void SetInt32(JSValue[] args) => WriteAs(args, BitConverter.GetBytes(Operations.JSRuntime.ToInt32(GetVal(args))), 4);
+    public void SetUint32(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((uint)Operations.JSRuntime.ToInt32(GetVal(args))), 4);
     public void SetFloat32(JSValue[] args) => WriteAs(args, BitConverter.GetBytes((float)GetVal(args)), 4);
     public void SetFloat64(JSValue[] args) => WriteAs(args, BitConverter.GetBytes(GetVal(args)), 8);
     public void SetBigInt64(JSValue[] args) => WriteAs(args, BitConverter.GetBytes(GetBigVal(args)), 8);

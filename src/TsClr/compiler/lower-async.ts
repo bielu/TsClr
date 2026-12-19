@@ -41,13 +41,14 @@ function spreadOutsideSuper(api: any, options: any): any {
 }
 
 /**
- * An async generator function becomes a plain function. This keeps what tells it apart, its prototype
- * (`f instanceof AsyncGeneratorFunction`, `f.constructor.name`), by passing it through a runtime helper.
- * Methods are left as plain functions.
+ * A generator function becomes a plain function, with a prototype made by Babel's helper, of which each module has its
+ * own copy; an async one does not even get that. This gives it the prototype of its kind (`f instanceof GeneratorFunction`
+ * also holds across modules, `f.constructor.name`) by passing it through a runtime helper. Methods are left alone.
  */
-function tagAsyncGenerators({ types: t }: any): any {
+function tagGenerators({ types: t }: any): any {
   const seen = new WeakSet<object>();
-  const tag = (value: any, name = "") => t.callExpression(t.identifier("$runtime_asyncGeneratorFunction"), [value, t.stringLiteral(name)]);
+  const tag = (value: any, isAsync: boolean, name?: string) => t.callExpression(t.identifier("$runtime_generatorFunction"),
+    [value, t.booleanLiteral(isAsync), name === undefined ? t.nullLiteral() : t.stringLiteral(name)]);
   // The name an anonymous function gets from where it stands, which it loses as an argument of the call
   const nameFrom = ({ parent, node }: any): string => {
     const target = t.isVariableDeclarator(parent) && parent.init === node ? parent.id
@@ -61,19 +62,40 @@ function tagAsyncGenerators({ types: t }: any): any {
         program.traverse({
           FunctionExpression(path: any) {
             const { node } = path;
-            if (!node.async || !node.generator || seen.has(node)) return;
+            if (!node.generator || seen.has(node)) return;
             seen.add(node);
-            path.replaceWith(tag(node, node.id ? "" : nameFrom(path)));
+            path.replaceWith(tag(node, node.async, node.id ? undefined : nameFrom(path)));
           },
           FunctionDeclaration(path: any) {
             const { node } = path;
-            if (!node.async || !node.generator || !node.id) return;
+            if (!node.generator || !node.id) return;
             const statement = path.parentPath.isExportDeclaration() ? path.parentPath : path;
-            const mark = t.expressionStatement(tag(t.cloneNode(node.id)));
+            const mark = t.expressionStatement(tag(t.cloneNode(node.id), node.async));
             const block = statement.parentPath;
             // hoisted in a function or module, so tagged before anything there runs; in a nested block it may become a variable
             if (block.isProgram() || block.parentPath?.isFunction()) block.unshiftContainer("body", mark);
             else statement.insertAfter(mark);
+          },
+        });
+      },
+    },
+  };
+}
+
+/**
+ * A class declared in an async or generator function becomes a variable, which regenerator keeps from one step to the
+ * next: it leaves a declaration inside the step that contains it, where the steps after an await or yield do not see it.
+ */
+function hoistClasses({ types: t }: any): any {
+  return {
+    visitor: {
+      Program(program: any) {
+        program.traverse({
+          ClassDeclaration(path: any) {
+            const fn = path.getFunctionParent()?.node;
+            if (!fn || (!fn.async && !fn.generator) || !path.node.id) return;
+            const { node } = path;
+            path.replaceWith(t.variableDeclaration("let", [t.variableDeclarator(t.cloneNode(node.id), t.toExpression(node))]));
           },
         });
       },
@@ -94,7 +116,8 @@ export function lowerAsync(fileName: string, source: string): string {
     sourceType: "unambiguous",
     presets: [[require.resolve("@babel/preset-typescript"), { allowDeclareFields: true }]],
     plugins: [
-      tagAsyncGenerators,
+      hoistClasses,
+      tagGenerators,
       require.resolve("@babel/plugin-transform-block-scoping"),
       // regenerator cannot rewrite these when they appear in a generator body
       require.resolve("@babel/plugin-transform-optional-chaining"),

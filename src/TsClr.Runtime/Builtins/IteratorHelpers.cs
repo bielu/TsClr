@@ -14,6 +14,7 @@ public class IteratorHelpers : ICreatePrototype
         {
             Prototype = realm.ObjectPrototype
         };
+        realm.IteratorPrototype = iteratorProto;
 
         // Lazy methods (return new iterators) — thin adapter lambdas that forward to named static methods
 
@@ -277,21 +278,20 @@ public class IteratorHelpers : ICreatePrototype
     public static JSObject CreateIterator<T>(Environment.Realm realm, List<T> items, Func<T, JSValue> transform)
     {
         var index = 0;
+        return CreateIterator(realm, () => index < items.Count ? transform(items[index++]) : (JSValue?)null);
+    }
+
+    /// <summary>An iterator over what <paramref name="next"/> gives, until that is null</summary>
+    public static JSObject CreateIterator(Environment.Realm realm, Func<JSValue?> next)
+    {
         var iter = realm.CreateObject();
+        if (realm.IteratorPrototype != null) iter.Prototype = realm.IteratorPrototype;
         iter.DefineMethod("next", (_, __) =>
         {
             var result = realm.CreateObject();
-            if (index < items.Count)
-            {
-                result.TsClrSet("value", transform(items[index]));
-                result.TsClrSet("done", JSValue.False);
-                index++;
-            }
-            else
-            {
-                result.TsClrSet("value", JSValue.Undefined);
-                result.TsClrSet("done", JSValue.True);
-            }
+            var value = next();
+            result.TsClrSet("value", value ?? JSValue.Undefined);
+            result.TsClrSet("done", JSValue.FromBool(value == null));
             return result;
         });
         // An iterator is itself iterable, so `for (const x of map.values())` and

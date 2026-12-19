@@ -56,7 +56,7 @@ public static class Util
         var fn = args.Length > 0 ? args[0] : JSValue.Undefined;
         return JSValue.FromObject(new JSNativeFunction((_, callArgs) =>
         {
-            var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+            var promise = new JSPromise();
             var newArgs = new JSValue[callArgs.Length + 1];
             Array.Copy(callArgs, newArgs, callArgs.Length);
             newArgs[^1] = JSValue.FromObject(new JSNativeFunction((__, cbArgs) =>

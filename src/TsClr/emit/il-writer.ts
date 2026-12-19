@@ -11,7 +11,7 @@ export class ILWriter {
 
   emit(line: string): void {
     const indent = "  ".repeat(this.indentLevel);
-    this.lines.push(indent + line);
+    this.lines.push(indent + (line.startsWith('ldstr "') && NOT_IN_A_QUOTED_STRING.test(line) ? asByteArray(line) : line));
   }
 
   /** Emit a CIL .line directive for source mapping (ignored by ilasm if no PDB) */
@@ -48,15 +48,24 @@ export class ILWriter {
   }
 }
 
-/** Escape a string for CIL string literals */
+/** A NUL ends a quoted string for ilasm, and half of a surrogate pair has no UTF-8 form */
+const NOT_IN_A_QUOTED_STRING = /\0|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+/** `ldstr "…"` with the string written as its UTF-16 bytes */
+function asByteArray(line: string): string {
+  const unescaped = { n: "\n", r: "\r", t: "\t" } as Record<string, string>;
+  const text = line.slice(line.indexOf('"') + 1, line.lastIndexOf('"')).replace(/\\(.)/gs, (_, c) => unescaped[c] ?? c);
+  return `ldstr bytearray (${Buffer.from(text, "utf16le").toString("hex").toUpperCase().match(/../g)!.join(" ")})`;
+}
+
+/** Escape a string for CIL string literals. A NUL is left for ILWriter.emit, which writes such a string as bytes. */
 export function escapeILString(s: string): string {
   return s
     .replace(/\\/g, "\\\\")
     .replace(/"/g, '\\"')
     .replace(/\n/g, "\\n")
     .replace(/\r/g, "\\r")
-    .replace(/\t/g, "\\t")
-    .replace(/\0/g, "\\0");
+    .replace(/\t/g, "\\t");
 }
 
 // CIL keywords/opcodes that need quoting when used as identifiers

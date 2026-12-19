@@ -16,7 +16,7 @@ public static class TimersPromises
     {
         var delay = args.Length > 0 ? (int)args[0].ToNumber() : 0;
         var value = args.Length > 1 ? args[1] : JSValue.Undefined;
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         var loop = EventLoop.Current;
         if (loop != null)
         {
@@ -33,7 +33,7 @@ public static class TimersPromises
     public static JSValue SetImmediate(JSValue[] args)
     {
         var value = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         var loop = EventLoop.Current;
         if (loop != null)
         {

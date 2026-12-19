@@ -21,7 +21,7 @@ public class FetchApi : JSObject
     public JSValue Fetch(JSValue[] args)
     {
         var realm = Realm.Current;
-        var promise = new JSPromise { Prototype = realm.ObjectPrototype };
+        var promise = new JSPromise();
 
         var urlArg = args.Length > 0 ? args[0] : JSValue.Undefined;
         var options = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
@@ -88,9 +88,9 @@ public class FetchApi : JSObject
                         url);
 
                     foreach (var h in response.Headers)
-                        resp.HeadersMap[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
+                        resp.Headers.Set(h.Key, string.Join(", ", h.Value));
                     foreach (var h in response.Content.Headers)
-                        resp.HeadersMap[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
+                        resp.Headers.Set(h.Key, string.Join(", ", h.Value));
 
                     promise.Resolve(JSValue.FromObject(resp));
                 }
@@ -171,7 +171,9 @@ public class FetchHeaders : JSObject
             else if (args[0].Type == JSType.Object)
             {
                 var init = args[0].AsObject();
-                foreach (var key in init.OwnPropertyKeys())
+                if (init is FetchHeaders other)
+                    foreach (var (key, values) in other._map) _map[key] = [.. values];
+                else foreach (var key in init.OwnPropertyKeys())
                     _map[key.ToLowerInvariant()] = [init.TsClrGet(key).ToStringJS()];
             }
         }
@@ -319,7 +321,7 @@ public class FetchRequest : JSObject
 public class FetchResponse : JSObject
 {
     private readonly byte[] _body;
-    [JSIgnore] internal readonly Dictionary<string, string> HeadersMap = new();
+    private readonly JSValue _stream = JSValue.Undefined; // the body when it was given as a stream, which is read when it is asked for
 
     public double Status { get; }
     public string StatusText { get; }
@@ -332,10 +334,11 @@ public class FetchResponse : JSObject
 
     public FetchResponse(JSValue[] args)
     {
-        var body = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
+        var body = args.Length > 0 ? args[0] : JSValue.Undefined;
         var init = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
 
-        _body = Encoding.UTF8.GetBytes(body);
+        if (body.IsObject && body.TsClrGet("getReader").IsCallable) _stream = body;
+        _body = _stream.IsUndefined ? BytesOf(body) : [];
         var status = init != null ? (int)init.TsClrGet("status").ToNumber() : 200;
         if (status == 0) status = 200;
 
@@ -345,7 +348,56 @@ public class FetchResponse : JSObject
         Url = "";
         Redirected = false;
         Type = "default";
-        Headers = new FetchHeaders();
+        Headers = new FetchHeaders(init != null ? [init.TsClrGet("headers")] : []);
+    }
+
+    /// <summary>The bytes of a body or of a chunk of one: a typed array or ArrayBuffer as it is, anything else as text</summary>
+    private static byte[] BytesOf(JSValue value)
+    {
+        if (value.IsNullOrUndefined) return [];
+        if (Builtins.TypedArrayConstructor.GetData(value) is { } data)
+            return data.Buffer.AsSpan(data.ByteOffset, data.Length * data.BytesPerElement).ToArray();
+        if (value.IsObject && Builtins.ArrayBuffer.HasBuffer(value.AsObject())) return Builtins.ArrayBuffer.GetBuffer(value.AsObject());
+        return Encoding.UTF8.GetBytes(value.ToStringJS());
+    }
+
+    /// <summary>A promise of what <paramref name="convert"/> makes of the whole body, read from the stream if it is one</summary>
+    private JSValue Consume(Func<byte[], JSValue> convert)
+    {
+        if (BodyUsed) return JSValue.FromObject(JSPromise.Rejected(new JSTypeError("Body is unusable: Body has already been read").ErrorValue));
+        BodyUsed = true;
+        var result = new JSPromise();
+        void Finish(byte[] bytes)
+        {
+            try { result.Resolve(convert(bytes)); }
+            catch (JSException e) { result.Reject(e.ErrorValue); }
+        }
+
+        if (_stream.IsUndefined)
+        {
+            Finish(_body);
+            return JSValue.FromObject(result);
+        }
+
+        var all = new MemoryStream();
+        var reader = _stream.TsClrGet("getReader").Call(_stream, []);
+        var fail = new JSNativeFunction((_, args) =>
+        {
+            result.Reject(args.Length > 0 ? args[0] : JSValue.Undefined);
+            return JSValue.Undefined;
+        });
+        void ReadNext() => JSPromise.Resolved(reader.TsClrGet("read").Call(reader, [])).Then(JSValue.FromObject(new JSNativeFunction((_, args) =>
+        {
+            if (args[0].TsClrGet("done").ToBoolean()) Finish(all.ToArray());
+            else
+            {
+                all.Write(BytesOf(args[0].TsClrGet("value")));
+                ReadNext();
+            }
+            return JSValue.Undefined;
+        })), JSValue.FromObject(fail));
+        ReadNext();
+        return JSValue.FromObject(result);
     }
 
     internal FetchResponse(byte[] body, int status, string statusText, bool ok, string url)
@@ -358,7 +410,6 @@ public class FetchResponse : JSObject
         Redirected = false;
         Type = "basic";
         Headers = new FetchHeaders();
-        foreach (var kvp in HeadersMap) Headers.Set(kvp.Key, kvp.Value);
     }
 
     /// <summary>
@@ -369,6 +420,7 @@ public class FetchResponse : JSObject
     {
         get
         {
+            if (!_stream.IsUndefined) return _stream;
             if (_body.Length == 0) return JSValue.Null;
             var stream = Realm.Current.CreateObject();
             var bodyBytes = _body;
@@ -405,26 +457,15 @@ public class FetchResponse : JSObject
         }
     }
 
-    public JSValue Text()
-    {
-        BodyUsed = true;
-        return JSValue.FromObject(JSPromise.Resolved(JSValue.FromString(Encoding.UTF8.GetString(_body))));
-    }
+    public JSValue Text() => Consume(bytes => JSValue.FromString(Encoding.UTF8.GetString(bytes)));
 
-    public JSValue Json()
+    public JSValue Json() => Consume(bytes =>
     {
-        BodyUsed = true;
-        try { return JSValue.FromObject(JSPromise.Resolved(FetchApi.ParseJson(Encoding.UTF8.GetString(_body)))); }
-        catch { return JSValue.FromObject(JSPromise.Rejected(JSValue.FromString("SyntaxError"))); }
-    }
+        try { return FetchApi.ParseJson(Encoding.UTF8.GetString(bytes)); }
+        catch (JsonException e) { throw new JSSyntaxError(e.Message); }
+    });
 
-    public JSValue ArrayBuffer()
-    {
-        BodyUsed = true;
-        var arr = Realm.Current.CreateArray();
-        foreach (var b in _body) arr.Push(JSValue.FromDouble(b));
-        return JSValue.FromObject(JSPromise.Resolved(JSValue.FromObject(arr)));
-    }
+    public JSValue ArrayBuffer() => Consume(bytes => Builtins.ArrayBuffer.WrapBuffer(Realm.Current, bytes));
 
     // Response.json(data, init?) — static factory
     [JSExport("json")]

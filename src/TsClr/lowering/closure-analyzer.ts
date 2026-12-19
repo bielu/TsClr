@@ -11,7 +11,7 @@
  * a reference to this array.
  */
 
-import type { IRStatement, IRExpression, IRFunctionDecl, IRModule, IRParam } from "../ir/nodes";
+import type { IRStatement, IRExpression, IRFunctionDecl, IRModule, IRObjectProperty, IRParam } from "../ir/nodes";
 
 export interface ClosureInfo {
   /** Variables captured by this function from outer scopes */
@@ -318,6 +318,14 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
         for (const prop of stmt.staticProperties ?? []) {
           if (prop.init) walkExpressionForFunctions(prop.init, classScope, mld, pp);
         }
+        const outerNames = (expressions: (IRExpression | null | undefined)[]): string[] => {
+          const refs = new Set<string>();
+          for (const e of expressions) if (e) collectExprRefs(e, refs);
+          return [...refs].filter(name => name !== "this" && name !== stmt.name && !isGlobalName(name)
+            && outerScope.has(name) && (!mld.has(name) || pp.has(name)));
+        };
+        stmt.fieldCaptures = outerNames((stmt.properties ?? []).map(p => p.init));
+        stmt.definitionCaptures = outerNames([stmt.superClass, ...(stmt.staticProperties ?? []).map(p => p.init)]);
         superCaptureName = outerSuperCapture;
       }
       break;
@@ -378,7 +386,7 @@ function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>,
       walkExpressionForFunctions(expr.index, outerScope, mld, pp);
       break;
     case "ObjectLiteral":
-      for (const p of expr.properties) walkExpressionForFunctions(p.value, outerScope, mld, pp);
+      for (const p of expr.properties) for (const e of propertyExpressions(p)) walkExpressionForFunctions(e, outerScope, mld, pp);
       break;
     case "ArrayLiteral":
       for (const e of expr.elements) if (e) walkExpressionForFunctions(e, outerScope, mld, pp);
@@ -400,6 +408,11 @@ function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>,
       for (const a of expr.args) walkExpressionForFunctions(a, outerScope, mld, pp);
       break;
   }
+}
+
+/** What an object literal's property evaluates: a computed key, then the value */
+export function propertyExpressions(p: IRObjectProperty): IRExpression[] {
+  return [typeof p.key === "string" ? null : p.key, p.computedKey, p.value].filter((e): e is IRExpression => !!e);
 }
 
 export function collectDeclarations(stmt: IRStatement, scope: Set<string>): void {
@@ -519,7 +532,7 @@ function collectExprRefs(expr: IRExpression, refs: Set<string>): void {
       collectExprRefs(expr.value, refs);
       break;
     case "ObjectLiteral":
-      for (const p of expr.properties) collectExprRefs(p.value, refs);
+      for (const p of expr.properties) for (const e of propertyExpressions(p)) collectExprRefs(e, refs);
       break;
     case "ArrayLiteral":
       for (const e of expr.elements) if (e) collectExprRefs(e, refs);
@@ -588,6 +601,7 @@ function collectNestedCapturesStmt(stmt: IRStatement, result: string[]): void {
   } else if (stmt.kind === "ClassDecl") {
     // And the constructor's, which a class expression's wrapper function has to capture for it
     for (const cap of (stmt as any).constructor?.closureCaptures ?? []) result.push(cap);
+    for (const cap of [...stmt.fieldCaptures ?? [], ...stmt.definitionCaptures ?? []]) result.push(cap);
     // Propagate method outer captures (variables methods reference from beyond class scope)
     for (const method of [...(stmt as any).methods ?? [], ...(stmt as any).staticMethods ?? []]) {
       for (const cap of (method as any)._outerCaptures ?? []) result.push(cap);

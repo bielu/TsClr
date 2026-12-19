@@ -50,18 +50,19 @@ public class ArrayBuffer : JSObject
     public static JSObject WrapBuffer(Realm realm, byte[] buf) =>
         JSValue.FromObject(new ArrayBuffer(buf)).AsObject();
 
+    /// <summary>The buffer an object is: `new ArrayBuffer` gives the object itself, a buffer made by the runtime is wrapped</summary>
+    private static ArrayBuffer? Of(JSObject obj) => obj as ArrayBuffer ?? obj.GetInternalSlot<object>("[[Backing]]") as ArrayBuffer;
+
     [JSIgnore]
     public static bool HasBuffer(JSObject obj)
     {
-        var backing = obj.GetInternalSlot<object>("[[Backing]]");
-        return backing is ArrayBuffer;
+        return Of(obj) != null;
     }
 
     [JSIgnore]
     public static byte[] GetBuffer(JSObject obj)
     {
-        var backing = obj.GetInternalSlot<object>("[[Backing]]");
-        return backing is ArrayBuffer ab ? ab.Buffer : throw new JSTypeError("Not an ArrayBuffer");
+        return (Of(obj) ?? throw new JSTypeError("Not an ArrayBuffer")).Buffer;
     }
 
     [JSIgnore]
@@ -69,9 +70,7 @@ public class ArrayBuffer : JSObject
     {
         if (val.Type == JSType.Object)
         {
-            // `new ArrayBuffer` gives the object itself; a buffer made by the runtime is wrapped
-            var obj = val.AsObject();
-            if ((obj as ArrayBuffer ?? obj.GetInternalSlot<object>("[[Backing]]")) is ArrayBuffer ab) return ab.Buffer;
+            if (Of(val.AsObject()) is { } ab) return ab.Buffer;
         }
         throw new JSTypeError("Not an ArrayBuffer");
     }

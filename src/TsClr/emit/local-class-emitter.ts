@@ -129,6 +129,9 @@ export class LocalClassEmitter {
         if (!ctorCaptures.includes(cap)) ctorCaptures.push(cap);
       }
     }
+    for (const cap of cls.fieldCaptures ?? []) {
+      if (!ctorCaptures.includes(cap)) ctorCaptures.push(cap);
+    }
     const ctorDecl: IRFunctionDecl = {
       kind: "FunctionDecl", name: cls.name, params: ctorParams,
       body: ctorFullBody, isArrow: false, isGenerator: false, isAsync: false,

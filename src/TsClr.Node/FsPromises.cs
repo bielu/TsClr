@@ -17,7 +17,7 @@ public static class FsPromises
     {
         var path = Args.RequireString(args, 0, "path");
         var encoding = Fs.ResolveEncoding(args, 1);
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         var loop = EventLoop.Current;
         loop?.Ref();
 
@@ -43,7 +43,7 @@ public static class FsPromises
         var path = Args.RequireString(args, 0, "path");
         var data = args.Length > 1 ? args[1].ToStringJS() : "";
         var encoding = Fs.ResolveEncoding(args, 2) ?? Utf8NoBom;
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         var loop = EventLoop.Current;
         loop?.Ref();
 
@@ -64,7 +64,7 @@ public static class FsPromises
 
     public static JSValue Readdir(string path)
     {
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(() =>
         {
             try
@@ -86,7 +86,7 @@ public static class FsPromises
     public static JSValue Mkdir(JSValue[] args)
     {
         var path = Args.RequireString(args, 0, "path");
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(() =>
         {
             try
@@ -112,7 +112,7 @@ public static class FsPromises
             recursive = args[1].AsObject().TsClrGet("recursive").ToBoolean();
             force = args[1].AsObject().TsClrGet("force").ToBoolean();
         }
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(() =>
         {
             try
@@ -137,7 +137,7 @@ public static class FsPromises
 
     public static JSValue Unlink(string path)
     {
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(() =>
         {
             try { File.Delete(path); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
@@ -149,7 +149,7 @@ public static class FsPromises
     public static JSValue Access(JSValue[] args)
     {
         var path = Args.RequireString(args, 0, "path");
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(() =>
         {
             try
@@ -167,7 +167,7 @@ public static class FsPromises
     {
         var path = Args.RequireString(args, 0, "path");
         var data = args.Length > 1 ? args[1].ToStringJS() : "";
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(async () =>
         {
             try { await File.AppendAllTextAsync(path, data); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
@@ -180,7 +180,7 @@ public static class FsPromises
     {
         var src = Args.RequireString(args, 0, "src");
         var dest = Args.RequireString(args, 1, "dest");
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(() =>
         {
             try { File.Copy(src, dest, overwrite: true); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
@@ -191,7 +191,7 @@ public static class FsPromises
 
     public static JSValue Rename(string oldPath, string newPath)
     {
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(() =>
         {
             try { File.Move(oldPath, newPath, overwrite: true); EventLoop.Current?.EnqueueMicrotask(() => promise.Resolve(JSValue.Undefined)); }
@@ -202,7 +202,7 @@ public static class FsPromises
 
     public static JSValue Mkdtemp(string prefix)
     {
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(() =>
         {
             try
@@ -218,7 +218,7 @@ public static class FsPromises
 
     public static JSValue Realpath(string path)
     {
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
         Task.Run(() =>
         {
             try

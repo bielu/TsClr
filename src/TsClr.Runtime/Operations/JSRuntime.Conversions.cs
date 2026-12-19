@@ -10,9 +10,15 @@ public static partial class JSRuntime
 {
     public static int ToInt32(JSValue value)
     {
-        var n = value.ToNumber();
-        if (double.IsNaN(n) || double.IsInfinity(n) || n == 0) return 0;
-        return (int)(long)n;
+        return ToInt32(value.ToNumber());
+    }
+
+    /// <summary>ES §7.1.6: the number without its fraction, modulo 2^32</summary>
+    public static int ToInt32(double n)
+    {
+        if (n is >= int.MinValue and <= int.MaxValue) return (int)n;
+        if (!double.IsFinite(n)) return 0;
+        return unchecked((int)(long)(Math.Truncate(n) % 4294967296.0));
     }
 
     public static uint ToUint32(JSValue value)

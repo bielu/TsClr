@@ -22,12 +22,10 @@ public static partial class JSRuntime
             return;
         }
 
-        // String spread: each character
+        // String spread: each code point, as its iterator gives them
         if (source.Type == JSType.String)
         {
-            var str = source.AsString();
-            for (var i = 0; i < str.Length; i++)
-                target.Push(JSValue.FromString(str[i].ToString()));
+            foreach (var character in Iterate(source)) target.Push(character);
             return;
         }
 
@@ -186,13 +184,12 @@ public static partial class JSRuntime
     public static JSValue CreateStrictArgumentsObject(JSValue[] args)
     {
         var realm = Environment.Realm.Current;
-        var obj = realm.CreateObject();
+        var obj = realm.CreateObject(args.Length + 3);
         for (var i = 0; i < args.Length; i++)
             obj.DefineOwnProperty(i.ToString(), PropertyDescriptor.Data(args[i], writable: true, enumerable: true, configurable: true));
         obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
         // Strict mode: callee/caller are throwing accessors
-        var thrower = new CilBinding.JSNativeFunction((_, __) => throw new CilBinding.JSTypeError("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"), "%ThrowTypeError%");
-        var throwerVal = JSValue.FromObject(thrower);
+        var thrower = realm.ThrowTypeError;
         obj.DefineOwnProperty("callee", new CilBinding.PropertyDescriptor { Getter = thrower, Setter = thrower, Enumerable = false, Configurable = false });
         // Symbol.iterator — use Array.prototype[Symbol.iterator] per spec
         var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
@@ -305,14 +302,16 @@ public static partial class JSRuntime
         }
     }
 
-    /// <summary>Gives a function that was an async generator before the async lowering the prototype of one</summary>
+    /// <summary>Gives a function that was a generator before the async lowering the prototype of its kind</summary>
     /// <param name="function">The function</param>
-    /// <param name="name">The name it would have had from where it stands, or an empty string</param>
-    public static JSValue AsyncGeneratorFunction(JSValue function, JSValue name)
+    /// <param name="isAsync">Whether it was an async generator</param>
+    /// <param name="name">The name it has from where it stands, or null when it has a name of its own</param>
+    public static JSValue GeneratorFunction(JSValue function, JSValue isAsync, JSValue name)
     {
         if (function.AsFunction() is not { } fn) return function;
-        fn.Prototype = Environment.Realm.Current.AsyncGeneratorFunctionPrototype;
-        if (name.ToStringJS().Length > 0)
+        var realm = Environment.Realm.Current;
+        fn.Prototype = isAsync.ToBoolean() ? realm.AsyncGeneratorFunctionPrototype : realm.GeneratorFunctionPrototype;
+        if (name.Type == JSType.String)
             fn.DefineOwnProperty("name", PropertyDescriptor.Data(name, writable: false, enumerable: false, configurable: true));
         return function;
     }

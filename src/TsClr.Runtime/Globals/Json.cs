@@ -199,8 +199,9 @@ public static class Json
     private static string EscapeString(string s)
     {
         var sb = new StringBuilder("\"");
-        foreach (var c in s)
+        for (var i = 0; i < s.Length; i++)
         {
+            var c = s[i];
             switch (c)
             {
                 case '"': sb.Append("\\\""); break;
@@ -211,8 +212,10 @@ public static class Json
                 case '\r': sb.Append("\\r"); break;
                 case '\t': sb.Append("\\t"); break;
                 default:
-                    if (c < 0x20)
-                        sb.Append($"\\u{(int)c:X4}");
+                    if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+                        sb.Append(c).Append(s[++i]);
+                    else if (c < 0x20 || char.IsSurrogate(c)) // half of a surrogate pair is escaped, as it has no UTF-8 form
+                        sb.Append($"\\u{(int)c:x4}");
                     else
                         sb.Append(c);
                     break;

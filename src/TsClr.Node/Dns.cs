@@ -80,7 +80,7 @@ public static class Dns
     public static JSValue Reverse(JSValue[] args)
     {
         var ip = Args.RequireString(args, 0, "ip");
-        var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+        var promise = new JSPromise();
 
         Task.Run(async () =>
         {

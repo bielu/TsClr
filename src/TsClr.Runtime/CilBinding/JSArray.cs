@@ -218,7 +218,18 @@ public class JSArray : JSObject
         return key == "length" || base.TsClrHas(key);
     }
 
-    public override string ToStringJS() => string.Join(",", _elements.Select(e => e.ToStringJS()));
+    public override string ToStringJS() => Join(",");
+
+    [ThreadStatic] private static HashSet<JSArray>? _joining;
+
+    /// <summary>The elements as text: null and undefined are empty, and so is an array that is being joined already (it contains itself)</summary>
+    public string Join(string separator)
+    {
+        _joining ??= new HashSet<JSArray>(ReferenceEqualityComparer.Instance);
+        if (!_joining.Add(this)) return "";
+        try { return string.Join(separator, _elements.ToArray().Select(e => e.IsNullOrUndefined ? "" : e.ToStringJS())); }
+        finally { _joining.Remove(this); }
+    }
 
     public IReadOnlyList<JSValue> Elements => _elements;
 }

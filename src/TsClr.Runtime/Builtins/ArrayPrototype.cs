@@ -24,24 +24,7 @@ public class ArrayPrototype : ICreatePrototype
         proto.DefineOwnProperty(symKey, PropertyDescriptor.Data(
             new JSNativeFunction((thisArg, _) =>
             {
-                // Also used by array-likes, the arguments object for one
-                var items = new List<JSValue>();
-                if (thisArg.AsArray() is { } arr)
-                {
-                    for (var i = 0; i < arr.ArrayLength; i++)
-                        items.Add(arr.GetIndex(i));
-                }
-                else if (thisArg.IsObject)
-                {
-                    var length = thisArg.TsClrGet("length").ToNumber();
-                    for (var i = 0; i < length; i++)
-                        items.Add(thisArg.TsClrGet(i.ToString()));
-                }
-                else
-                {
-                    throw new JSTypeError("Array.prototype method called on non-array");
-                }
-                return IteratorHelpers.CreateIterator(Realm.Current, items, v => v);
+                return Iterate(thisArg, (array, i) => array.GetIndex(i));
             }), writable: true, enumerable: false, configurable: true));
 
         return proto;
@@ -142,13 +125,7 @@ public class ArrayPrototype : ICreatePrototype
     {
         var arr = AsArray(thisArg);
         var sep = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : ",";
-        var parts = new string[arr.ArrayLength];
-        for (var i = 0; i < arr.ArrayLength; i++)
-        {
-            var elem = arr.GetIndex(i);
-            parts[i] = elem.IsNullOrUndefined ? "" : elem.ToStringJS();
-        }
-        return JSValue.FromString(string.Join(sep, parts));
+        return JSValue.FromString(arr.Join(sep));
     }
 
     [JSExport(ExpectedArgsLength =1)]
@@ -157,7 +134,7 @@ public class ArrayPrototype : ICreatePrototype
         var arr = AsArray(thisArg);
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         var callbackThis = args.Length > 1 ? args[1] : JSValue.Undefined;
-        for (var i = 0; i < arr.ArrayLength; i++)
+        for (int i = 0, count = arr.ArrayLength; i < count; i++)
         {
             if (!arr.HasElement(i)) continue;
             callback.Call(callbackThis, arr.GetIndex(i), JSValue.FromDouble(i), arr);
@@ -172,7 +149,7 @@ public class ArrayPrototype : ICreatePrototype
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         var callbackThis = args.Length > 1 ? args[1] : JSValue.Undefined;
         var result = Realm.Current.CreateArray();
-        for (var i = 0; i < arr.ArrayLength; i++)
+        for (int i = 0, count = arr.ArrayLength; i < count; i++)
         {
             if (!arr.HasElement(i)) { result.PushHole(); continue; }
             var mapped = callback.Call(callbackThis, arr.GetIndex(i), JSValue.FromDouble(i), arr);
@@ -188,7 +165,7 @@ public class ArrayPrototype : ICreatePrototype
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         var callbackThis = args.Length > 1 ? args[1] : JSValue.Undefined;
         var result = Realm.Current.CreateArray();
-        for (var i = 0; i < arr.ArrayLength; i++)
+        for (int i = 0, count = arr.ArrayLength; i < count; i++)
         {
             if (!arr.HasElement(i)) continue;
             var elem = arr.GetIndex(i);
@@ -218,7 +195,7 @@ public class ArrayPrototype : ICreatePrototype
             startIdx = 1;
         }
 
-        for (var i = startIdx; i < arr.ArrayLength; i++)
+        for (int i = startIdx, count = arr.ArrayLength; i < count; i++)
         {
             if (!arr.HasElement(i)) continue;
             accumulator = callback.Call(JSValue.Undefined,
@@ -287,7 +264,7 @@ public class ArrayPrototype : ICreatePrototype
     {
         var arr = AsArray(thisArg);
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-        for (var i = 0; i < arr.ArrayLength; i++)
+        for (int i = 0, count = arr.ArrayLength; i < count; i++)
         {
             var elem = arr.GetIndex(i);
             if (callback.Call(JSValue.Undefined, elem, JSValue.FromDouble(i), arr).ToBoolean())
@@ -301,7 +278,7 @@ public class ArrayPrototype : ICreatePrototype
     {
         var arr = AsArray(thisArg);
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-        for (var i = 0; i < arr.ArrayLength; i++)
+        for (int i = 0, count = arr.ArrayLength; i < count; i++)
             if (arr.HasElement(i) && callback.Call(JSValue.Undefined, arr.GetIndex(i), JSValue.FromDouble(i), arr).ToBoolean())
                 return JSValue.True;
         return JSValue.False;
@@ -312,7 +289,7 @@ public class ArrayPrototype : ICreatePrototype
     {
         var arr = AsArray(thisArg);
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-        for (var i = 0; i < arr.ArrayLength; i++)
+        for (int i = 0, count = arr.ArrayLength; i < count; i++)
             if (arr.HasElement(i) && !callback.Call(JSValue.Undefined, arr.GetIndex(i), JSValue.FromDouble(i), arr).ToBoolean())
                 return JSValue.False;
         return JSValue.True;
@@ -348,7 +325,7 @@ public class ArrayPrototype : ICreatePrototype
     {
         var arr = AsArray(thisArg);
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-        for (var i = 0; i < arr.ArrayLength; i++)
+        for (int i = 0, count = arr.ArrayLength; i < count; i++)
         {
             var elem = arr.GetIndex(i);
             if (callback.Call(JSValue.Undefined, elem, JSValue.FromDouble(i), arr).ToBoolean())
@@ -526,7 +503,7 @@ public class ArrayPrototype : ICreatePrototype
         var arr = AsArray(thisArg);
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
         var result = Realm.Current.CreateArray();
-        for (var i = 0; i < arr.ArrayLength; i++)
+        for (int i = 0, count = arr.ArrayLength; i < count; i++)
         {
             var mapped = callback.Call(JSValue.Undefined, arr.GetIndex(i), JSValue.FromDouble(i), arr);
             if (mapped.AsArray() is { } mappedArr)
@@ -538,37 +515,30 @@ public class ArrayPrototype : ICreatePrototype
         return result;
     }
 
-    public static JSValue Keys(JSValue thisArg, JSValue[] args)
-    {
-        var arr = AsArray(thisArg);
-        var result = Realm.Current.CreateArray();
-        for (var i = 0; i < arr.ArrayLength; i++)
-            result.Push(JSValue.FromDouble(i));
-        return result;
-    }
+    public static JSValue Keys(JSValue thisArg, JSValue[] args) => Iterate(thisArg, (_, i) => JSValue.FromDouble(i));
 
-    public static JSValue Values(JSValue thisArg, JSValue[] args)
-    {
-        var arr = AsArray(thisArg);
-        var result = Realm.Current.CreateArray();
-        for (var i = 0; i < arr.ArrayLength; i++)
-            result.Push(arr.GetIndex(i));
-        return result;
-    }
+    public static JSValue Values(JSValue thisArg, JSValue[] args) => Iterate(thisArg, (arr, i) => arr.GetIndex(i));
 
-    public static JSValue Entries(JSValue thisArg, JSValue[] args)
+    public static JSValue Entries(JSValue thisArg, JSValue[] args) => Iterate(thisArg, (arr, i) =>
+        JSValue.FromObject(Realm.Current.CreateArray([JSValue.FromDouble(i), arr.GetIndex(i)])));
+
+    /// <summary>An iterator that reads the array as it goes: it sees elements added while it runs. Array-likes (the arguments object) are read first</summary>
+    private static JSValue Iterate(JSValue thisArg, Func<JSArray, int, JSValue> item)
     {
-        var arr = AsArray(thisArg);
-        var realm = Realm.Current;
-        var result = realm.CreateArray();
-        for (var i = 0; i < arr.ArrayLength; i++)
+        if (thisArg.AsArray() is not { } arr)
         {
-            var pair = realm.CreateArray();
-            pair.Push(JSValue.FromDouble(i));
-            pair.Push(arr.GetIndex(i));
-            result.Push(pair);
+            if (!thisArg.IsObject) throw new JSTypeError("Array.prototype method called on non-array");
+            arr = Realm.Current.CreateArray();
+            var length = thisArg.TsClrGet("length").ToNumber();
+            for (var i = 0; i < length; i++) arr.Push(thisArg.TsClrGet(i.ToString()));
         }
-        return result;
+        var index = 0;
+        return IteratorHelpers.CreateIterator(Realm.Current, () =>
+        {
+            if (index >= 0 && index < arr.ArrayLength) return item(arr, index++);
+            index = -1; // once at the end, it stays there
+            return null;
+        });
     }
 
     [JSExport(ExpectedArgsLength =2)]

@@ -126,6 +126,10 @@ export interface IRClassDecl {
   properties: IRClassProperty[];
   staticMethods: IRClassMethod[];
   staticProperties: IRClassProperty[];
+  /** Variables of the functions around the class that its field initializers read (they run in the constructor) */
+  fieldCaptures?: string[];
+  /** The same for what runs where the class is defined: the static fields and the class it extends */
+  definitionCaptures?: string[];
   decorators?: IRExpression[];
 }
 

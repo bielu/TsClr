@@ -59,7 +59,7 @@ public static class CryptoBindings
             var algorithm = args.Length > 0 ? args[0].ToStringJS() : "SHA-256";
             var data = ExtractBytes(args.Length > 1 ? args[1] : JSValue.Undefined);
 
-            var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+            var promise = new JSPromise();
 
             using var hasher = algorithm.ToUpperInvariant().Replace("-", "") switch
             {
@@ -78,7 +78,7 @@ public static class CryptoBindings
 
         public JSValue Sign(JSValue[] args)
         {
-            var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+            var promise = new JSPromise();
             try
             {
                 var key = ExtractBytes(args.Length > 1 ? args[1] : JSValue.Undefined);
@@ -100,7 +100,7 @@ public static class CryptoBindings
 
         public JSValue Verify(JSValue[] args)
         {
-            var promise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+            var promise = new JSPromise();
             try
             {
                 var key = ExtractBytes(args.Length > 1 ? args[1] : JSValue.Undefined);

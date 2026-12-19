@@ -5,6 +5,7 @@
  */
 
 import type { IRExpression, IRStatement } from "../ir/nodes";
+import { propertyExpressions } from "../lowering/closure-analyzer";
 
 /**
  * Find variables in a function body that are captured by inner closures.
@@ -85,6 +86,7 @@ function findCapturesInStatement(stmt: IRStatement, addCapture: (name: string) =
         // Propagate constructor's own closure captures (e.g., class self-name reference)
         for (const cap of stmt.constructor.closureCaptures ?? []) addCapture(cap);
       }
+      for (const cap of stmt.fieldCaptures ?? []) addCapture(cap);
       // Propagate method outer captures (set by closure analyzer)
       for (const method of (stmt as any).methods ?? []) {
         for (const cap of (method as any)._outerCaptures ?? []) addCapture(cap);
@@ -123,7 +125,7 @@ function findCapturesInExpression(expr: IRExpression, addCapture: (name: string)
       findCapturesInExpression(expr.value, addCapture);
       break;
     case "ObjectLiteral":
-      for (const p of expr.properties) findCapturesInExpression(p.value, addCapture);
+      for (const p of expr.properties) for (const e of propertyExpressions(p)) findCapturesInExpression(e, addCapture);
       break;
     case "ArrayLiteral":
       for (const e of expr.elements) if (e) findCapturesInExpression(e, addCapture);
@@ -204,7 +206,7 @@ function hasNestedFunctionsExpr(expr: any): boolean {
   if (expr.kind === "Assignment") return hasNestedFunctionsExpr(expr.value);
   if (expr.kind === "Conditional") return hasNestedFunctionsExpr(expr.condition) || hasNestedFunctionsExpr(expr.consequent) || hasNestedFunctionsExpr(expr.alternate);
   if (expr.kind === "ArrayLiteral") return expr.elements?.some((e: any) => hasNestedFunctionsExpr(e));
-  if (expr.kind === "ObjectLiteral") return expr.properties?.some((p: any) => hasNestedFunctionsExpr(p.value));
+  if (expr.kind === "ObjectLiteral") return expr.properties?.some((p: any) => propertyExpressions(p).some(hasNestedFunctionsExpr));
   if (expr.kind === "PropertyAccess") return hasNestedFunctionsExpr(expr.object);
   if (expr.kind === "ElementAccess") return hasNestedFunctionsExpr(expr.object) || hasNestedFunctionsExpr(expr.index);
   return false;

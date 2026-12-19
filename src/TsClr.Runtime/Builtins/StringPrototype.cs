@@ -405,7 +405,8 @@ public class StringPrototype : ICreatePrototype
         var s = thisArg.ToStringJS();
         var pos = args.Length > 0 ? (int)args[0].ToNumber() : 0;
         if (pos < 0 || pos >= s.Length) return JSValue.Undefined;
-        return JSNumber.Create(char.ConvertToUtf32(s, pos));
+        // half of a surrogate pair is its own code point
+        return JSNumber.Create(char.IsHighSurrogate(s[pos]) && pos + 1 < s.Length && char.IsLowSurrogate(s[pos + 1]) ? char.ConvertToUtf32(s, pos) : s[pos]);
     }
 
     public static JSValue Normalize(JSValue thisArg, JSValue[] args)

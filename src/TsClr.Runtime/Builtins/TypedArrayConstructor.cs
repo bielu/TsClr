@@ -592,32 +592,32 @@ public class TypedArrayConstructor : ICreatePrototype
         switch (data.TypeName)
         {
             case "Int8Array":
-                data.Buffer[byteIdx] = (byte)(sbyte)value;
+                data.Buffer[byteIdx] = (byte)Operations.JSRuntime.ToInt32(value);
                 break;
             case "Uint8Array":
-                data.Buffer[byteIdx] = (byte)((int)value & 0xFF);
+                data.Buffer[byteIdx] = (byte)Operations.JSRuntime.ToInt32(value);
                 break;
             case "Uint8ClampedArray":
-                data.Buffer[byteIdx] = (byte)Math.Clamp((int)value, 0, 255);
+                data.Buffer[byteIdx] = double.IsNaN(value) ? (byte)0 : (byte)Math.Round(Math.Clamp(value, 0, 255), MidpointRounding.ToEven);
                 break;
             case "Float16Array":
                 bytes = BitConverter.GetBytes((Half)value);
                 Array.Copy(bytes, 0, data.Buffer, byteIdx, 2);
                 break;
             case "Int16Array":
-                bytes = BitConverter.GetBytes((short)value);
+                bytes = BitConverter.GetBytes((short)Operations.JSRuntime.ToInt32(value));
                 Array.Copy(bytes, 0, data.Buffer, byteIdx, 2);
                 break;
             case "Uint16Array":
-                bytes = BitConverter.GetBytes((ushort)value);
+                bytes = BitConverter.GetBytes((ushort)Operations.JSRuntime.ToInt32(value));
                 Array.Copy(bytes, 0, data.Buffer, byteIdx, 2);
                 break;
             case "Int32Array":
-                bytes = BitConverter.GetBytes((int)value);
+                bytes = BitConverter.GetBytes(Operations.JSRuntime.ToInt32(value));
                 Array.Copy(bytes, 0, data.Buffer, byteIdx, 4);
                 break;
             case "Uint32Array":
-                bytes = BitConverter.GetBytes((uint)value);
+                bytes = BitConverter.GetBytes((uint)Operations.JSRuntime.ToInt32(value));
                 Array.Copy(bytes, 0, data.Buffer, byteIdx, 4);
                 break;
             case "Float32Array":

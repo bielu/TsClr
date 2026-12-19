@@ -21,10 +21,62 @@ export class TypeAnalyzer {
   getStrategy(node: ts.Node): EmissionStrategy {
     try {
       const type = this.checker.getTypeAtLocation(node);
-      return this.typeToStrategy(type);
+      const strategy = this.typeToStrategy(type);
+      return strategy === STATIC_NUMBER && this.mayBeBigInt(node) ? DYNAMIC : strategy;
     } catch {
       return DYNAMIC;
     }
+  }
+
+  private readonly bigIntCandidates = new Map<ts.Node, boolean>();
+
+  /**
+   * TypeScript types `a * b` as number when both are `any`, and a variable or function that gets it too. They may be
+   * BigInts; with one operand that is certainly a number they cannot be, since mixing the two throws.
+   */
+  private mayBeBigInt(node: ts.Node): boolean {
+    const known = this.bigIntCandidates.get(node);
+    if (known !== undefined) return known;
+    this.bigIntCandidates.set(node, false); // what a recursive function returns is decided by its other returns
+    const result = this.computeMayBeBigInt(node);
+    this.bigIntCandidates.set(node, result);
+    return result;
+  }
+
+  private computeMayBeBigInt(node: ts.Node): boolean {
+    const flags = this.checker.getTypeAtLocation(node).getFlags();
+    if (flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.BigIntLike)) return true;
+    if (!(flags & ts.TypeFlags.NumberLike)) return false;
+    if (ts.isParenthesizedExpression(node)) return this.mayBeBigInt(node.expression);
+    if (ts.isConditionalExpression(node)) return this.mayBeBigInt(node.whenTrue) || this.mayBeBigInt(node.whenFalse);
+    if (ts.isPostfixUnaryExpression(node)) return this.mayBeBigInt(node.operand);
+    if (ts.isPrefixUnaryExpression(node)) return node.operator !== ts.SyntaxKind.PlusToken && this.mayBeBigInt(node.operand);
+    if (ts.isBinaryExpression(node)) {
+      const op = node.operatorToken.kind;
+      if (op === ts.SyntaxKind.EqualsToken || op === ts.SyntaxKind.CommaToken) return this.mayBeBigInt(node.right);
+      if (op === ts.SyntaxKind.GreaterThanGreaterThanGreaterThanToken) return false;
+      return this.mayBeBigInt(node.left) && this.mayBeBigInt(node.right);
+    }
+    if (ts.isIdentifier(node)) {
+      const declaration = this.checker.getSymbolAtLocation(node)?.valueDeclaration;
+      return !!declaration && ts.isVariableDeclaration(declaration) && !declaration.type && !!declaration.initializer
+        && this.mayBeBigInt(declaration.initializer);
+    }
+    if (ts.isCallExpression(node)) {
+      const declaration = this.checker.getResolvedSignature(node)?.declaration;
+      if (!declaration || !ts.isFunctionLike(declaration) || declaration.type || !("body" in declaration) || !declaration.body) return false;
+      const { body } = declaration as ts.FunctionLikeDeclaration;
+      if (!ts.isBlock(body!)) return this.mayBeBigInt(body!);
+      let found = false;
+      const visit = (child: ts.Node): void => {
+        if (found || ts.isFunctionLike(child)) return;
+        if (ts.isReturnStatement(child) && child.expression) found = this.mayBeBigInt(child.expression);
+        else ts.forEachChild(child, visit);
+      };
+      visit(body!);
+      return found;
+    }
+    return false;
   }
 
   private typeToStrategy(type: ts.Type): EmissionStrategy {

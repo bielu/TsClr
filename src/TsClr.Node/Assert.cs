@@ -125,14 +125,14 @@ public static class Assert
         catch
         {
             // If the function throws synchronously, treat it as a rejection (expected)
-            var resolvedPromise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+            var resolvedPromise = new JSPromise();
             resolvedPromise.Resolve(JSValue.Undefined);
             return resolvedPromise;
         }
 
         if (result.AsPromise() is { } p)
         {
-            var outerPromise = new JSPromise { Prototype = Realm.Current.ObjectPrototype };
+            var outerPromise = new JSPromise();
             p.Then(
                 JSValue.FromObject(new JSNativeFunction((_, _a) =>
                 {

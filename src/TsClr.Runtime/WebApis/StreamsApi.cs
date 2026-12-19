@@ -80,7 +80,7 @@ public class ReadableStreamReader : JSObject
     public JSValue Read()
     {
         var realm = Realm.Current;
-        var promise = new JSPromise { Prototype = realm.ObjectPrototype };
+        var promise = new JSPromise();
 
         if (_data.Queue.Count > 0)
         {

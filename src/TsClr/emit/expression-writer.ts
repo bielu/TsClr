@@ -426,10 +426,9 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
         this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
       },
-      "$runtime_asyncGeneratorFunction": () => {
-        this.emit(call.args[0]);
-        this.emit(call.args[1]);
-        this.s.w.emit(`call ${JSV} ${JSRT}::AsyncGeneratorFunction(${JSV}, ${JSV})`);
+      "$runtime_generatorFunction": () => {
+        for (const arg of call.args) this.emit(arg);
+        this.s.w.emit(`call ${JSV} ${JSRT}::GeneratorFunction(${JSV}, ${JSV}, ${JSV})`);
       },
       "$runtime_throwTypeError": () => {
         this.emit(call.args[0]);

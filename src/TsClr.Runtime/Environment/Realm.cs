@@ -13,10 +13,17 @@ public class Realm
     public JSObject ObjectPrototype { get; private set; } = null!;
     public JSObject StringPrototype { get; private set; } = null!;
     public JSObject NumberPrototype { get; private set; } = null!;
+    public JSObject? IteratorPrototype { get; internal set; }
     public JSObject BigIntPrototype { get; private set; } = null!;
     public JSObject FunctionPrototype { get; private set; } = null!;
     /// <summary>%GeneratorFunction.prototype%, the prototype of every generator function</summary>
     public JSObject GeneratorFunctionPrototype { get; private set; } = null!;
+
+    /// <summary>%ThrowTypeError% (ES §10.2.4.1), one for the realm: the getter and setter of what strict code may not read</summary>
+    public JSFunction ThrowTypeError { get; } = new JSNativeFunction((_, _) =>
+        throw new JSTypeError("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"),
+        "%ThrowTypeError%");
+
     /// <summary>%AsyncGeneratorFunction.prototype%, the prototype of every async generator function</summary>
     public JSObject AsyncGeneratorFunctionPrototype { get; private set; } = null!;
 
