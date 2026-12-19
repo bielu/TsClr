@@ -38,6 +38,7 @@ public class Realm
         InitializePrototypes();
         InitializeGlobalObject();
         InstallWebApis();
+        LinkConstructors();
     }
 
     private void InitializePrototypes()
@@ -115,6 +116,18 @@ public class Realm
         proto.DefineOwnProperty("constructor", PropertyDescriptor.Data(JSValue.FromObject(constructor), writable: false, enumerable: false, configurable: true));
         proto.DefineOwnProperty("@@sym:" + JSSymbol.ToStringTag.SymbolId, PropertyDescriptor.Data(JSValue.FromString(name), writable: false, enumerable: false, configurable: true));
         return proto;
+    }
+
+    /// <summary>Gives the prototype of every global constructor its `constructor`, so that value.constructor.name says what a value is</summary>
+    private void LinkConstructors()
+    {
+        foreach (var (name, global) in GlobalObject.OwnPropertyEntries().ToList())
+        {
+            if (global.Value is not { IsObject: true } value || value.AsObject() is not JSFunction constructor || constructor.FunctionName != name) continue;
+            if (constructor.GetOwnPropertyDescriptor("prototype")?.Value is not { IsObject: true } prototype) continue;
+            if (prototype.AsObject().GetOwnPropertyDescriptor("constructor") != null) continue;
+            prototype.AsObject().DefineOwnProperty("constructor", PropertyDescriptor.Data(value, writable: true, enumerable: false, configurable: true));
+        }
     }
 
     private void AliasSymbolIterator(string constructorName, string methodName)

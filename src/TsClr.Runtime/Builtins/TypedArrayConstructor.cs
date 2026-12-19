@@ -136,8 +136,7 @@ public class TypedArrayConstructor : ICreatePrototype
 
     private static JSObject BuildObject(Environment.Realm realm, JSObject proto, string name, int bytesPerElement, TypedArrayData data)
     {
-        var obj = realm.CreateObject();
-        obj.Prototype = proto;
+        var obj = new TypedArrayObject(data) { Prototype = proto };
         obj.SetInternalSlot(SlotName, data);
 
         // length, byteLength, byteOffset as getters
@@ -146,27 +145,9 @@ public class TypedArrayConstructor : ICreatePrototype
         obj.DefineOwnProperty("byteOffset", PropertyDescriptor.Data(JSNumber.Create(data.ByteOffset), writable: false, enumerable: false));
         obj.DefineOwnProperty("BYTES_PER_ELEMENT", PropertyDescriptor.Data(JSNumber.Create(bytesPerElement), writable: false, enumerable: false));
 
-        // buffer property — create/wrap an ArrayBuffer
-        var abObj = ArrayBuffer.WrapBuffer(realm, data.Buffer);
-        obj.DefineOwnProperty("buffer", PropertyDescriptor.Data(abObj, writable: false, enumerable: false));
-
-        // Numeric index access — define accessor properties for each index
-        for (var i = 0; i < data.Length; i++)
-        {
-            var idx = i; // capture
-            var capturedData = data;
-            obj.DefineOwnProperty(idx.ToString(), new PropertyDescriptor
-            {
-                Getter = new JSNativeFunction((_, __) => GetValue(capturedData, idx)),
-                Setter = new JSNativeFunction((_, args) =>
-                {
-                    if (args.Length > 0) SetValue(capturedData, idx, args[0]);
-                    return JSValue.Undefined;
-                }),
-                Enumerable = true,
-                Configurable = false,
-            });
-        }
+        // Most arrays are never asked for their buffer
+        obj.DefineOwnProperty("buffer", PropertyDescriptor.Lazy(data, static d => ArrayBuffer.WrapBuffer(Environment.Realm.Current, ((TypedArrayData)d).Buffer),
+            writable: false, enumerable: false, configurable: true));
 
         return obj;
     }

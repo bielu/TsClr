@@ -33,14 +33,14 @@ internal static class JSErrorHelper
         }
 
         var errObj = realm.CreateObject();
-        errObj.TsClrSet("name", name);
-        errObj.TsClrSet("message", message);
-        errObj.TsClrSet("stack", $"{name}: {message}");
-        // Set constructor reference from global scope
+        void Define(string key, string value) =>
+            errObj.DefineOwnProperty(key, PropertyDescriptor.Data(value, writable: true, enumerable: false, configurable: true));
+        Define("stack", $"{name}: {message}");
+        Define("message", message);
         try
         {
             var ctor = realm.GlobalObject.TsClrGet(name);
-            if (!ctor.IsNullOrUndefined) errObj.TsClrSet("constructor", ctor);
+            if (!ctor.IsCallable) Define("name", name);
             // Set prototype to the error constructor's prototype
             var proto = ctor.IsCallable ? ctor.TsClrGet("prototype") : JSValue.Undefined;
             if (proto.IsObject) errObj.Prototype = proto.AsObject();
@@ -51,7 +51,7 @@ internal static class JSErrorHelper
                 if (errorProto.IsObject) errObj.Prototype = errorProto.AsObject();
             }
         }
-        catch { /* Ignore prototype setup failures during init */ }
+        catch { Define("name", name); /* while the realm is being set up */ }
         return errObj;
     }
 }

@@ -421,7 +421,7 @@ public readonly struct JSValue : IEquatable<JSValue>
         {
             if (arr._ref is JSArray jsArr)
                 return jsArr.GetIndex(index);
-            // Fallback for non-array objects (e.g. TypedArrays)
+            if (arr._ref is TypedArrayObject typed) return typed.GetIndex(index);
             return ((JSObject)arr._ref!).TsClrGet(index.ToString());
         }
         return Undefined;
@@ -435,6 +435,8 @@ public readonly struct JSValue : IEquatable<JSValue>
         {
             if (arr._ref is JSArray jsArr)
                 jsArr.SetIndex(index, value);
+            else if (arr._ref is TypedArrayObject typed)
+                typed.SetIndex(index, value);
             else
                 ((JSObject)arr._ref!).TsClrSet(index.ToString(), value);
         }
@@ -701,6 +703,7 @@ public readonly struct JSValue : IEquatable<JSValue>
         }
         var realm = Environment.Realm.Current;
         var protoMethod = realm.StringPrototype.TsClrGet(key);
+        if (key == "constructor") return protoMethod;
         if (protoMethod is { IsNullOrUndefined: false, IsCallable: true })
         {
             var thisStr = FromString(str);
@@ -714,6 +717,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     {
         var realm = Environment.Realm.Current;
         var protoMethod = realm.NumberPrototype.TsClrGet(key);
+        if (key == "constructor") return protoMethod;
         if (protoMethod is { IsNullOrUndefined: false, IsCallable: true })
         {
             var thisNum = FromDouble(num);

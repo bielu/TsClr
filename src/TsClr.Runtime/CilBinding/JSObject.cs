@@ -192,6 +192,7 @@ public class JSObject
         }
         if (!receiver.IsObject) return false;
         var target = receiver.AsObject();
+        if (target is TypedArrayObject) return target.TsClrSet(key, value);
         var own = target.GetOwnPropertyDescriptor(key);
         if (own != null)
         {
@@ -375,7 +376,14 @@ public class JSObject
     public virtual string[] OwnPropertyKeys()
     {
         // ES spec §9.1.11.1: integer indices first (ascending), then strings (insertion order), then symbols
-        var keys = Properties.Keys.ToArray();
+        var keys = new string[Properties.Count];
+        var mayHaveIndices = false;
+        for (var i = 0; i < keys.Length; i++)
+        {
+            keys[i] = Properties.GetKeyByIndex(i);
+            mayHaveIndices |= keys[i].Length > 0 && char.IsAsciiDigit(keys[i][0]);
+        }
+        if (!mayHaveIndices) return keys;
         var intKeys = new List<string>();
         var strKeys = new List<string>();
         foreach (var key in keys)

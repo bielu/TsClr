@@ -5,7 +5,29 @@ namespace TsClr.Runtime.CilBinding;
 /// </summary>
 public class PropertyDescriptor
 {
-    public JSValue? Value { get; set; }
+    private JSValue? _value;
+    private Func<object, JSValue>? _create;
+    private object? _createFor;
+
+    public JSValue? Value
+    {
+        get
+        {
+            if (_create is not { } create) return _value;
+            _create = null;
+            return _value = create(_createFor!);
+        }
+        set
+        {
+            _create = null;
+            _value = value;
+        }
+    }
+
+    /// <summary>A data property whose value is made when it is first read; most functions are never asked for their prototype</summary>
+    public static PropertyDescriptor Lazy(object state, Func<object, JSValue> create, bool writable, bool enumerable, bool configurable)
+        => new() { _createFor = state, _create = create, Writable = writable, Enumerable = enumerable, Configurable = configurable };
+
     public bool Writable { get; set; } = true;
     public bool Enumerable { get; set; } = true;
     public bool Configurable { get; set; } = true;

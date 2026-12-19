@@ -9,18 +9,38 @@ namespace TsClr.Runtime.CilBinding;
 public class OrderedDictionary<TKey, TValue> where TKey : notnull
 {
     private readonly List<KeyValuePair<TKey, TValue>> _list;
-    private readonly Dictionary<TKey, int> _index;
 
-    public OrderedDictionary()
+    /// <summary>Most objects have a few properties: looking through those is as fast as hashing, and a hash table costs more than the object</summary>
+    private const int UnindexedCount = 8;
+    private Dictionary<TKey, int>? _index;
+
+    public OrderedDictionary() => _list = new();
+
+    public OrderedDictionary(int capacity) => _list = new(capacity);
+
+    private bool Find(TKey key, out int index)
     {
-        _list = new();
-        _index = new();
+        if (_index != null) return _index.TryGetValue(key, out index);
+        var entries = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_list);
+        for (var i = 0; i < entries.Length; i++)
+        {
+            if (!EqualityComparer<TKey>.Default.Equals(entries[i].Key, key)) continue;
+            index = i;
+            return true;
+        }
+        index = -1;
+        return false;
     }
 
-    public OrderedDictionary(int capacity)
+    private void Append(TKey key, TValue value)
     {
-        _list = new(capacity);
-        _index = new(capacity);
+        _list.Add(new(key, value));
+        if (_index != null) _index[key] = _list.Count - 1;
+        else if (_list.Count > UnindexedCount)
+        {
+            _index = new(_list.Count * 2);
+            for (var i = 0; i < _list.Count; i++) _index[_list[i].Key] = i;
+        }
     }
 
     /// <summary>
@@ -34,29 +54,28 @@ public class OrderedDictionary<TKey, TValue> where TKey : notnull
 
     public TValue this[TKey key]
     {
-        get => _list[_index[key]].Value;
+        get => Find(key, out var at) ? _list[at].Value : throw new KeyNotFoundException();
         set
         {
-            if (_index.TryGetValue(key, out var idx))
+            if (Find(key, out var idx))
             {
                 _list[idx] = new(key, value);
                 // No shape change — same key, updated value
             }
             else
             {
-                _index[key] = _list.Count;
-                _list.Add(new(key, value));
+                Append(key, value);
                 ShapeVersion++; // New key added — shape changed
             }
         }
     }
 
-    public bool ContainsKey(TKey key) => _index.ContainsKey(key);
+    public bool ContainsKey(TKey key) => Find(key, out _);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryGetValue(TKey key, out TValue value)
     {
-        if (_index.TryGetValue(key, out var idx))
+        if (Find(key, out var idx))
         {
             value = _list[idx].Value;
             return true;
@@ -71,7 +90,7 @@ public class OrderedDictionary<TKey, TValue> where TKey : notnull
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryGetIndex(TKey key, out int index)
-        => _index.TryGetValue(key, out index);
+        => Find(key, out index);
 
     /// <summary>
     /// Direct slot access by index. Used by inline cache hits.
@@ -79,6 +98,8 @@ public class OrderedDictionary<TKey, TValue> where TKey : notnull
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TValue GetByIndex(int index) => _list[index].Value;
+
+    public TKey GetKeyByIndex(int index) => _list[index].Key;
 
     /// <summary>
     /// Direct slot update by index. Used by inline cache hits for Set.
@@ -89,12 +110,14 @@ public class OrderedDictionary<TKey, TValue> where TKey : notnull
 
     public bool Remove(TKey key)
     {
-        if (!_index.TryGetValue(key, out var idx)) return false;
+        if (!Find(key, out var idx)) return false;
         _list.RemoveAt(idx);
-        _index.Remove(key);
-        // Reindex
-        for (var i = idx; i < _list.Count; i++)
-            _index[_list[i].Key] = i;
+        if (_index != null)
+        {
+            _index.Remove(key);
+            for (var i = idx; i < _list.Count; i++)
+                _index[_list[i].Key] = i;
+        }
         ShapeVersion++; // Key removed — shape changed
         return true;
     }

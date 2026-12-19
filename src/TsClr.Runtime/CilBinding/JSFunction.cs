@@ -73,12 +73,16 @@ public class JSFunction : JSObject
 
         // Every non-arrow function gets a .prototype property (ES spec §10.2.5)
         // with a .constructor back-reference
-        var proto = new JSObject();
+        Properties["prototype"] = PropertyDescriptor.Lazy(this, CreatePrototypeObject, writable: true, enumerable: false, configurable: true);
+    }
+
+    private static JSValue CreatePrototypeObject(object function)
+    {
+        var proto = new JSObject(1);
         try { proto.Prototype = Realm.Current.ObjectPrototype; } catch { /* Realm not yet initialized */ }
         proto.DefineOwnProperty("constructor", PropertyDescriptor.Data(
-            JSValue.FromObject(this), writable: true, enumerable: false, configurable: true));
-        Properties["prototype"] = PropertyDescriptor.Data(
-            JSValue.FromObject(proto), writable: true, enumerable: false, configurable: true);
+            JSValue.FromObject((JSFunction)function), writable: true, enumerable: false, configurable: true));
+        return JSValue.FromObject(proto);
     }
 
     public JSFunction(
