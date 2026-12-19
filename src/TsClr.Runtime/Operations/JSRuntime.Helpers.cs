@@ -443,6 +443,13 @@ public static partial class JSRuntime
         return arr;
     }
 
+    /// <summary>{ __proto__: value } in an object literal: an object or null becomes the prototype, anything else is ignored</summary>
+    public static void SetLiteralPrototype(JSObject target, JSValue value)
+    {
+        if (value.Type == JSType.Null) target.Prototype = null;
+        else if (value.Type == JSType.Object) target.Prototype = value.AsObject();
+    }
+
     // === Object property copying (for class inheritance super() calls) ===
     public static void CopyProperties(JSObject target, JSValue source)
     {

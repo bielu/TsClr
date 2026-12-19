@@ -5,6 +5,7 @@
  */
 
 import type { IRStatement } from "../../ir/nodes";
+import { fieldValues } from "../../ir/nodes";
 
 let blockScopeCounter = 0;
 
@@ -134,8 +135,7 @@ export function renameRefsInExpr(expr: any, renames: Map<string, string>): void 
       return; // Don't use the generic walker for this function
     }
   }
-  for (const key of Object.keys(expr)) {
-    const val = expr[key];
+  for (const val of fieldValues(expr)) {
     if (val && typeof val === "object" && val.kind) {
       renameRefsInExpr(val, renames);
     }

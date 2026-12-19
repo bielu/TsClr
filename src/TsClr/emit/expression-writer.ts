@@ -928,7 +928,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.s.w.emit(`${shortCircuit}:`);
   }
 
-  private emitObjectLiteral(expr: { properties: Array<{ key: string | IRExpression; value: IRExpression; isComputed: boolean; isSpread: boolean; computedKey?: IRExpression | null }> }): void {
+  private emitObjectLiteral(expr: { properties: Array<{ key: string | IRExpression; value: IRExpression; isComputed: boolean; isSpread: boolean; isPrototype?: boolean; computedKey?: IRExpression | null }> }): void {
     // Count non-spread, non-accessor properties for capacity hint
     const propCount = expr.properties.filter(p => !p.isSpread && typeof p.key === "string"
         && !((p.key as string).startsWith("$getter$") || (p.key as string).startsWith("$setter$"))).length;
@@ -972,6 +972,12 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.s.w.emit(`dup`);
         this.emit(prop.value);
         this.s.w.emit(`call void ${JSRT}::CopyProperties(${JSOBJ}, ${JSV})`);
+        continue;
+      }
+      if (prop.isPrototype) {
+        this.s.w.emit(`dup`);
+        this.emit(prop.value);
+        this.s.w.emit(`call void ${JSRT}::SetLiteralPrototype(${JSOBJ}, ${JSV})`);
         continue;
       }
       // For complex property values (calls, nested objects), emit to a temp

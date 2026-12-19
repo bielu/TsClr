@@ -28,9 +28,73 @@ function chainHead(node: ts.Node, e: IRExpression): CondExpr | null {
   return e as CondExpr;
 }
 
-/** `head` with its alternate replaced by `alternate`: the continuation of the chain */
-function continueChain(head: CondExpr, alternate: IRExpression): IRExpression {
-  return markChain({ kind: "Conditional", strategy: DYNAMIC, condition: head.condition, consequent: head.consequent, alternate });
+/** The chain with `link` applied to its value, inside all of its null checks (`a?.b?.(x).c` has two) */
+function continueChain(head: CondExpr, link: (value: IRExpression) => IRExpression): CondExpr {
+  const { alternate } = head;
+  const next = chainHeads.has(alternate) ? continueChain(alternate as CondExpr, link) : link(alternate);
+  return markChain({ ...head, alternate: next });
+}
+
+/** `delete a?.b`: true when the chain stops early, otherwise the deletion of its last member */
+export function deleteInChain(operand: IRExpression): IRExpression | null {
+  if (!chainHeads.has(operand)) return null;
+  const chain = continueChain(operand as CondExpr, member => ({ kind: "UnaryOp", op: "delete", operand: member, strategy: DYNAMIC }));
+  const stopped = (c: CondExpr): CondExpr => ({
+    ...c, consequent: { kind: "Literal", value: true, strategy: DYNAMIC },
+    alternate: chainHeads.has(c.alternate) ? stopped(c.alternate as CondExpr) : c.alternate,
+  });
+  return stopped(chain);
+}
+
+let heldCount = 0;
+
+/**
+ * A value that is used twice, as by the null check of a `?.` and by the rest of the chain: `first` evaluates it and keeps it in a
+ * temporary, `again` reads that. A variable can simply be read twice, and `super` is not a value.
+ */
+export function hold(e: IRExpression): { first: IRExpression; again: IRExpression } {
+  if (e.kind === "Identifier" || e.kind === "Literal") return { first: e, again: e };
+  const name = `$held_${heldCount++}`;
+  return {
+    first: { kind: "UnaryOp", op: "hold", operand: e, heldAs: name, strategy: DYNAMIC },
+    again: { kind: "Identifier", name, binding: "local", strategy: DYNAMIC },
+  };
+}
+
+/** `tested == null ? undefined : alternate`, the head of a chain */
+function unlessNullish(tested: IRExpression, alternate: IRExpression): CondExpr {
+  return markChain({
+    kind: "Conditional", strategy: DYNAMIC,
+    condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: tested, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
+    consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
+    alternate,
+  });
+}
+
+/** What a call of `callee` gets as its `this` */
+function receiverOf(callee: IRExpression): IRExpression | null {
+  if (callee.kind === "PropertyAccess") return callee.object;
+  if (callee.kind !== "ElementAccess") return null;
+  // obj[key](args) keeps obj as the receiver; super[key](args) keeps the current this
+  return callee.object.kind === "Identifier" && callee.object.name === "super"
+    ? { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC }
+    : callee.object;
+}
+
+/** `callee?.(args)`: the function, and the object it is read from, are evaluated once */
+function optionalCall(callee: IRExpression, args: IRExpression[]): CondExpr {
+  const isSuper = (callee.kind === "PropertyAccess" || callee.kind === "ElementAccess")
+    && callee.object.kind === "Identifier" && callee.object.name === "super";
+  // The rewriting of super looks for a call of a member of it
+  if (isSuper) return unlessNullish(callee, { kind: "Call", callee, thisArg: receiverOf(callee), args, strategy: DYNAMIC });
+  let thisArg: IRExpression | null = null;
+  if (callee.kind === "PropertyAccess" || callee.kind === "ElementAccess") {
+    const object = hold(callee.object);
+    callee = { ...callee, object: object.first };
+    thisArg = object.again;
+  }
+  const fn = hold(callee);
+  return unlessNullish(fn.first, { kind: "Call", callee: fn.again, thisArg, args, strategy: DYNAMIC });
 }
 
 export const propertyAccessLowerer: ExpressionLowerer = {
@@ -41,15 +105,11 @@ export const propertyAccessLowerer: ExpressionLowerer = {
     const prop = manglePropertyName(n.name);
     if (n.questionDotToken) {
       // a?.b → a == null ? undefined : a.b
-      return markChain({
-        kind: "Conditional", strategy: DYNAMIC,
-        condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: obj, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
-        consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
-        alternate: { kind: "PropertyAccess", object: obj, property: prop, strategy: DYNAMIC },
-      });
+      const { first, again } = hold(obj);
+      return unlessNullish(first, { kind: "PropertyAccess", object: again, property: prop, strategy: DYNAMIC });
     }
     const head = chainHead(n, obj);
-    if (head) return continueChain(head, { kind: "PropertyAccess", object: head.alternate, property: prop, strategy: DYNAMIC });
+    if (head) return continueChain(head, object => ({ kind: "PropertyAccess", object, property: prop, strategy: DYNAMIC }));
     return { kind: "PropertyAccess", object: obj, property: prop, strategy: DYNAMIC };
   },
 };
@@ -62,15 +122,11 @@ export const elementAccessLowerer: ExpressionLowerer = {
     const index = ctx.lowerExpression(n.argumentExpression);
     if (n.questionDotToken) {
       // a?.[b] → a == null ? undefined : a[b]
-      return markChain({
-        kind: "Conditional", strategy: DYNAMIC,
-        condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: obj, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
-        consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
-        alternate: { kind: "ElementAccess", object: obj, index, strategy: DYNAMIC },
-      });
+      const { first, again } = hold(obj);
+      return unlessNullish(first, { kind: "ElementAccess", object: again, index, strategy: DYNAMIC });
     }
     const head = chainHead(n, obj);
-    if (head) return continueChain(head, { kind: "ElementAccess", object: head.alternate, index, strategy: DYNAMIC });
+    if (head) return continueChain(head, object => ({ kind: "ElementAccess", object, index, strategy: DYNAMIC }));
     return { kind: "ElementAccess", object: obj, index, strategy: DYNAMIC };
   },
 };
@@ -79,76 +135,14 @@ export const callExpressionLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isCallExpression(node),
   lower: (node, ctx) => {
     const n = node as ts.CallExpression;
-
-    // Check if the callee is an optional property access (e.g. nothing?.toString())
-    // or the call itself is optional (e.g. obj.fn?.())
-    const calleeIsOptionalAccess = ts.isPropertyAccessExpression(n.expression) && n.expression.questionDotToken;
-    const callIsOptional = !!(n as any).questionDotToken;
-
-    if (calleeIsOptionalAccess) {
-      // nothing?.toString() — the entire call should short-circuit
-      const propAccess = n.expression as ts.PropertyAccessExpression;
-      const obj = ctx.lowerExpression(propAccess.expression);
-      const fullCallee: IRExpression = { kind: "PropertyAccess", object: obj, property: propAccess.name.text, strategy: DYNAMIC };
-      const callExpr: IRExpression = {
-        kind: "Call", callee: fullCallee, thisArg: obj,
-        args: n.arguments.map(a => ctx.lowerExpression(a)), strategy: DYNAMIC,
-      };
-      // a?.b?.(x): when a is there but b is not, there is nothing to call
-      const inner: IRExpression = callIsOptional
-        ? {
-          kind: "Conditional", strategy: DYNAMIC,
-          condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: fullCallee, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
-          consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
-          alternate: callExpr,
-        }
-        : callExpr;
-      return markChain({
-        kind: "Conditional", strategy: DYNAMIC,
-        condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: obj, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
-        consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
-        alternate: inner,
-      });
-    }
-
-    let callee = ctx.lowerExpression(n.expression);
-    // a?.b.f(x): the call is inside the chain's null check, with the object of the access as its receiver
+    const callee = ctx.lowerExpression(n.expression);
+    const args = n.arguments.map(a => ctx.lowerExpression(a));
+    const isOptional = !!(n as any).questionDotToken;
+    const call = (fn: IRExpression): IRExpression => isOptional ? optionalCall(fn, args)
+      : { kind: "Call", callee: fn, thisArg: receiverOf(fn), args, strategy: DYNAMIC };
+    // a?.f(x), a?.b.f(x): the call is inside the chain's null check, with the object of the access as its receiver
     const chain = chainHead(n, callee);
-    if (chain) {
-      const target = chain.alternate;
-      const receiver: IRExpression | null = target.kind === "PropertyAccess" || target.kind === "ElementAccess" ? target.object : null;
-      const call: IRExpression = { kind: "Call", callee: target, thisArg: receiver, args: n.arguments.map(a => ctx.lowerExpression(a)), strategy: DYNAMIC };
-      return continueChain(chain, callIsOptional
-        ? {
-          kind: "Conditional", strategy: DYNAMIC,
-          condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: target, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
-          consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
-          alternate: call,
-        }
-        : call);
-    }
-    let thisArg: IRExpression | null = null;
-    if (callee.kind === "PropertyAccess") thisArg = callee.object;
-    if (callee.kind === "ElementAccess") {
-      // obj[key](args) keeps obj as the receiver; super[key](args) keeps the current this
-      thisArg = callee.object.kind === "Identifier" && callee.object.name === "super"
-        ? { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC }
-        : callee.object;
-    }
-
-    const callExpr: IRExpression = { kind: "Call", callee, thisArg, args: n.arguments.map(a => ctx.lowerExpression(a)), strategy: DYNAMIC };
-
-    // obj.fn?.() — optional call: if callee is nullish, return undefined
-    if (callIsOptional) {
-      return markChain({
-        kind: "Conditional", strategy: DYNAMIC,
-        condition: { kind: "BinaryOp", op: "==", strategy: DYNAMIC, left: callee, right: { kind: "Literal", value: null, strategy: DYNAMIC } },
-        consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
-        alternate: callExpr,
-      });
-    }
-
-    return callExpr;
+    return chain ? continueChain(chain, call) : call(callee);
   },
 };
 

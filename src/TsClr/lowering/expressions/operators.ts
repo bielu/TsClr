@@ -2,6 +2,7 @@ import * as ts from "typescript";
 import type { IRExpression, EmissionStrategy } from "../../ir/nodes";
 import { STATIC_NUMBER, STATIC_STRING, STATIC_BOOL, DYNAMIC } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
+import { deleteInChain, hold } from "./access";
 import { inferClassExpressionName } from "../statements/variables";
 
 /** Check if a TS identifier refers to a const variable by walking the AST */
@@ -97,7 +98,10 @@ export const typeOfLowerer: ExpressionLowerer = {
 
 export const deleteLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isDeleteExpression(node),
-  lower: (node, ctx) => ({ kind: "UnaryOp", op: "delete", operand: ctx.lowerExpression((node as ts.DeleteExpression).expression), strategy: DYNAMIC }),
+  lower: (node, ctx) => {
+    const operand = ctx.lowerExpression((node as ts.DeleteExpression).expression);
+    return deleteInChain(operand) ?? { kind: "UnaryOp", op: "delete", operand, strategy: DYNAMIC };
+  },
 };
 
 export const voidLowerer: ExpressionLowerer = {
@@ -120,22 +124,33 @@ export const spreadLowerer: ExpressionLowerer = {
 
 // === Binary expression lowering ===
 
+const logicalAssignmentOps: Record<number, "??" | "||" | "&&"> = {
+  [ts.SyntaxKind.QuestionQuestionEqualsToken]: "??",
+  [ts.SyntaxKind.BarBarEqualsToken]: "||",
+  [ts.SyntaxKind.AmpersandAmpersandEqualsToken]: "&&",
+};
+
+/** `a.b ||= c` is `a.b || (a.b = c)` with `a` evaluated once: nothing is assigned when the value stays */
+function lowerLogicalAssignment(op: "??" | "||" | "&&", node: ts.BinaryExpression, ctx: LoweringContext): IRExpression {
+  let read = ctx.lowerExpression(node.left);
+  let target = read;
+  if (read.kind === "PropertyAccess" || read.kind === "ElementAccess") {
+    const object = hold(read.object);
+    const index = read.kind === "ElementAccess" ? hold(read.index) : null;
+    target = { ...read, object: object.again, ...(index && { index: index.again }) } as IRExpression;
+    read = { ...read, object: object.first, ...(index && { index: index.first }) } as IRExpression;
+  }
+  const value = ctx.lowerExpression(node.right);
+  if (value.kind === "Function" && !value.name && ts.isIdentifier(node.left)) value.name = node.left.text;
+  return { kind: "Logical", op, strategy: DYNAMIC, left: read, right: { kind: "Assignment", op: "=", strategy: DYNAMIC, target, value } };
+}
+
 function lowerBinaryExpression(node: ts.BinaryExpression, ctx: LoweringContext): IRExpression {
   const op = node.operatorToken;
 
   // Nullish/logical assignment: ??=, ||=, &&=
-  if (op.kind === ts.SyntaxKind.QuestionQuestionEqualsToken) {
-    return { kind: "Assignment", op: "=", strategy: DYNAMIC, target: ctx.lowerExpression(node.left),
-      value: { kind: "Logical", op: "??", strategy: DYNAMIC, left: ctx.lowerExpression(node.left), right: ctx.lowerExpression(node.right) } };
-  }
-  if (op.kind === ts.SyntaxKind.BarBarEqualsToken) {
-    return { kind: "Assignment", op: "=", strategy: DYNAMIC, target: ctx.lowerExpression(node.left),
-      value: { kind: "Logical", op: "||", strategy: DYNAMIC, left: ctx.lowerExpression(node.left), right: ctx.lowerExpression(node.right) } };
-  }
-  if (op.kind === ts.SyntaxKind.AmpersandAmpersandEqualsToken) {
-    return { kind: "Assignment", op: "=", strategy: DYNAMIC, target: ctx.lowerExpression(node.left),
-      value: { kind: "Logical", op: "&&", strategy: DYNAMIC, left: ctx.lowerExpression(node.left), right: ctx.lowerExpression(node.right) } };
-  }
+  const logicalAssignment = logicalAssignmentOps[op.kind];
+  if (logicalAssignment) return lowerLogicalAssignment(logicalAssignment, node, ctx);
 
   // Assignment
   const assignmentOps: Record<number, string> = {

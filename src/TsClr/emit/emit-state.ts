@@ -6,6 +6,7 @@
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSARR, REALM, CLOSURE_ENV, FUNC3, JSFN } from "./constants";
 import type { IRExpression, IRFunctionDecl, IRStatement } from "../ir/nodes";
+import { fieldValues } from "../ir/nodes";
 
 export class EmitState {
   // === Core / IL Writer ===
@@ -549,9 +550,7 @@ function exprRefsArgs(node: any): boolean {
   if (node.kind === "Identifier" && node.name === "arguments") return true;
   // Don't recurse into nested function/class bodies
   if (node.kind === "Function" || node.kind === "FunctionDecl" || node.kind === "ClassDecl") return false;
-  for (const key of Object.keys(node)) {
-    if (key === "strategy" || key === "loc") continue;
-    const val = node[key];
+  for (const val of fieldValues(node)) {
     if (Array.isArray(val)) {
       for (const item of val) {
         if (item && typeof item === "object" && exprRefsArgs(item)) return true;

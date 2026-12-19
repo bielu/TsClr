@@ -12,6 +12,7 @@
  */
 
 import type { IRStatement, IRExpression, IRFunctionDecl, IRModule, IRObjectProperty, IRParam } from "../ir/nodes";
+import { callParts, fieldValues } from "../ir/nodes";
 
 export interface ClosureInfo {
   /** Variables captured by this function from outer scopes */
@@ -82,7 +83,7 @@ function markShadowedCalls(node: any, shadowed: Set<string>): void {
   if (node.kind === "Call" && node.callee.kind === "Identifier" && shadowed.has(node.callee.name)) {
     node.calleeIsShadowed = true;
   }
-  for (const child of Object.values(node)) markShadowedCalls(child, shadowed);
+  for (const child of fieldValues(node)) markShadowedCalls(child, shadowed);
 }
 
 function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, moduleLevelDecls: Set<string> = new Set(), parentParams: Set<string> = new Set()): void {
@@ -354,9 +355,7 @@ function walkExpressionForFunctions(expr: IRExpression, outerScope: Set<string>,
       expr.closureCaptures = fnDecl.closureCaptures;
       break;
     case "Call":
-      walkExpressionForFunctions(expr.callee, outerScope, mld, pp);
-      if (expr.thisArg) walkExpressionForFunctions(expr.thisArg, outerScope, mld, pp);
-      for (const a of expr.args) walkExpressionForFunctions(a, outerScope, mld, pp);
+      for (const e of callParts(expr)) walkExpressionForFunctions(e, outerScope, mld, pp);
       break;
     case "BinaryOp":
       walkExpressionForFunctions(expr.left, outerScope, mld, pp);
@@ -516,9 +515,7 @@ function collectExprRefs(expr: IRExpression, refs: Set<string>): void {
       collectExprRefs(expr.operand, refs);
       break;
     case "Call":
-      collectExprRefs(expr.callee, refs);
-      if (expr.thisArg) collectExprRefs(expr.thisArg, refs);
-      for (const a of expr.args) collectExprRefs(a, refs);
+      for (const e of callParts(expr)) collectExprRefs(e, refs);
       break;
     case "PropertyAccess":
       collectExprRefs(expr.object, refs);
@@ -627,7 +624,7 @@ function collectNestedCapturesExpr(expr: IRExpression, result: string[]): void {
 
 /** Visits the statements and expressions directly inside a node, whatever its kind */
 function forEachChild(node: object, statement: (s: IRStatement) => void, expression: (e: IRExpression) => void): void {
-  for (const value of Object.values(node)) {
+  for (const value of fieldValues(node)) {
     for (const child of Array.isArray(value) ? value : [value]) {
       if (!child || typeof child !== "object") continue;
       if (typeof child.kind !== "string") forEachChild(child, statement, expression); // an object literal's property

@@ -286,7 +286,9 @@ export interface IRBinaryOp {
 
 export interface IRUnaryOp {
   kind: "UnaryOp";
-  op: string; // "-", "+", "!", "~", "void", "delete"
+  /** For the operator `hold`: the temporary that keeps the operand's value, read through an identifier of that name */
+  heldAs?: string;
+  op: string; // "-", "+", "!", "~", "void", "delete", "hold"
   operand: IRExpression;
   strategy: EmissionStrategy;
 }
@@ -365,6 +367,8 @@ export interface IRObjectProperty {
   value: IRExpression;
   isComputed: boolean;
   isSpread: boolean;
+  /** `__proto__: value`, which sets the prototype and defines no property */
+  isPrototype?: boolean;
   computedKey?: IRExpression | null; // for computed getters/setters: the key expression
 }
 
@@ -425,4 +429,32 @@ export interface IRUnboxing {
   inner: IRExpression;
   toType: string; // CLR type to unbox to
   strategy: EmissionStrategy;
+}
+
+/**
+ * In `a.b()` the object `a` is one node at two places: the object of the callee and the receiver. Code that visits both sees
+ * it twice, and twice as often again for each further call of a chain (`a.b().c()`), so it has to ask here first.
+ */
+export function sharesReceiver(call: IRCall): boolean {
+  const { callee, thisArg } = call;
+  return thisArg !== null && (callee.kind === "PropertyAccess" || callee.kind === "ElementAccess") && callee.object === thisArg;
+}
+
+/** What a call evaluates, each part once */
+export function callParts(call: IRCall): IRExpression[] {
+  return call.thisArg && !sharesReceiver(call) ? [call.callee, call.thisArg, ...call.args] : [call.callee, ...call.args];
+}
+
+/** The call with its parts rewritten. A receiver that was the callee's object stays that: the emitter evaluates it once only then. */
+export function mapCall(call: IRCall, rewrite: (e: IRExpression) => IRExpression): IRCall {
+  const callee = rewrite(call.callee);
+  const thisArg = sharesReceiver(call) && (callee.kind === "PropertyAccess" || callee.kind === "ElementAccess") ? callee.object
+    : call.thisArg && rewrite(call.thisArg);
+  return { ...call, callee, thisArg, args: call.args.map(rewrite) };
+}
+
+/** The values of a node's fields, for code that visits nodes of any kind; a receiver shared with the callee is left out */
+export function fieldValues(node: any): any[] {
+  if (node.kind !== "Call" || !sharesReceiver(node)) return Object.values(node);
+  return Object.entries(node).filter(([key]) => key !== "thisArg").map(([, value]) => value);
 }

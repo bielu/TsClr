@@ -49,7 +49,15 @@ export class OperatorEmitter {
     this.emitDynamicBinaryOp(expr.op);
   }
 
-  emitUnaryOp(expr: { op: string; operand: IRExpression }): void {
+  emitUnaryOp(expr: { op: string; operand: IRExpression; heldAs?: string }): void {
+    if (expr.op === "hold") {
+      const { s } = this.ctx;
+      if (!s.locals.has(expr.heldAs!)) s.addLocal(expr.heldAs!, JSV);
+      this.ctx.emitAsJSValue(expr.operand);
+      s.storeLocal(expr.heldAs!);
+      s.loadLocal(expr.heldAs!);
+      return;
+    }
     if (expr.op === "delete") {
       const isStrict = this.ctx.s.isCurrentFunctionStrict || this.ctx.s.isModuleStrict;
       const deleteMethod = isStrict ? "DeletePropStrict" : "DeleteProp";
@@ -98,12 +106,8 @@ export class OperatorEmitter {
   }
 
   emitUpdateOp(expr: { op: "++" | "--"; prefix: boolean; operand: IRExpression }): void {
-    if (expr.operand.kind === "PropertyAccess") {
-      this.emitUpdateOpPropertyAccess(expr as any);
-      return;
-    }
-    if (expr.operand.kind === "ElementAccess") {
-      this.emitUpdateOpElementAccess(expr as any);
+    if (expr.operand.kind === "PropertyAccess" || expr.operand.kind === "ElementAccess") {
+      this.emitMemberUpdate(expr);
       return;
     }
     if (expr.operand.kind !== "Identifier") return;
@@ -142,18 +146,11 @@ export class OperatorEmitter {
     this.ctx.emitStoreTarget(target);
   }
 
-  /** `o[k]++`, `--o[k]`: the object and the key are evaluated once, before the value is read */
-  private emitUpdateOpElementAccess(expr: { op: "++" | "--"; prefix: boolean; operand: IRExpression }): void {
+  /** `o.p++`, `--o[k]`: the object and the key are evaluated once, before the value is read */
+  private emitMemberUpdate(expr: { op: "++" | "--"; prefix: boolean; operand: IRExpression }): void {
     const target = this.ctx.preEvaluateAssignmentTarget(expr.operand);
     this.ctx.emit(target);
     this.emitUpdateAndStore(expr, target);
-  }
-
-  private emitUpdateOpPropertyAccess(expr: { op: "++" | "--"; prefix: boolean; operand: { kind: "PropertyAccess"; object: IRExpression; property: string } }): void {
-    this.ctx.emit(expr.operand.object);
-    this.ctx.emitPropertyNameLoad(expr.operand.property);
-    this.ctx.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-    this.emitUpdateAndStore(expr, expr.operand as any);
   }
 
   private emitStaticNumericBinaryOp(expr: { op: string; left: IRExpression; right: IRExpression }): boolean {

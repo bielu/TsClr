@@ -1,6 +1,7 @@
 import * as ts from "typescript";
 import type { IRExpression, IRObjectProperty, IRParam, IRStatement } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
+import { callParts, mapCall } from "../../ir/nodes";
 import { DYNAMIC, hasStrictDirective } from "../lowerer";
 import { wrapFunctionBody } from "../async-helpers";
 
@@ -10,7 +11,7 @@ import { wrapFunctionBody } from "../async-helpers";
 function exprContainsSuper(expr: IRExpression): boolean {
   if (expr.kind === "Identifier" && expr.name === "super") return true;
   switch (expr.kind) {
-    case "Call": return exprContainsSuper(expr.callee) || expr.args.some(exprContainsSuper) || (expr.thisArg ? exprContainsSuper(expr.thisArg) : false);
+    case "Call": return callParts(expr).some(exprContainsSuper);
     case "PropertyAccess": return exprContainsSuper(expr.object);
     case "ElementAccess": return exprContainsSuper(expr.object) || exprContainsSuper(expr.index);
     case "BinaryOp": return exprContainsSuper(expr.left) || exprContainsSuper(expr.right);
@@ -94,7 +95,7 @@ function rewriteObjSuperInExpr(expr: IRExpression, homeVar: string): IRExpressio
   // Recurse into subexpressions
   switch (expr.kind) {
     case "Call":
-      return { ...expr, callee: rewriteObjSuperInExpr(expr.callee, homeVar), args: expr.args.map(a => rewriteObjSuperInExpr(a, homeVar)), thisArg: expr.thisArg ? rewriteObjSuperInExpr(expr.thisArg, homeVar) : null };
+      return mapCall(expr, e => rewriteObjSuperInExpr(e, homeVar));
     case "BinaryOp":
       return { ...expr, left: rewriteObjSuperInExpr(expr.left, homeVar), right: rewriteObjSuperInExpr(expr.right, homeVar) };
     case "UnaryOp":
@@ -208,7 +209,10 @@ export const objectLiteralLowerer: ExpressionLowerer = {
         const key = ts.isComputedPropertyName(prop.name)
           ? ctx.lowerExpression(prop.name.expression)
           : ts.isStringLiteral(prop.name) ? prop.name.text : prop.name.getText();
-        properties.push({ key, value: ctx.lowerExpression(prop.initializer), isComputed: ts.isComputedPropertyName(prop.name), isSpread: false });
+        properties.push({
+          key, value: ctx.lowerExpression(prop.initializer), isComputed: ts.isComputedPropertyName(prop.name), isSpread: false,
+          ...(key === "__proto__" && { isPrototype: true }),
+        });
       } else if (ts.isShorthandPropertyAssignment(prop)) {
         properties.push({ key: prop.name.text, value: { kind: "Identifier", name: prop.name.text, binding: "local", strategy: DYNAMIC }, isComputed: false, isSpread: false });
       } else if (ts.isMethodDeclaration(prop)) {

@@ -5,7 +5,7 @@
  */
 
 import type { IRExpression, IRStatement } from "../ir/nodes";
-import { DYNAMIC } from "../ir/nodes";
+import { DYNAMIC, mapCall } from "../ir/nodes";
 
 /**
  * Rewrites whatever a node of an unlisted kind contains, so that no kind hides a
@@ -14,6 +14,7 @@ import { DYNAMIC } from "../ir/nodes";
 function mapChildren<T>(node: T, statement: (s: IRStatement) => IRStatement, expression: (e: IRExpression) => IRExpression): T {
   const kind = (node as any).kind;
   if (kind === "Function" || kind === "FunctionDecl" || kind === "ClassDecl") return node;
+  if (kind === "Call") return mapCall(node as any, expression) as T;
   const map = (value: any): any => {
     if (Array.isArray(value)) return value.map(map);
     if (!value || typeof value !== "object") return value;
@@ -153,7 +154,7 @@ function rewriteSuperPropInExpr(expr: IRExpression, sv: string): IRExpression {
   // Recurse into subexpressions
   switch (expr.kind) {
     case "Call":
-      return { ...expr, callee: rewriteSuperPropInExpr(expr.callee, sv), args: expr.args.map(a => rewriteSuperPropInExpr(a, sv)) };
+      return mapCall(expr, e => rewriteSuperPropInExpr(e, sv));
     case "BinaryOp":
       return { ...expr, left: rewriteSuperPropInExpr(expr.left, sv), right: rewriteSuperPropInExpr(expr.right, sv) };
     case "UnaryOp":
@@ -297,7 +298,7 @@ function rewriteSuperStaticInExpr(expr: IRExpression, cn: string): IRExpression 
   // Recurse into subexpressions
   switch (expr.kind) {
     case "Call":
-      return { ...expr, callee: rewriteSuperStaticInExpr(expr.callee, cn), args: expr.args.map(a => rewriteSuperStaticInExpr(a, cn)) };
+      return mapCall(expr, e => rewriteSuperStaticInExpr(e, cn));
     case "BinaryOp":
       return { ...expr, left: rewriteSuperStaticInExpr(expr.left, cn), right: rewriteSuperStaticInExpr(expr.right, cn) };
     case "UnaryOp":
@@ -493,7 +494,7 @@ function rewriteSuperCtorArrowExpr(expr: IRExpression, sv: string): IRExpression
 
   switch (expr.kind) {
     case "Call":
-      return { ...expr, callee: rewriteSuperCtorArrowExpr(expr.callee, sv), args: expr.args.map(a => rewriteSuperCtorArrowExpr(a, sv)) };
+      return mapCall(expr, e => rewriteSuperCtorArrowExpr(e, sv));
     case "BinaryOp":
       return { ...expr, left: rewriteSuperCtorArrowExpr(expr.left, sv), right: rewriteSuperCtorArrowExpr(expr.right, sv) };
     case "UnaryOp":
@@ -711,7 +712,7 @@ function rewriteSuperInExpr(expr: IRExpression, sv: string): IRExpression {
   // Recurse into subexpressions
   switch (expr.kind) {
     case "Call":
-      return { ...expr, callee: rewriteSuperInExpr(expr.callee, sv), args: expr.args.map(a => rewriteSuperInExpr(a, sv)) };
+      return mapCall(expr, e => rewriteSuperInExpr(e, sv));
     case "BinaryOp":
       return { ...expr, left: rewriteSuperInExpr(expr.left, sv), right: rewriteSuperInExpr(expr.right, sv) };
     case "UnaryOp":

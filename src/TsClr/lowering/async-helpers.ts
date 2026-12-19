@@ -4,6 +4,7 @@
 
 import * as ts from "typescript";
 import type { IRStatement, IRExpression } from "../ir/nodes";
+import { fieldValues } from "../ir/nodes";
 import type { LoweringContext } from "./lowerer";
 import { DYNAMIC } from "./lowerer";
 
@@ -149,9 +150,7 @@ function findPNCaptures(stmts: IRStatement[]): string[] {
     if (node.kind === 'Identifier' && pNPattern.test(node.name)) refs.add(node.name);
     // Don't recurse into nested Function bodies (they have their own scope)
     if (node.kind === 'Function' || node.kind === 'FunctionDecl') return;
-    for (const k of Object.keys(node)) {
-      if (k === 'strategy' || k === 'loc') continue;
-      const v = node[k];
+    for (const v of fieldValues(node)) {
       if (Array.isArray(v)) v.forEach(walk);
       else if (v && typeof v === 'object') walk(v);
     }

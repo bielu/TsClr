@@ -5,7 +5,7 @@
  */
 
 import type { IRStatement, IRFunctionDecl, IRClassDecl, IRClassProperty, IRExpression } from "../ir/nodes";
-import { DYNAMIC } from "../ir/nodes";
+import { DYNAMIC, fieldValues } from "../ir/nodes";
 import { rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSRT } from "./constants";
@@ -17,8 +17,7 @@ function collectRefs(stmts: any[]): Set<string> {
   const walk = (node: any) => {
     if (!node || typeof node !== 'object') return;
     if (node.kind === 'Identifier') refs.add(node.name);
-    for (const key of Object.keys(node)) {
-      const val = node[key];
+    for (const val of fieldValues(node)) {
       if (Array.isArray(val)) val.forEach(walk);
       else if (val && typeof val === 'object' && val.kind) walk(val);
     }

@@ -5,6 +5,7 @@
  */
 
 import type { IRExpression, IRStatement } from "../ir/nodes";
+import { callParts } from "../ir/nodes";
 import { propertyExpressions } from "../lowering/closure-analyzer";
 
 /**
@@ -112,9 +113,7 @@ function findCapturesInExpression(expr: IRExpression, addCapture: (name: string)
   }
   switch (expr.kind) {
     case "Call":
-      findCapturesInExpression(expr.callee, addCapture);
-      if (expr.thisArg) findCapturesInExpression(expr.thisArg, addCapture);
-      for (const a of expr.args) findCapturesInExpression(a, addCapture);
+      for (const e of callParts(expr)) findCapturesInExpression(e, addCapture);
       break;
     case "BinaryOp":
       findCapturesInExpression(expr.left, addCapture);

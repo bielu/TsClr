@@ -4,7 +4,7 @@
  */
 
 import type { IRModule, IRStatement, IRExpression, IRExport } from "../ir/nodes";
-import { DYNAMIC } from "../ir/nodes";
+import { callParts, DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, BOOTSTRAPPER, TSCLR_CONFIG, MODULE_RESOLVER } from "./constants";
 import { EmitState, expectedArgumentCount } from "./emit-state";
@@ -609,9 +609,7 @@ export class AssemblyWriter {
         this.walkExprForCaptures(expr.right, captured);
         break;
       case "Call":
-        this.walkExprForCaptures(expr.callee, captured);
-        if (expr.thisArg) this.walkExprForCaptures(expr.thisArg, captured);
-        for (const a of expr.args) this.walkExprForCaptures(a, captured);
+        for (const e of callParts(expr)) this.walkExprForCaptures(e, captured);
         break;
       case "Assignment":
         this.walkExprForCaptures(expr.value, captured);
