@@ -126,65 +126,34 @@ export class OperatorEmitter {
       }
     } else {
       this.ctx.emit(expr.operand);
-      if (expr.prefix) {
-        this.ctx.s.emitUnboxDouble();
-        this.ctx.s.w.emit(`ldc.r8 ${delta}`);
-        this.ctx.s.w.emit(`add`);
-        this.ctx.s.emitBoxDouble();
-        this.ctx.s.w.emit(`dup`);
-        this.ctx.emitStoreTarget(expr.operand);
-      } else {
-        this.ctx.s.w.emit(`dup`);
-        this.ctx.s.emitUnboxDouble();
-        this.ctx.s.w.emit(`ldc.r8 ${delta}`);
-        this.ctx.s.w.emit(`add`);
-        this.ctx.s.emitBoxDouble();
-        this.ctx.emitStoreTarget(expr.operand);
-      }
+      this.emitUpdateAndStore(expr, expr.operand);
     }
+  }
+
+  /** The value to update is on the stack as a JSValue; leaves the result of the expression there. A BigInt stays a BigInt. */
+  private emitUpdateAndStore(expr: { op: "++" | "--"; prefix: boolean }, target: IRExpression): void {
+    const { w } = this.ctx.s;
+    if (!expr.prefix) {
+      w.emit(`call ${JSV} ${JSRT}::ToNumeric(${JSV})`); // the old value, as a number, is the result
+      w.emit(`dup`);
+    }
+    w.emit(`call ${JSV} ${JSRT}::${expr.op === "++" ? "Increment" : "Decrement"}(${JSV})`);
+    if (expr.prefix) w.emit(`dup`);
+    this.ctx.emitStoreTarget(target);
   }
 
   /** `o[k]++`, `--o[k]`: the object and the key are evaluated once, before the value is read */
   private emitUpdateOpElementAccess(expr: { op: "++" | "--"; prefix: boolean; operand: IRExpression }): void {
-    const delta = expr.op === "++" ? "1" : "-1";
     const target = this.ctx.preEvaluateAssignmentTarget(expr.operand);
     this.ctx.emit(target);
-    this.ctx.s.emitUnboxDouble();
-    if (!expr.prefix) this.ctx.s.w.emit(`dup`); // the old value, as a number, is the result
-    this.ctx.s.w.emit(`ldc.r8 ${delta}`);
-    this.ctx.s.w.emit(`add`);
-    this.ctx.s.emitBoxDouble();
-    if (expr.prefix) {
-      this.ctx.s.w.emit(`dup`);
-      this.ctx.emitStoreTarget(target);
-    } else {
-      this.ctx.emitStoreTarget(target);
-      this.ctx.s.emitBoxDouble();
-    }
+    this.emitUpdateAndStore(expr, target);
   }
 
   private emitUpdateOpPropertyAccess(expr: { op: "++" | "--"; prefix: boolean; operand: { kind: "PropertyAccess"; object: IRExpression; property: string } }): void {
-    const delta = expr.op === "++" ? "1" : "-1";
     this.ctx.emit(expr.operand.object);
     this.ctx.emitPropertyNameLoad(expr.operand.property);
     this.ctx.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-
-    if (expr.prefix) {
-      this.ctx.s.emitUnboxDouble();
-      this.ctx.s.w.emit(`ldc.r8 ${delta}`);
-      this.ctx.s.w.emit(`add`);
-      this.ctx.s.emitBoxDouble();
-      this.ctx.s.w.emit(`dup`);
-      this.ctx.emitStoreTarget(expr.operand as any);
-    } else {
-      this.ctx.s.emitUnboxDouble();
-      this.ctx.s.w.emit(`dup`);
-      this.ctx.s.w.emit(`ldc.r8 ${delta}`);
-      this.ctx.s.w.emit(`add`);
-      this.ctx.s.emitBoxDouble();
-      this.ctx.emitStoreTarget(expr.operand as any);
-      this.ctx.s.emitBoxDouble();
-    }
+    this.emitUpdateAndStore(expr, expr.operand as any);
   }
 
   private emitStaticNumericBinaryOp(expr: { op: string; left: IRExpression; right: IRExpression }): boolean {

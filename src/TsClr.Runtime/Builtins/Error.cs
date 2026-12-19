@@ -22,6 +22,8 @@ public class Error : JSObject
     [JSIgnore] public string Stack { get; }
     [JSIgnore] public JSValue Cause { get; } = JSValue.Undefined;
 
+    private readonly bool _hasCause;
+
     public Error(JSValue[] args)
     {
         Name = "Error";
@@ -30,8 +32,8 @@ public class Error : JSObject
 
         if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            var cause = args[1].AsObject().TsClrGet("cause");
-            if (!cause.IsNullOrUndefined) Cause = cause;
+            _hasCause = args[1].AsObject().TsClrHas("cause");
+            if (_hasCause) Cause = args[1].AsObject().TsClrGet("cause");
         }
 
         // Store as own properties so CopyProperties works for subclass super() calls
@@ -46,8 +48,8 @@ public class Error : JSObject
 
         if (args.Length > 1 && args[1].Type == JSType.Object)
         {
-            var cause = args[1].AsObject().TsClrGet("cause");
-            if (!cause.IsNullOrUndefined) Cause = cause;
+            _hasCause = args[1].AsObject().TsClrHas("cause");
+            if (_hasCause) Cause = args[1].AsObject().TsClrGet("cause");
         }
 
         SyncOwnProperties(args.Length > 0 && !args[0].IsUndefined);
@@ -63,6 +65,7 @@ public class Error : JSObject
         // Not enumerable, as in the language (Object.keys(error) and JSON.stringify(error) do not list them). The message
         // is an own property only when one was given (§20.5.1.1): without it a class that extends Error can supply a
         // message getter on its prototype, as zod 3's ZodError does
+        if (_hasCause) DefineOwnProperty("cause", PropertyDescriptor.Data(Cause, writable: true, enumerable: false, configurable: true));
         foreach (var (key, value) in new[] { ("name", Name), ("message", Message), ("stack", Stack) })
         {
             if (key == "message" && !hasMessage) continue;
@@ -123,6 +126,17 @@ public class Error : JSObject
         }
 
         return sb.ToString().TrimEnd();
+    }
+}
+
+/// <summary>new AggregateError(errors, message, options): several errors as one, also what Promise.any rejects with</summary>
+[JSExport("AggregateError")]
+public class AggregateError : Error
+{
+    public AggregateError(JSValue[] args) : base("AggregateError", args.Length > 1 ? args[1..] : [])
+    {
+        var errors = Environment.Realm.Current.CreateArray(Operations.JSRuntime.Iterate(args.Length > 0 ? args[0] : JSValue.Undefined));
+        DefineOwnProperty("errors", PropertyDescriptor.Data(JSValue.FromObject(errors), writable: true, enumerable: false, configurable: true));
     }
 }
 

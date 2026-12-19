@@ -47,7 +47,7 @@ const GLOBAL_NAMES = new Set([
   "console", "Math", "globalThis", "undefined", "NaN", "Infinity",
   "isNaN", "isFinite", "parseInt", "parseFloat",
   "Object", "Array", "Function", "String", "Number", "Boolean",
-  "Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError",
+  "Error", "AggregateError", "TypeError", "RangeError", "ReferenceError", "SyntaxError",
   "JSON", "Date", "RegExp", "Map", "Set", "WeakMap", "WeakSet",
   "Promise", "Symbol", "Proxy", "Reflect", "WeakRef",
 ]);
@@ -425,6 +425,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emit(call.args[0]);
         this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
         this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
+      },
+      "$runtime_asyncGeneratorFunction": () => {
+        this.emit(call.args[0]);
+        this.emit(call.args[1]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::AsyncGeneratorFunction(${JSV}, ${JSV})`);
       },
       "$runtime_throwTypeError": () => {
         this.emit(call.args[0]);
@@ -1130,11 +1135,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     }
 
     // Mark generator functions as non-constructable
-    if (expr.isGenerator) {
-      this.s.w.emit(`dup`);
-      this.s.w.emit(`ldc.i4.1`);
-      this.s.w.emit(`callvirt instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::set_IsGenerator(bool)`);
-    }
+    if (expr.isGenerator) this.s.emitMarkGenerator(!!expr.isAsync);
 
     if (hasClosure) {
       this.s.w.emit(`dup`);

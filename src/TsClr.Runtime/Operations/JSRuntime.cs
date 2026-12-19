@@ -69,6 +69,7 @@ public static partial class JSRuntime
         // Check BigInt again after ToPrimitive (e.g. Object(2n) unwraps to BigInt)
         if (lprim.Type == JSType.BigInt && rprim.Type == JSType.BigInt)
             return JSValue.FromBigInt(JSBigInt.Add(lprim.AsBigInt(), rprim.AsBigInt()));
+        if (lprim.Type == JSType.BigInt || rprim.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");
 
         return JSNumber.Create(lprim.ToNumber() + rprim.ToNumber());
     }
@@ -160,7 +161,21 @@ public static partial class JSRuntime
 
     // === ToNumeric (ES §7.1.3): ToPrimitive + BigInt/Number validation ===
     // Throws TypeError for Symbol values. Returns BigInt or Number.
-    private static JSValue ToNumeric(JSValue val)
+    public static JSValue Increment(JSValue value)
+    {
+        if (value.Type == JSType.Number) return JSNumber.Create(value.AsNumber() + 1);
+        var number = ToNumeric(value);
+        return number.Type == JSType.BigInt ? JSValue.FromBigInt(JSBigInt.Add(number.AsBigInt(), new JSBigInt(1L))) : JSNumber.Create(number.AsNumber() + 1);
+    }
+
+    public static JSValue Decrement(JSValue value)
+    {
+        if (value.Type == JSType.Number) return JSNumber.Create(value.AsNumber() - 1);
+        var number = ToNumeric(value);
+        return number.Type == JSType.BigInt ? JSValue.FromBigInt(JSBigInt.Subtract(number.AsBigInt(), new JSBigInt(1L))) : JSNumber.Create(number.AsNumber() - 1);
+    }
+
+    public static JSValue ToNumeric(JSValue val)
     {
         if (val.Type == JSType.BigInt || val.Type == JSType.Number) return val;
         var prim = val.ToPrimitive("number");

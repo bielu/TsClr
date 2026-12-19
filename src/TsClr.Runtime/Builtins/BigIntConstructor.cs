@@ -14,8 +14,23 @@ public class BigIntConstructor : ICreatePrototype
         var function = new JSFunction(Call, "BigInt", 1);
         function.DefineMethod("asIntN", AsIntN, 2);
         function.DefineMethod("asUintN", AsUintN, 2);
+        var proto = realm.BigIntPrototype;
+        proto.DefineMethod("toString", (thisArg, args) =>
+        {
+            var radix = args.Length > 0 && !args[0].IsUndefined ? (int)args[0].ToNumber() : 10;
+            if (radix is < 2 or > 36) throw new JSRangeError("toString() radix must be between 2 and 36");
+            return JSValue.FromString(This(thisArg).ToString(radix));
+        });
+        proto.DefineMethod("toLocaleString", (thisArg, _) => JSValue.FromString(This(thisArg).ToLocaleString()));
+        proto.DefineMethod("valueOf", (thisArg, _) => JSValue.FromBigInt(This(thisArg)));
+        proto.DefineOwnProperty("constructor", PropertyDescriptor.Data(JSValue.FromObject(function), writable: true, enumerable: false, configurable: true));
+        function.DefineOwnProperty("prototype", PropertyDescriptor.Data(JSValue.FromObject(proto), writable: false, enumerable: false, configurable: false));
         realm.GlobalObject.TsClrSet("BigInt", function);
     }
+
+    private static JSBigInt This(JSValue value) => value.Type == JSType.BigInt
+        ? value.AsBigInt()
+        : throw new JSTypeError("BigInt.prototype method called on a value that is not a BigInt");
 
     private static JSValue Argument(JSValue[] args, int index)
         => args.Length > index ? args[index] : JSValue.Undefined;

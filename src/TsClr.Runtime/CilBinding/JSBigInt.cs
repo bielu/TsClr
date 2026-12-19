@@ -14,6 +14,18 @@ public class JSBigInt(BigInteger value)
     public double ToNumber() => (double)Value;
     public string ToStringJS() => Value.ToString();
 
+    /// <summary>The digits in a radix from 2 to 36</summary>
+    public string ToString(int radix)
+    {
+        if (radix == 10 || Value.IsZero) return Value.ToString();
+        var digits = new System.Text.StringBuilder();
+        for (var rest = BigInteger.Abs(Value); !rest.IsZero; rest /= radix) digits.Insert(0, "0123456789abcdefghijklmnopqrstuvwxyz"[(int)(rest % radix)]);
+        if (Value.Sign < 0) digits.Insert(0, '-');
+        return digits.ToString();
+    }
+
+    public string ToLocaleString() => Value.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
     public static JSBigInt From(string text)
     {
         var clean = text.EndsWith("n") ? text[..^1] : text;

@@ -260,10 +260,7 @@ public class PromiseConstructor : ICreatePrototype
 
     private static void RejectWithAggregateError(JSPromise p, Environment.Realm realm, JSValue[] errors)
     {
-        var errObj = realm.CreateObject();
-        errObj.TsClrSet("message", "All promises were rejected");
-        errObj.TsClrSet("errors", realm.CreateArray(errors));
-        p.Reject(errObj);
+        p.Reject(realm.GlobalObject.TsClrGet("AggregateError").Construct([realm.CreateArray(errors), JSValue.FromString("All promises were rejected")]));
     }
 
     /// <summary>

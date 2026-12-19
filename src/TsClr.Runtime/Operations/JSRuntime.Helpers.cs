@@ -305,6 +305,18 @@ public static partial class JSRuntime
         }
     }
 
+    /// <summary>Gives a function that was an async generator before the async lowering the prototype of one</summary>
+    /// <param name="function">The function</param>
+    /// <param name="name">The name it would have had from where it stands, or an empty string</param>
+    public static JSValue AsyncGeneratorFunction(JSValue function, JSValue name)
+    {
+        if (function.AsFunction() is not { } fn) return function;
+        fn.Prototype = Environment.Realm.Current.AsyncGeneratorFunctionPrototype;
+        if (name.ToStringJS().Length > 0)
+            fn.DefineOwnProperty("name", PropertyDescriptor.Data(name, writable: false, enumerable: false, configurable: true));
+        return function;
+    }
+
     // === Iterator protocol for for-of ===
     public static JSValue GetIterator(JSValue iterable)
     {

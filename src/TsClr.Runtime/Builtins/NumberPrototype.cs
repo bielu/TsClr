@@ -20,10 +20,10 @@ public class NumberPrototype : ICreatePrototype
 
         // Number constructor — Number(x) converts to number, new Number(x) creates wrapper
         var numberCtor = new JSFunction(
-            (_, args) => args.Length > 0 ? JSValue.FromDouble(args[0].ToNumber()) : JSValue.FromDouble(0),
+            (_, args) => JSValue.FromDouble(args.Length > 0 ? FromAny(args[0]) : 0),
             (args, _) =>
             {
-                var val = args.Length > 0 ? args[0].ToNumber() : 0.0;
+                var val = args.Length > 0 ? FromAny(args[0]) : 0.0;
                 var obj = new JSObject { Prototype = proto };
                 obj.SetInternalSlot("[[PrimitiveValue]]", (object)JSValue.FromDouble(val));
                 return JSValue.FromObject(obj);
@@ -35,6 +35,41 @@ public class NumberPrototype : ICreatePrototype
         JSBindingRegistry.InstallMembersOnTarget(numberCtor, typeof(NumberStatics));
 
         realm.GlobalObject.TsClrSet("Number", JSValue.FromObject(numberCtor));
+    }
+
+    /// <summary>Number(value): unlike every implicit conversion, this one takes a BigInt</summary>
+    private static double FromAny(JSValue value)
+    {
+        var primitive = value.ToPrimitive("number");
+        return primitive.Type == JSType.BigInt ? primitive.AsBigInt().ToNumber() : primitive.ToNumber();
+    }
+
+    /// <summary>The digits of a number in a radix from 2 to 36, with as many fraction digits as tell it from its neighbours</summary>
+    private static string ToRadix(double value, int radix)
+    {
+        if (double.IsNaN(value)) return "NaN";
+        if (double.IsInfinity(value)) return value > 0 ? "Infinity" : "-Infinity";
+        const string digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+        var magnitude = Math.Abs(value);
+        var whole = Math.Floor(magnitude);
+        var fraction = magnitude - whole;
+        var text = new System.Text.StringBuilder(new JSBigInt(new System.Numerics.BigInteger(whole)).ToString(radix));
+        // the half gap to the next double: digits past it say nothing about the value
+        var delta = Math.Max(0.5 * (Math.BitIncrement(magnitude) - magnitude), double.Epsilon);
+        if (fraction >= delta)
+        {
+            text.Append('.');
+            do
+            {
+                fraction *= radix;
+                delta *= radix;
+                var digit = (int)fraction;
+                fraction -= digit;
+                if (fraction > 0.5 && fraction + delta > 1 && digit + 1 < radix) { digit++; fraction = 0; }
+                text.Append(digits[digit]);
+            } while (fraction >= delta);
+        }
+        return (value < 0 ? "-" : "") + text;
     }
 
     [JSExport(ExpectedArgsLength =1)]
@@ -59,7 +94,7 @@ public class NumberPrototype : ICreatePrototype
             if (radix is < 2 or > 36)
                 throw new JSRangeError("toString() radix must be between 2 and 36");
             if (radix == 10) return JSValue.FromString(value.ToString("G"));
-            return JSValue.FromString(Convert.ToString((long)value, radix));
+            return JSValue.FromString(ToRadix(value, radix));
         }
         return JSValue.FromString(value.ToString("G"));
     }

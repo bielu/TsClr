@@ -28,7 +28,18 @@ public class JSFunction : JSObject
         }
     }
     /// <summary>True if this is a generator function (cannot be used as constructor)</summary>
-    public bool IsGenerator { get; set; }
+    public bool IsGenerator
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value && Realm.Current.GeneratorFunctionPrototype is { } proto) Prototype = proto;
+        }
+    }
+
+    /// <summary>Call it on a generator function that is async too</summary>
+    public void MarkAsyncGenerator() => Prototype = Realm.Current.AsyncGeneratorFunctionPrototype;
 
     public ClosureEnv? ClosureEnv { get; set; }
     /// <summary>Lexically bound `this` for arrow functions</summary>

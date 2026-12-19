@@ -263,6 +263,7 @@ public readonly struct JSValue : IEquatable<JSValue>
         JSType.Number => GetNumberProp((double)self._ref!, key),
         JSType.Boolean => GetBooleanProp((double)self._ref!, key),
         JSType.Symbol => GetSymbolProp((JSSymbol)self._ref!, key),
+        JSType.BigInt => Environment.Realm.Current.BigIntPrototype.TsClrGet(key),
         JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{key}'){CallerNote()}"),
         JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{key}'){CallerNote()}"),
         _ => Undefined
@@ -294,6 +295,7 @@ public readonly struct JSValue : IEquatable<JSValue>
                 key.Type == JSType.Symbol ? "@@sym:" + ((JSSymbol)key._ref!).SymbolId : key.ToStringJS()),
         JSType.Number => GetNumberProp((double)self._ref!, key.ToStringJS()),
         JSType.Boolean => GetBooleanProp((double)self._ref!, key.ToStringJS()),
+        JSType.BigInt => Environment.Realm.Current.BigIntPrototype.TsClrGet(key),
         JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{SafeKeyString(key)}'){CallerNote()}"),
         JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{SafeKeyString(key)}'){CallerNote()}"),
         _ => Undefined
@@ -545,6 +547,20 @@ public readonly struct JSValue : IEquatable<JSValue>
         if (trimmed.Length == 0)
         {
             return 0;
+        }
+
+        // 0x1f, 0o17 and 0b11, which take no sign
+        if (trimmed.Length > 2 && trimmed[0] == '0' && char.ToLowerInvariant(trimmed[1]) is var prefix and ('x' or 'o' or 'b'))
+        {
+            var radix = prefix == 'x' ? 16 : prefix == 'o' ? 8 : 2;
+            var value = 0.0;
+            foreach (var c in trimmed.AsSpan(2))
+            {
+                var digit = char.IsAsciiHexDigit(c) ? Convert.ToInt32(c.ToString(), 16) : radix;
+                if (digit >= radix) return double.NaN;
+                value = value * radix + digit;
+            }
+            return value;
         }
 
         return double.TryParse(trimmed, System.Globalization.NumberStyles.Float,

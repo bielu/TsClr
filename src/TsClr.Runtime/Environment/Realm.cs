@@ -13,7 +13,12 @@ public class Realm
     public JSObject ObjectPrototype { get; private set; } = null!;
     public JSObject StringPrototype { get; private set; } = null!;
     public JSObject NumberPrototype { get; private set; } = null!;
+    public JSObject BigIntPrototype { get; private set; } = null!;
     public JSObject FunctionPrototype { get; private set; } = null!;
+    /// <summary>%GeneratorFunction.prototype%, the prototype of every generator function</summary>
+    public JSObject GeneratorFunctionPrototype { get; private set; } = null!;
+    /// <summary>%AsyncGeneratorFunction.prototype%, the prototype of every async generator function</summary>
+    public JSObject AsyncGeneratorFunctionPrototype { get; private set; } = null!;
 
     private static Realm? _current;
     public static Realm Current => _current ?? throw new InvalidOperationException("No realm initialized");
@@ -50,6 +55,7 @@ public class Realm
 
         NumberPrototype = new JSObject();
         NumberPrototype.Prototype = ObjectPrototype;
+        BigIntPrototype = new JSObject { Prototype = ObjectPrototype };
     }
 
     private void InitializeGlobalObject()
@@ -75,6 +81,9 @@ public class Realm
             CilBinding.PropertyDescriptor.Data(JSValue.FromObject(functionCtor), writable: true, enumerable: false, configurable: true));
         GlobalObject.TsClrSet("Function", JSValue.FromObject(functionCtor));
 
+        GeneratorFunctionPrototype = FunctionKindPrototype("GeneratorFunction", functionCtor);
+        AsyncGeneratorFunctionPrototype = FunctionKindPrototype("AsyncGeneratorFunction", functionCtor);
+
         // Install attribute-driven global bindings
         // Static bindings (Math, JSON, global functions, encoding, navigator, etc.)
         JSBindingRegistry.InstallBuiltins(this);
@@ -85,6 +94,20 @@ public class Realm
         // Map and Set iterate with entries() and values() respectively
         AliasSymbolIterator("Map", "entries");
         AliasSymbolIterator("Set", "values");
+    }
+
+    /// <summary>The prototype of a kind of function that has a constructor of its own, which is not a global (§27.4.3)</summary>
+    private JSObject FunctionKindPrototype(string name, JSFunction functionConstructor)
+    {
+        var proto = new JSObject { Prototype = FunctionPrototype };
+        var constructor = new JSNativeFunction((_, _) => throw new JSEvalError("Code generation from strings is not supported by compiled code"), name, 1)
+        {
+            Prototype = functionConstructor
+        };
+        constructor.DefineOwnProperty("prototype", PropertyDescriptor.Data(JSValue.FromObject(proto), writable: false, enumerable: false, configurable: false));
+        proto.DefineOwnProperty("constructor", PropertyDescriptor.Data(JSValue.FromObject(constructor), writable: false, enumerable: false, configurable: true));
+        proto.DefineOwnProperty("@@sym:" + JSSymbol.ToStringTag.SymbolId, PropertyDescriptor.Data(JSValue.FromString(name), writable: false, enumerable: false, configurable: true));
+        return proto;
     }
 
     private void AliasSymbolIterator(string constructorName, string methodName)

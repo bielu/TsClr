@@ -882,6 +882,7 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`ldstr "${escapeILString(fn.name)}"`);
     this.s.w.emit(`ldc.i4 ${expectedArgumentCount(fn.params)}`);
     this.s.emitNewJSFunctionFromStack();
+    if (fn.isGenerator) this.s.emitMarkGenerator(!!fn.isAsync);
 
     // If the function captures variables from the enclosing scope, set the ClosureEnv
     const hasClosure = fn.closureCaptures && fn.closureCaptures.length > 0 && this.s.capturedVars.size > 0;
