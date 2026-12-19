@@ -563,6 +563,25 @@ function exprRefsArgs(node: any): boolean {
   return false;
 }
 
+const argumentsMentions = new WeakMap<object, boolean>();
+
+/**
+ * Whether a function can read its `arguments`: the name is in its own code or in an arrow function or class inside it.
+ * An ordinary function inside has its own. A class counts as a whole, which at worst creates an object nobody reads.
+ */
+export function mentionsArguments(node: any): boolean {
+  if (!node || typeof node !== "object") return false;
+  const known = argumentsMentions.get(node);
+  if (known !== undefined) return known;
+  let found = false;
+  if (Array.isArray(node)) found = node.some(mentionsArguments);
+  else if (node.kind === "Identifier") found = node.name === "arguments";
+  else if ((node.kind === "Function" || node.kind === "FunctionDecl") && !node.isArrow) found = false;
+  else found = Object.keys(node).some(key => key !== "strategy" && key !== "loc" && mentionsArguments(node[key]));
+  argumentsMentions.set(node, found);
+  return found;
+}
+
 // Forward-declared handler types to avoid circular imports
 export interface StatementHandler {
   emit(stmt: IRStatement): void;

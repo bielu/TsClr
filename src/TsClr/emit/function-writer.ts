@@ -6,7 +6,7 @@
 import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
 import { ILWriter, sanitizeName } from "./il-writer";
 import { JSV, JSRT, JSFN, CLOSURE_ENV } from "./constants";
-import { EmitState, type FunctionHandler, referencesArguments } from "./emit-state";
+import { EmitState, type FunctionHandler, mentionsArguments, referencesArguments } from "./emit-state";
 import { findCapturedVars, hasNestedFunctions } from "./closure-analysis";
 
 /** Saved parent state that must be restored after emitting a function */
@@ -202,7 +202,7 @@ export class FunctionWriter implements FunctionHandler {
 
     // Create 'arguments' early for functions with default params so that
     // default expressions can reference the arguments object (ES §10.2.11 step 22)
-    if (!fn.isArrow && hasAnyDefault) {
+    if (!fn.isArrow && hasAnyDefault && this.needsArguments(fn)) {
       if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
       this.s.w.emit(`ldarg.1`); // JSValue[] args
       if (fn.isStrict) {
@@ -274,10 +274,15 @@ export class FunctionWriter implements FunctionHandler {
     }
   }
 
+  /** The object is built on every call, so only for a function that can read it */
+  private needsArguments(fn: IRFunctionDecl): boolean {
+    return this.s.capturedVars.has("arguments") || mentionsArguments(fn.params) || mentionsArguments(fn.body);
+  }
+
   /** Create the 'arguments' object (non-arrow functions, when not already created for defaults) */
   private emitArgumentsObject(fn: IRFunctionDecl, hasAnyDefault: boolean, needsMappedArgs: boolean): void {
     // Skip if already created early for default param expressions
-    if (!fn.isArrow && !hasAnyDefault) {
+    if (!fn.isArrow && !hasAnyDefault && this.needsArguments(fn)) {
       if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
       this.s.w.emit(`ldarg.1`); // JSValue[] args
       if (fn.isStrict) {
