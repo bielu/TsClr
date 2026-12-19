@@ -106,27 +106,38 @@ function hoistClasses({ types: t }: any): any {
 /**
  * regenerator expects that classes and object methods were compiled away before it runs. It leaves functions inside the one
  * it rewrites alone, but not methods: it moves their variables out to the surrounding function, where every call shares them
- * (Babel's own `var _this = this` included). Methods are complete by then, so their bodies are out of its sight meanwhile.
+ * (Babel's own `var _this = this` included). Methods are complete by then, so a marker stands in for each body meanwhile.
+ * The bodies go back by marker, not by node: regenerator copies some of the nodes it moves.
  */
 function regeneratorOutsideMethods(api: any, options: any, dirname: string): any {
   const plugin = require("@babel/plugin-transform-regenerator").default(api, options, dirname);
   const { types: t } = api;
   const shielded = (rewrite: (this: unknown, path: any, state: unknown) => void) => function (this: unknown, path: any, state: unknown): void {
     if (!path.isFunction() || (!path.node.async && !path.node.generator)) return rewrite.call(this, path, state);
-    const bodies: { method: any; body: any }[] = [];
-    const hide = (method: any, empty: any): void => {
-      bodies.push({ method: method.node, body: method.node.body });
-      method.node.body = empty;
+    const bodies = new Map<string, { body: any; used: boolean }>();
+    const marker = (body: any): any => {
+      const name = `$method_body_${bodies.size}`;
+      bodies.set(name, { body, used: false });
+      return t.expressionStatement(t.stringLiteral(name));
     };
     path.get("body").traverse({
-      Function(inner: any) { if (inner.isMethod()) hide(inner, t.blockStatement([])); else inner.skip(); },
-      StaticBlock(inner: any) { hide(inner, []); },
+      Function(inner: any) {
+        if (inner.isMethod()) inner.node.body = t.blockStatement([marker(inner.node.body)]);
+        else inner.skip();
+      },
+      StaticBlock(inner: any) { inner.node.body = [marker(inner.node.body)]; },
     });
-    try {
-      rewrite.call(this, path, state);
-    } finally {
-      for (const { method, body } of bodies) method.body = body;
-    }
+    rewrite.call(this, path, state);
+    if (bodies.size === 0) return;
+    t.traverseFast(path.node, (node: any) => {
+      if (!t.isMethod(node) && !t.isStaticBlock(node)) return;
+      const [statement] = t.isStaticBlock(node) ? node.body : node.body.body;
+      const hidden = t.isExpressionStatement(statement) && t.isStringLiteral(statement.expression) ? bodies.get(statement.expression.value) : undefined;
+      if (!hidden) return;
+      node.body = !hidden.used ? hidden.body : Array.isArray(hidden.body) ? hidden.body.map((s: any) => t.cloneNode(s)) : t.cloneNode(hidden.body);
+      hidden.used = true;
+    });
+    for (const [name, { used }] of bodies) if (!used) throw new Error(`The body of a method was lost while lowering an async function (${name})`);
   };
   const visitor: Record<string, any> = {};
   for (const [type, handlers] of Object.entries<any>(plugin.visitor)) {
