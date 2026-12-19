@@ -232,7 +232,8 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           const ctorRefs = new Set<string>();
           for (const s of stmt.constructor.body) collectReferences(s, ctorRefs);
           const ctorLocalNames = new Set<string>(stmt.constructor.params.map((p: any) => p.name));
-          ctorLocalNames.add("this");
+          // A constructor has its own arguments and new.target; taken from outside they would be those of the function around a class expression
+          for (const own of ["this", "arguments", "$newTarget"]) ctorLocalNames.add(own);
           for (const s of stmt.constructor.body) collectDeclarations(s, ctorLocalNames);
 
           for (const ref of ctorRefs) {
