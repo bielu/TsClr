@@ -229,10 +229,111 @@ function runtimeHelpers({ types: t }: any): any {
   };
 }
 
+/** Whether a node contains an await of the same function, also one that has become a call */
+function hasAwait({ types: t }: any, node: any): boolean {
+  if (!node) return false;
+  if (t.isCallExpression(node) && t.isIdentifier(node.callee) && node.callee.name.startsWith("$runtime_await")) return true;
+  if (t.isAwaitExpression(node) || t.isForOfStatement(node, { await: true })) return true;
+  return (t.VISITOR_KEYS[node.type] ?? []).some((key: string) => [].concat(node[key] ?? []).some((child: any) => {
+    if (!child) return false;
+    if (!t.isFunction(child)) return hasAwait({ types: t }, child);
+    return child.computed && hasAwait({ types: t }, child.key); // the name of a method belongs to the function around it
+  }));
+}
+
+/**
+ * .NET cannot suspend a method inside a catch or finally block. This moves a block with an await out of the statement:
+ * the handler only notes how the try block ended, and the code runs after it. `for await` becomes a loop with a finally.
+ */
+function awaitOutsideHandlers({ types: t }: any): any {
+  const set = (id: any, to: any) => t.expressionStatement(t.assignmentExpression("=", t.cloneNode(id), to));
+  const declare = (...variables: [any, any?][]) => t.variableDeclaration("let", variables.map(([id, init]) => t.variableDeclarator(id, init && t.cloneNode(init))));
+  const forAwait = require("@babel/plugin-transform-async-generator-functions/lib/for-await.js").default;
+
+  const expandForAwait = (path: any, file: any): void => {
+    const build = forAwait(path, { getAsyncIterator: file.addHelper("asyncIterator") });
+    path.ensureBlock();
+    build.loop.body.body.push(build.declar, t.blockStatement(path.node.body.body));
+    (build.replaceParent ? path.parentPath : path).replaceWithMultiple(build.node);
+  };
+
+  const moveCatch = (path: any): void => {
+    const { handler, block, finalizer } = path.node;
+    const caught = path.scope.generateUidIdentifier("caught"), error = path.scope.generateUidIdentifier("error"), thrown = path.scope.generateUidIdentifier("e");
+    const body = [
+      declare([caught, t.booleanLiteral(false)], [error]),
+      t.tryStatement(block, t.catchClause(thrown, t.blockStatement([set(caught, t.booleanLiteral(true)), set(error, t.cloneNode(thrown))]))),
+      t.ifStatement(t.cloneNode(caught), t.blockStatement([
+        ...(handler.param ? [declare([handler.param, error])] : []), handler.body])),
+    ];
+    path.replaceWith(finalizer ? t.tryStatement(t.blockStatement(body), null, finalizer) : t.blockStatement(body));
+  };
+
+  const moveFinally = (path: any): void => {
+    const { block, handler, finalizer } = path.node;
+    const how = path.scope.generateUidIdentifier("how"), value = path.scope.generateUidIdentifier("value"), thrown = path.scope.generateUidIdentifier("e");
+    const end = path.scope.generateUidIdentifier("end");
+    // How the try block can end besides falling through: the statements to run after the finally block, numbered from 2
+    const exits: any[] = [];
+    const leave = (exit: any, result?: any) => {
+      const same = exits.findIndex(e => t.isNodesEquivalent(e, exit));
+      const index = same < 0 ? exits.push(exit) - 1 : same;
+      return t.blockStatement([...(result ? [set(value, result)] : []), set(how, t.numericLiteral(index + 2)), t.breakStatement(t.cloneNode(end))]);
+    };
+    // Rewrites the jumps that leave the block; inner holds the labels and kinds of jump that stay inside
+    const visit = (node: any, inner: { labels: string[]; breaks: boolean; continues: boolean }): any => {
+      if (!node || t.isFunction(node) || t.isClass(node) || t.isExpression(node)) return node;
+      if (t.isReturnStatement(node)) return leave(t.returnStatement(t.cloneNode(value)), node.argument ?? t.unaryExpression("void", t.numericLiteral(0)));
+      if (t.isBreakStatement(node) || t.isContinueStatement(node)) {
+        const stays = node.label ? inner.labels.includes(node.label.name) : t.isBreakStatement(node) ? inner.breaks : inner.continues;
+        return stays ? node : leave(node);
+      }
+      const within = t.isLabeledStatement(node) ? { ...inner, labels: [...inner.labels, node.label.name] }
+        : t.isLoop(node) ? { ...inner, breaks: true, continues: true }
+        : t.isSwitchStatement(node) ? { ...inner, breaks: true } : inner;
+      for (const key of t.VISITOR_KEYS[node.type] ?? []) {
+        if (Array.isArray(node[key])) node[key] = node[key].map((child: any) => visit(child, within));
+        else node[key] = visit(node[key], within);
+      }
+      return node;
+    };
+    const tried = visit(handler ? t.blockStatement([t.tryStatement(block, handler)]) : block, { labels: [], breaks: false, continues: false });
+    path.replaceWith(t.blockStatement([
+      declare([how, t.numericLiteral(0)], [value]),
+      t.labeledStatement(end, t.tryStatement(tried, t.catchClause(thrown, t.blockStatement([set(how, t.numericLiteral(1)), set(value, t.cloneNode(thrown))])))),
+      finalizer,
+      t.ifStatement(t.binaryExpression("===", t.cloneNode(how), t.numericLiteral(1)), t.throwStatement(t.cloneNode(value))),
+      ...exits.map((exit, i) => t.ifStatement(t.binaryExpression("===", t.cloneNode(how), t.numericLiteral(i + 2)), exit)),
+    ]));
+  };
+
+  return {
+    visitor: {
+      // Before block scoping, which has to see the loops and jumps made here
+      Program(program: any, state: any) {
+        let changed = false;
+        program.traverse({
+          Function(fn: any) {
+            if (!fn.node.async || fn.node.generator || !t.isBlockStatement(fn.node.body)) return;
+            const own = { Function(inner: any) { inner.skip(); } };
+            fn.get("body").traverse({ ...own, ForOfStatement(path: any) { if (path.node.await) { changed = true; expandForAwait(path, state.file); } } });
+            // Inner statements last: moving one out of its handler can leave it in that of an outer one
+            fn.get("body").traverse({ ...own, TryStatement(path: any) {
+              const { handler, finalizer } = path.node;
+              if (hasAwait({ types: t }, finalizer)) { changed = true; moveFinally(path); } // visited again, for its catch
+              else if (hasAwait({ types: t }, handler)) { changed = true; moveCatch(path); }
+            } });
+          },
+        });
+        if (changed) program.scope.crawl();
+      },
+    },
+  };
+}
+
 /**
  * Leaves an async function to .NET, which suspends a method by itself (runtime async): it becomes a plain function with a
- * directive that the emitter knows, and its awaits become calls. .NET cannot suspend inside a catch or finally block, and
- * has nothing for generators, so functions with an await there, and `for await`, stay for Babel.
+ * directive that the emitter knows, and its awaits become calls. .NET has nothing for generators, so those stay for Babel.
  */
 function leaveToRuntime({ types: t }: any): any {
   const canSuspend = (path: any): boolean => {
@@ -248,11 +349,33 @@ function leaveToRuntime({ types: t }: any): any {
     });
     return possible;
   };
+  // Block scoping moves a loop body that makes closures into an async function _loop and awaits each call. JavaScript has no
+  // await there, so a body without one becomes a plain function, and after another the loop goes on in the same tick.
+  let namesInSource = new Set<string>();
+  const callsLoopBody = (awaiting: any): any => {
+    const callee = awaiting.node.argument.callee;
+    if (!t.isIdentifier(callee) || !/^_loop\d*$/.test(callee.name) || namesInSource.has(callee.name)) return null;
+    const body = awaiting.scope.getBinding(callee.name)?.path.get("init");
+    return body?.isFunctionExpression() ? body : null;
+  };
   return {
+    pre(file: any) { namesInSource = new Set(file.code.match(/\b_loop\d*\b/g)); },
     visitor: {
       Program: {
         // After block scoping, which makes functions of loop bodies and has to see what is async
         exit(program: any) {
+          program.scope.crawl(); // for the bindings block scoping made
+          program.traverse({
+            AwaitExpression: {
+              exit(awaiting: any) {
+                const body = callsLoopBody(awaiting);
+                if (!body) return;
+                if (hasAwait({ types: t }, body.node.body)) { awaiting.replaceWith(t.callExpression(t.identifier("$runtime_awaitLoop"), [awaiting.node.argument])); return; }
+                body.node.async = false;
+                awaiting.replaceWith(awaiting.node.argument);
+              },
+            },
+          });
           const functions: any[] = [];
           program.traverse({ Function(path: any) { if (path.node.async && !path.node.generator && canSuspend(path)) functions.push(path); } });
           for (const path of functions) {
@@ -297,7 +420,7 @@ function rewrite(fileName: string, source: string, lowersFunctions: boolean): st
   const { code } = babel.transformSync(source, {
     ...common,
     presets: [[require.resolve("@babel/preset-typescript"), { allowDeclareFields: true }]],
-    plugins: [...(lowersFunctions ? [hoistClasses, tagGenerators, leaveToRuntime] : []), require.resolve("@babel/plugin-transform-block-scoping")],
+    plugins: [...(lowersFunctions ? [hoistClasses, tagGenerators, awaitOutsideHandlers, leaveToRuntime] : []), require.resolve("@babel/plugin-transform-block-scoping")],
   });
   // What .NET cannot suspend, Babel turns into a state machine
   if (!lowersFunctions || !hasAsyncOrGenerator(ts.createSourceFile("lowered.js", code, ts.ScriptTarget.Latest, false))) return code;

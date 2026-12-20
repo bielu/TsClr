@@ -9,9 +9,9 @@ import { JSV, JSRT, JSFN, JSPROMISE, ASYNC_FUNCTION, RUNTIME_ASYNC, CLOSURE_ENV 
 import { EmitState, type FunctionHandler, mentionsArguments, referencesArguments } from "./emit-state";
 import { findCapturedVars, hasNestedFunctions } from "./closure-analysis";
 
-/** Whether lower-async.ts left this function to .NET: the directive is its first statement, or follows only "use strict" */
+/** Whether lower-async.ts left this function to .NET. The variables of destructured parameters stand before the directive. */
 function hasRuntimeAsyncDirective(fn: IRFunctionDecl): boolean {
-  return fn.body.slice(0, 3).some((s: any) => s.kind === "ExpressionStmt" && s.expression?.kind === "Literal" && s.expression.value === RUNTIME_ASYNC);
+  return fn.body.some((s: any) => s.kind === "ExpressionStmt" && s.expression?.kind === "Literal" && s.expression.value === RUNTIME_ASYNC);
 }
 
 const TASK = "class [System.Runtime]System.Threading.Tasks.Task";

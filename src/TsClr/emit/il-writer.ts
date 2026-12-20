@@ -95,6 +95,12 @@ const CIL_RESERVED = new Set([
   // Type names of the marshalling and variant grammar
   "any", "bstr", "currency", "decimal", "idispatch", "iunknown", "lpstr", "lpstruct",
   "lptstr", "lpwstr", "safearray", "struct", "variant", "vector", "fixed", "uint",
+  // The other instructions whose name is one word
+  "arglist", "beq", "bge", "bgt", "ble", "blt", "box", "brfalse", "brinst", "brnull", "brtrue", "brzero", "calli", "callvirt", "castclass", "ceq",
+  "cgt", "ckfinite", "clt", "cpblk", "cpobj", "endfault", "endfilter", "endfinally", "initblk", "initobj", "isinst", "jmp", "ldarg", "ldarga",
+  "ldelem", "ldelema", "ldfld", "ldflda", "ldftn", "ldlen", "ldloc", "ldloca", "ldnull", "ldobj", "ldsfld", "ldsflda", "ldstr", "ldtoken",
+  "ldvirtftn", "localloc", "mkrefany", "newarr", "newobj", "refanytype", "refanyval", "rethrow", "sizeof", "starg", "stelem", "stfld", "stloc",
+  "stobj", "stsfld", "unbox", "async",
 ]);
 
 /** Sanitize a name for use as a CIL identifier */

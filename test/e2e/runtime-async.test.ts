@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { compileAndRun } from "../helpers/compile-and-run";
 import { lowerAsync } from "../../src/TsClr/compiler/lower-async";
 import { RUNTIME_ASYNC } from "../../src/TsClr/emit/constants";
 
@@ -6,16 +7,22 @@ import { RUNTIME_ASYNC } from "../../src/TsClr/emit/constants";
 describe("which async functions .NET suspends", () => {
   const usesRuntime = (source: string): boolean => lowerAsync("main.ts", source).includes(RUNTIME_ASYNC);
 
-  it("takes functions, arrows, methods and await in a try block", () => {
+  it("takes functions, arrows, methods, for await, and await anywhere in a try statement", () => {
     expect(usesRuntime("async function f() { await g(); }")).toBe(true);
     expect(usesRuntime("const f = async (x) => await x;")).toBe(true);
     expect(usesRuntime("class C { async m() { try { await this.n(); } catch {} } }")).toBe(true);
+    expect(usesRuntime("async function f(x) { for await (const y of x) g(y); }")).toBe(true);
+    expect(usesRuntime("async function f() { try { g(); } catch { await h(); } }")).toBe(true);
+    expect(usesRuntime("async function f() { try { g(); } finally { await h(); } }")).toBe(true);
   });
 
-  it("leaves generators, for await and await in catch or finally to Babel", () => {
+  it("leaves generators to Babel", () => {
     expect(usesRuntime("async function* f() { yield 1; }")).toBe(false);
-    expect(usesRuntime("async function f(x) { for await (const y of x) g(y); }")).toBe(false);
-    expect(usesRuntime("async function f() { try { g(); } catch { await h(); } }")).toBe(false);
-    expect(usesRuntime("async function f() { try { g(); } finally { await h(); } }")).toBe(false);
+    expect(usesRuntime("function* f() { yield 1; }")).toBe(false);
   });
+
+  it("finds the function again when it has many destructured parameters", async () => {
+    const source = "const f = async ({ a, b, c: { d }, ...rest }, [e] = [5]) => a + b + d + e + await rest.g; f({ a: 1, b: 2, c: { d: 3 }, g: 4 }).then(v => console.log(v));";
+    expect((await compileAndRun(source, "main.ts", {}, { lowerAsync: true })).trim()).toBe("15");
+  }, 120000);
 });

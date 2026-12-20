@@ -158,6 +158,11 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
         Tcs.TrySetException(new JSException(reason));
     }
 
+    public bool IsSettled => State != PromiseState.Pending;
+
+    /// <summary>Runs the continuation inside the call that settles this promise, not as a microtask after it. Only while it is pending</summary>
+    internal void OnSettledAtOnce(Action continuation) => (_reactions ??= new()).Add(AsyncContext.Bind(continuation));
+
     /// <summary>How .NET waits for this promise when a compiled async function awaits it</summary>
     public void UnsafeOnCompleted(Action continuation) => OnSettled(continuation);
     public void OnCompleted(Action continuation) => OnSettled(continuation);

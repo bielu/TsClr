@@ -32,6 +32,7 @@ export const SYS_STRING = "[System.Runtime]System.String";
 
 // Runtime operation helpers
 export const ASYNC_FUNCTION = "[TsClr.Runtime]TsClr.Runtime.Async.AsyncFunction";
+export const LOOP_BODY = "[TsClr.Runtime]TsClr.Runtime.Async.LoopBodyAwaiter";
 export const JSPROMISE = "[TsClr.Runtime]TsClr.Runtime.Async.JSPromise";
 
 /** The directive that marks a function whose body becomes a runtime async method; its awaits are calls of $runtime_await */

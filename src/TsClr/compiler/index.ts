@@ -133,9 +133,8 @@ export function compile(options: CompileOptions): CompileResult {
           const lowered = timed("  babel lowerAsync (inside createProgram)", () => lowerAsync(fileName, original));
           if (lowered !== original) return ts.createSourceFile(fileName, lowered, languageVersion, true);
         } catch (err: any) {
-          // A missing Babel install must not silently produce unlowered output
-          if (err.code === "MODULE_NOT_FOUND") throw err;
-          diagnostics.push(fileName + ": async lowering failed: " + err.message.split("\n")[0]);
+          // Without the rewrite an await would block the thread, so there is no output worth having
+          throw new Error(`${fileName}: async lowering failed: ${err.message}`, { cause: err });
         }
       }
       return readSource(fileName, languageVersion, ...rest);
