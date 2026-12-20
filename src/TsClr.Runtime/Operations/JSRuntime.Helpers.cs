@@ -28,7 +28,7 @@ public static partial class JSRuntime
             throw new CilBinding.JSTypeError($"{source.ToStringJS()} is not iterable");
 
         // Fast path: JSArray
-        if (source.AsArray() is { } srcArr)
+        if (source.AsArray() is { } srcArr && Builtins.ArrayPrototype.IteratesAsUsual(srcArr))
         {
             for (var i = 0; i < srcArr.ArrayLength; i++)
                 target.Push(srcArr.GetIndex(i));

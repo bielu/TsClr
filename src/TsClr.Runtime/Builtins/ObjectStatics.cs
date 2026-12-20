@@ -204,6 +204,11 @@ public class ObjectStatics : ICreatePrototype
                     }
                 }
             }
+            else if (source.IsString)
+            {
+                var text = source.AsString();
+                for (var at = 0; at < text.Length; at++) targetObj.TsClrSet(at.ToString(System.Globalization.CultureInfo.InvariantCulture), JSValue.FromString(text[at].ToString()));
+            }
         }
         return targetObj;
     }

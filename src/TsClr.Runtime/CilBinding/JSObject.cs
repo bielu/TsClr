@@ -456,7 +456,17 @@ public class JSObject
     }
 
     public virtual IEnumerable<KeyValuePair<string, PropertyDescriptor>> OwnPropertyEntries()
-        => Properties.Entries;
+    {
+        for (var i = 0; i < Properties.Count; i++)
+            if (Properties.GetKeyByIndex(i) is { Length: > 0 } key && char.IsAsciiDigit(key[0])) return EntriesInOrder();
+        return Properties.Entries;
+    }
+
+    private IEnumerable<KeyValuePair<string, PropertyDescriptor>> EntriesInOrder()
+    {
+        foreach (var key in OwnPropertyKeys())
+            if (Properties.Get(key) is { } property) yield return new(key, property);
+    }
 
     /// <summary>
     /// A property of an object literal or a class field (CreateDataProperty): it does not look at the prototype, so a setter

@@ -10,6 +10,9 @@ public class Realm
 {
     public JSObject GlobalObject { get; private set; } = null!;
     public JSObject ArrayPrototype { get; private set; } = null!;
+
+    /// <summary>The Symbol.iterator that arrays have as long as nobody replaces it</summary>
+    internal JSObject ArrayIterate { get; private set; } = null!;
     public JSObject ObjectPrototype { get; private set; } = null!;
     public JSObject StringPrototype { get; private set; } = null!;
     public JSObject NumberPrototype { get; private set; } = null!;
@@ -73,6 +76,7 @@ public class Realm
 
         ArrayPrototype = Builtins.ArrayPrototype.Create();
         ArrayPrototype.Prototype = ObjectPrototype;
+        ArrayIterate = ArrayPrototype.TsClrGet(JSSymbol.Iterator.PropertyKey).AsObject();
 
         StringPrototype = Builtins.StringPrototype.Create();
         StringPrototype.Prototype = ObjectPrototype;

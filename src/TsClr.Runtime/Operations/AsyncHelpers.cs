@@ -77,7 +77,8 @@ public static class AsyncHelpers
             return JSValue.Undefined;
         }
 
-        // Generic thenable check
+        // Generic thenable check; null and undefined have no properties to ask for
+        if (!value.IsObject) return value;
         var thenProp = value.TsClrGet(new JSString("then"));
         if (thenProp.IsCallable)
         {

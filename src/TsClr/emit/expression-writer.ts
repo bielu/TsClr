@@ -1215,7 +1215,10 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
   private emitArrayLiteral(expr: { elements: (IRExpression | null)[] }): void {
     const hasSpread = expr.elements.some(e => e && e.kind === "Spread");
 
-    if (!hasSpread) {
+    // A gap ([1, , 3]) is an index without an element, which is not the same as one that holds undefined
+    const hasGap = expr.elements.some(e => !e);
+
+    if (!hasSpread && !hasGap) {
       // Optimized path: build a JSValue[] then call Realm.CreateArray(JSValue[])
       const arrTmp = "$arr_" + this.s.w.newLabel("");
       this.s.addLocal(arrTmp, `${JSV}[]`);
@@ -1227,11 +1230,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       for (let i = 0; i < expr.elements.length; i++) {
         this.s.loadLocal(arrTmp);
         this.s.w.emit(`ldc.i4 ${i}`);
-        if (expr.elements[i]) {
-          this.emit(expr.elements[i]!);
-        } else {
-          this.s.emitLoadUndefined();
-        }
+        this.emit(expr.elements[i]!);
         this.s.w.emit(`stelem ${JSV}`);
       }
 
@@ -1242,7 +1241,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       return;
     }
 
-    // Fallback path for arrays with spread elements
+    // Arrays with spread elements or gaps: element by element
     this.s.emitCreateArray();
 
     for (const elem of expr.elements) {
@@ -1254,8 +1253,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emit(elem);
         this.s.emitArrayPush();
       } else {
-        this.s.emitLoadUndefined();
-        this.s.emitArrayPush();
+        this.s.w.emit(`callvirt instance void ${JSARR}::PushHole()`);
       }
     }
 

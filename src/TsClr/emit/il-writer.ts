@@ -102,7 +102,7 @@ const CIL_RESERVED = new Set([
   "cgt", "ckfinite", "clt", "cpblk", "cpobj", "endfault", "endfilter", "endfinally", "initblk", "initobj", "isinst", "jmp", "ldarg", "ldarga",
   "ldelem", "ldelema", "ldfld", "ldflda", "ldftn", "ldlen", "ldloc", "ldloca", "ldnull", "ldobj", "ldsfld", "ldsflda", "ldstr", "ldtoken",
   "ldvirtftn", "localloc", "mkrefany", "newarr", "newobj", "refanytype", "refanyval", "rethrow", "sizeof", "starg", "stelem", "stfld", "stloc",
-  "stobj", "stsfld", "unbox", "async",
+  "stobj", "stsfld", "unbox", "async", "flags",
 ]);
 
 /** Reads an export of a module of the compilation */

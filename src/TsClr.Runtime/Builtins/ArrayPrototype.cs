@@ -21,33 +21,34 @@ public class ArrayPrototype : ICreatePrototype
 
         // Symbol.iterator — returns an iterator over array elements
         var symKey = JSSymbol.Iterator.PropertyKey;
-        _iterate = new JSNativeFunction((thisArg, _) => Iterate(thisArg, ElementAt));
-        proto.DefineOwnProperty(symKey, PropertyDescriptor.Data(_iterate, writable: true, enumerable: false, configurable: true));
+        proto.DefineOwnProperty(symKey, PropertyDescriptor.Data(new JSNativeFunction((thisArg, _) => Iterate(thisArg, ElementAt)), writable: true, enumerable: false, configurable: true));
 
         return proto;
     }
 
     private static readonly Func<JSArray, int, JSValue> ElementAt = static (array, i) => array.GetIndex(i);
 
-    private static JSNativeFunction? _iterate;
-    private static int _iterateAt;
+    private static int _iterateAt; // where it was found last; a wrong place is noticed
 
     /// <summary>
     /// The iterator of an array whose Symbol.iterator is the one every array has, or null. Reading that function and calling it
     /// would give the same.
     /// </summary>
-    internal static JSObject? IteratorOfPlain(JSObject candidate)
+    internal static JSObject? IteratorOfPlain(JSObject candidate) => IteratesAsUsual(candidate)
+        ? IteratorHelpers.CreateIterator(Realm.Current, new ArrayIterator((JSArray)candidate, ElementAt))
+        : null;
+
+    /// <summary>Whether a loop over this is one over the elements of an array: nothing has replaced its Symbol.iterator</summary>
+    internal static bool IteratesAsUsual(JSObject candidate)
     {
-        if (candidate.GetType() != typeof(JSArray) || candidate.PropertiesOrNull is not null
-            || !ReferenceEquals(candidate.Prototype, Realm.Current.ArrayPrototype)) return null;
         var realm = Realm.Current;
+        if (candidate.GetType() != typeof(JSArray) || candidate.PropertiesOrNull is not null
+            || !ReferenceEquals(candidate.Prototype, realm.ArrayPrototype)) return false;
         var properties = realm.ArrayPrototype.GetProperties();
         var key = JSSymbol.Iterator.PropertyKey;
-        if (!properties.TryGetAt(_iterateAt, key, out var stored) && !properties.TryGet(key, out _iterateAt, out stored)) return null;
+        if (!properties.TryGetAt(_iterateAt, key, out var stored) && !properties.TryGet(key, out _iterateAt, out stored)) return false;
         if (stored.IsDescriptor) stored = stored.AsDescriptor().ValueOrUndefined;
-        return stored.IsObject && ReferenceEquals(stored.AsObject(), _iterate)
-            ? IteratorHelpers.CreateIterator(realm, new ArrayIterator((JSArray)candidate, ElementAt))
-            : null;
+        return stored.IsObject && ReferenceEquals(stored.AsObject(), realm.ArrayIterate);
     }
 
     public static JSValue Push(JSValue thisArg, JSValue[] args)
@@ -68,10 +69,15 @@ public class ArrayPrototype : ICreatePrototype
         if (arr.ArrayLength == 0) return JSValue.Undefined;
         var first = arr.GetIndex(0);
         if (arr.TryRemoveFirst()) return first;
-        var rest = new List<JSValue>();
-        for (var i = 1; i < arr.ArrayLength; i++) rest.Add(arr.GetIndex(i));
+        // An index without an element stays without one, a place further to the front
+        var rest = new List<JSValue?>();
+        for (var i = 1; i < arr.ArrayLength; i++) rest.Add(arr.HasElement(i) ? arr.GetIndex(i) : (JSValue?)null);
         arr.ClearElements();
-        foreach (var element in rest) arr.Push(element);
+        foreach (var element in rest)
+        {
+            if (element is { } value) arr.Push(value);
+            else arr.PushHole();
+        }
         return first;
     }
 
