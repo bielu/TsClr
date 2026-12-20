@@ -64,7 +64,7 @@ internal sealed class BodyStream(Stream stream, CancellationToken cancellation, 
         return error;
     }
 
-    private static JSValue Uint8Array(byte[] bytes) =>
+    internal static JSValue Uint8Array(byte[] bytes) =>
         Realm.Current.GlobalObject.TsClrGet("Uint8Array").Construct([JSValue.FromObject(ArrayBuffer.WrapBuffer(Realm.Current, bytes))]);
 
     /// <summary>The body for scripts: a ReadableStream, or only its reader and iterator where the global ReadableStream is the runtime's, which cannot wait for data</summary>

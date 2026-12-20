@@ -5,7 +5,7 @@ namespace TsClr.Runtime.Builtins;
 /// <summary>
 /// JavaScript TypedArray implementations backed by .NET arrays.
 /// </summary>
-public class TypedArrayConstructor : ICreatePrototype
+public partial class TypedArrayConstructor : ICreatePrototype
 {
     private const string SlotName = "[[TypedArrayData]]";
 
@@ -207,6 +207,7 @@ public class TypedArrayConstructor : ICreatePrototype
         proto.DefineMethod("every", EveryImpl);
         proto.DefineMethod("join", JoinImpl);
         proto.DefineMethod("reverse", ReverseImpl);
+        InstallCopiesAndSearches(proto, name, bytesPerElement);
         proto.DefineMethod("sort", SortImpl);
         proto.DefineMethod("at", (thisArg, args) =>
         {
@@ -246,6 +247,13 @@ public class TypedArrayConstructor : ICreatePrototype
         else if (src.Type == JSType.Object && src.AsObject() is JSObject srcObj && srcObj.HasInternalSlot(SlotName))
         {
             var srcData = srcObj.GetInternalSlot<TypedArrayData>(SlotName)!;
+            if (offset < 0 || offset + srcData.Length > data.Length) throw new JSRangeError("offset is out of bounds");
+            if (srcData.TypeName == data.TypeName)
+            {
+                // At once, and right also where both are views of the same bytes
+                Buffer.BlockCopy(srcData.Buffer, srcData.ByteOffset, data.Buffer, data.ByteOffset + offset * data.BytesPerElement, srcData.Length * data.BytesPerElement);
+                return JSValue.Undefined;
+            }
             for (var i = 0; i < srcData.Length; i++)
                 SetValue(data, offset + i, GetValue(srcData, i));
         }

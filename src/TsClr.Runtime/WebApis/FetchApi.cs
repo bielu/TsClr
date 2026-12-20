@@ -396,6 +396,14 @@ public class FetchResponse : FetchBody
         return response;
     }
 
+    public FetchResponse Clone()
+    {
+        var copy = new FetchResponse([CopyOfBody()]);
+        copy.Describe((int)Status, StatusText, Ok, Url);
+        copy.Headers = new FetchHeaders([JSValue.FromObject(Headers)]);
+        return copy;
+    }
+
     // Response.redirect(url, status?) — static factory
     [JSExport("redirect")]
     public static FetchResponse RedirectFactory(JSValue[] args)

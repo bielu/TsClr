@@ -39,7 +39,8 @@ public abstract class FetchBody : JSObject
 
     protected JSValue CopyOfBody()
     {
-        if (BodyUsed || _arriving != null) throw new JSTypeError("Cannot clone a body that has been read, or that is still arriving");
+        if (BodyUsed) throw new JSTypeError("Cannot clone a body that has been read");
+        if (_arriving != null) _ = Body; // as a stream from now on
         if (!_stream.IsUndefined)
         {
             if (!_stream.TsClrGet("tee").IsCallable) throw new JSTypeError("This stream cannot be read twice");
@@ -118,6 +119,8 @@ public abstract class FetchBody : JSObject
         try { return FetchApi.ParseJson(Encoding.UTF8.GetString(bytes)); }
         catch (JsonException e) { throw new JSSyntaxError(e.Message); }
     });
+
+    public JSValue Bytes() => Consume(BodyStream.Uint8Array);
 
     public JSValue ArrayBuffer() => Consume(bytes => Builtins.ArrayBuffer.WrapBuffer(Realm.Current, bytes));
 }

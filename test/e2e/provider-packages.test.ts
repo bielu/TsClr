@@ -303,6 +303,19 @@ console.log(URL.canParse("http://a"), URL.canParse("nope"), URL.canParse("/x", "
     expect(out.trim().split("\n").map(l => l.trim())).toEqual(["test://item  null", "test://item?b#c  null", "http://a.b/ / http://a.b", "true false true null http://a/x"]);
   });
 
+  it("typed arrays move, copy and search as in Node", async () => {
+    const out = await compileAndRun(`
+const a = Uint8Array.of(1, 2, 3, 4, 5, 3);
+console.log(a.lastIndexOf(3), a.findLast(x => x < 5), a.findLastIndex(x => x > 9), a.reduceRight((s, x) => s + x, ""), a.toReversed().join(), a.toSorted((x, y) => y - x).join(), a.with(-1, 9).join(), a.join());
+a.copyWithin(0, 2, 4); console.log(a.join());
+a.copyWithin(1, 0); console.log(a.join());
+a.set(a.subarray(0, 4), 2); console.log(a.join());
+const w = new Int32Array([1, 2, 3]); w.copyWithin(-1, 0); console.log(w.join());
+try { a.set(a, 1); } catch (e: any) { console.log(e.name); }
+`);
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["5 3 -1 354321 3,5,4,3,2,1 5,4,3,3,2,1 1,2,3,4,5,9 1,2,3,4,5,3", "3,4,3,4,5,3", "3,3,4,3,4,5", "3,3,3,3,4,3", "1,2,1", "RangeError"]);
+  });
+
   it("the functions of Buffer can be listed", async () => {
     const out = await compileAndRun(`const keys: string[] = []; for (const key in Buffer) keys.push(key); console.log(["isBuffer", "from", "alloc"].every(k => keys.includes(k)), keys.includes("prototype"));`);
     expect(out.trim()).toBe("true false");
