@@ -8,9 +8,9 @@ import * as os from "os";
 import { execSync, execFile, execFileSync } from "child_process";
 import { compile } from "../../src/TsClr/compiler";
 
-const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
-const NODE_DLL = path.resolve(__dirname, "../../src/TsClr.Node/bin/Debug/net10.0/TsClr.Node.dll");
-const PACKAGE_SHIMS_DLL = path.resolve(__dirname, "../../src/TsClr.Extensions.PackageShims/bin/Debug/net10.0/TsClr.Extensions.PackageShims.dll");
+const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net11.0/TsClr.Runtime.dll");
+const NODE_DLL = path.resolve(__dirname, "../../src/TsClr.Node/bin/Debug/net11.0/TsClr.Node.dll");
+const PACKAGE_SHIMS_DLL = path.resolve(__dirname, "../../src/TsClr.Extensions.PackageShims/bin/Debug/net11.0/TsClr.Extensions.PackageShims.dll");
 
 let runtimeBuilt = false;
 
@@ -25,7 +25,7 @@ function ensureRuntime(): void {
   runtimeBuilt = true;
 }
 
-const IL_SDK_VERSION = "10.0.0-rc.1.25451.107";
+const IL_SDK_VERSION = "11.0.1";
 let ilasmPath: string | null | undefined;
 
 /**
@@ -94,7 +94,7 @@ export async function compileAndRun(
     fs.writeFileSync(ilprojPath, `<Project Sdk="Microsoft.NET.Sdk.IL">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="TsClr.Runtime">
@@ -113,7 +113,7 @@ export async function compileAndRun(
     // Write global.json
     fs.writeFileSync(path.join(tmpDir, "global.json"), JSON.stringify({
       "msbuild-sdks": {
-        "Microsoft.NET.Sdk.IL": "10.0.0-rc.1.25451.107"
+        "Microsoft.NET.Sdk.IL": "11.0.1"
       }
     }), "utf-8");
 
@@ -126,7 +126,7 @@ export async function compileAndRun(
     const ilasm = process.env.TSCLR_MSBUILD ? null : findIlasm();
     try {
       if (ilasm) {
-        const out = path.join(tmpDir, "bin/Debug/net10.0");
+        const out = path.join(tmpDir, "bin/Debug/net11.0");
         fs.mkdirSync(out, { recursive: true });
         execFileSync(ilasm, ["-QUIET", "-NOLOGO", "-OPTIMIZE", "-EXE", `-OUTPUT=${path.join(out, "TestApp.dll")}`, ilPath], {
           cwd: tmpDir,
@@ -134,7 +134,7 @@ export async function compileAndRun(
           stdio: ["pipe", "pipe", "pipe"],
         });
         fs.writeFileSync(path.join(out, "TestApp.runtimeconfig.json"), JSON.stringify({
-          runtimeOptions: { tfm: "net10.0", framework: { name: "Microsoft.NETCore.App", version: "10.0.0" } },
+          runtimeOptions: { tfm: "net11.0", framework: { name: "Microsoft.NETCore.App", version: "11.0.0" } },
         }), "utf-8");
       } else {
         execSync(`dotnet build "${ilprojPath}" -v q`, {
@@ -154,7 +154,7 @@ export async function compileAndRun(
     lap("build");
 
     // Copy runtime + config to output
-    const binDir = path.join(tmpDir, "bin/Debug/net10.0");
+    const binDir = path.join(tmpDir, "bin/Debug/net11.0");
     const rtDest = path.join(binDir, "TsClr.Runtime.dll");
     if (!fs.existsSync(rtDest)) {
       fs.copyFileSync(RUNTIME_DLL, rtDest);

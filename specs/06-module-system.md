@@ -432,7 +432,7 @@ the optional `tsclr.config.json`:
     "lodash": "^4.17.0"
   },
   "tsclr": {
-    "target": "net10.0",
+    "target": "net11.0",
     "outputType": "exe",
     "bindingProviders": ["TsClr.Node"]
   }

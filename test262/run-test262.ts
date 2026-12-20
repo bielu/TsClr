@@ -17,7 +17,7 @@ import { execSync } from "child_process";
 import { compile } from "../src/TsClr/compiler";
 
 const TEST262_DIR = path.join(__dirname, "test262-checkout");
-const RUNTIME_DLL = path.resolve(__dirname, "../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
+const RUNTIME_DLL = path.resolve(__dirname, "../src/TsClr.Runtime/bin/Debug/net11.0/TsClr.Runtime.dll");
 
 // === Download test262 if needed ===
 
@@ -221,11 +221,11 @@ function runSingleTest(testFile: string): TestResult {
 
     // Write project files
     fs.writeFileSync(path.join(tmpDir, "T262.ilproj"), `<Project Sdk="Microsoft.NET.Sdk.IL">
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework></PropertyGroup>
   <ItemGroup><Reference Include="TsClr.Runtime"><HintPath>${RUNTIME_DLL}</HintPath></Reference></ItemGroup>
 </Project>`, "utf-8");
     fs.writeFileSync(path.join(tmpDir, "global.json"), JSON.stringify({
-      "msbuild-sdks": { "Microsoft.NET.Sdk.IL": "10.0.0-rc.1.25451.107" }
+      "msbuild-sdks": { "Microsoft.NET.Sdk.IL": "11.0.1" }
     }), "utf-8");
 
     // Build
@@ -234,7 +234,7 @@ function runSingleTest(testFile: string): TestResult {
     });
 
     // Copy runtime
-    const binDir = path.join(tmpDir, "bin/Debug/net10.0");
+    const binDir = path.join(tmpDir, "bin/Debug/net11.0");
     if (!fs.existsSync(path.join(binDir, "TsClr.Runtime.dll"))) {
       fs.copyFileSync(RUNTIME_DLL, path.join(binDir, "TsClr.Runtime.dll"));
     }

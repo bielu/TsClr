@@ -365,7 +365,7 @@ serve({ fetch: app.fetch, port: 3000 }, (info) => {
 
 ```bash
 npx ts-node src/TsClr/cli.ts build ./examples/hono/package.json
-dotnet .out/bin/Debug/net10.0/my-app.dll
+dotnet .out/bin/Debug/net11.0/my-app.dll
 # => Server running on http://localhost:3000
 # => curl http://localhost:3000  =>  Hello Hono!
 ```

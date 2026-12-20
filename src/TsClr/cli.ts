@@ -554,9 +554,9 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
   fs.mkdirSync(outDir, { recursive: true });
 
   const config = release ? "Release" : "Debug";
-  const runtimeDll = path.resolve(__dirname, `../TsClr.Runtime/bin/${config}/net10.0/TsClr.Runtime.dll`);
-  const nodeDll = path.resolve(__dirname, `../TsClr.Node/bin/${config}/net10.0/TsClr.Node.dll`);
-  const packageShimsDll = path.resolve(__dirname, `../TsClr.Extensions.PackageShims/bin/${config}/net10.0/TsClr.Extensions.PackageShims.dll`);
+  const runtimeDll = path.resolve(__dirname, `../TsClr.Runtime/bin/${config}/net11.0/TsClr.Runtime.dll`);
+  const nodeDll = path.resolve(__dirname, `../TsClr.Node/bin/${config}/net11.0/TsClr.Node.dll`);
+  const packageShimsDll = path.resolve(__dirname, `../TsClr.Extensions.PackageShims/bin/${config}/net11.0/TsClr.Extensions.PackageShims.dll`);
 
   // Compile npm dependencies first (so we can map their assembly names for imports)
   const npmDllPaths: string[] = [];
@@ -605,7 +605,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
         fs.writeFileSync(depIlprojPath, `<Project Sdk="Microsoft.NET.Sdk.IL">
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="TsClr.Runtime">
@@ -623,7 +623,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
 
         // Write global.json for the dependency
         fs.writeFileSync(path.join(depDir, "global.json"), JSON.stringify({
-          "msbuild-sdks": { "Microsoft.NET.Sdk.IL": "10.0.0-rc.1.25451.107" }
+          "msbuild-sdks": { "Microsoft.NET.Sdk.IL": "11.0.1" }
         }, null, 2), "utf-8");
 
         // Build the dependency DLL
@@ -631,7 +631,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
           execSync(`dotnet build "${depIlprojPath}" -c ${config} -v q`, {
             cwd: depDir, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"],
           });
-          const dllPath = path.join(depDir, `bin/${config}/net10.0/${dllName}.dll`);
+          const dllPath = path.join(depDir, `bin/${config}/net11.0/${dllName}.dll`);
           if (fs.existsSync(dllPath)) {
             npmDllPaths.push(dllPath);
             npmAssemblyMap[dep.name] = `${dllName}.dll`;
@@ -686,7 +686,7 @@ function build(files: string[], outputDir: string, assemblyName: string, shouldR
   fs.writeFileSync(ilprojPath, `<Project Sdk="Microsoft.NET.Sdk.IL">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="TsClr.Runtime">
@@ -706,7 +706,7 @@ ${npmRefItems}
   const globalJsonPath = path.join(outDir, "global.json");
   if (!fs.existsSync(globalJsonPath)) {
     fs.writeFileSync(globalJsonPath, JSON.stringify({
-      "msbuild-sdks": { "Microsoft.NET.Sdk.IL": "10.0.0-rc.1.25451.107" }
+      "msbuild-sdks": { "Microsoft.NET.Sdk.IL": "11.0.1" }
     }, null, 2), "utf-8");
   }
 
@@ -737,7 +737,7 @@ ${npmRefItems}
     process.exit(1);
   }
 
-  const outputBinDir = path.join(outDir, `bin/${config}/net10.0`);
+  const outputBinDir = path.join(outDir, `bin/${config}/net11.0`);
   const outputRuntimeDll = path.join(outputBinDir, "TsClr.Runtime.dll");
   if (!fs.existsSync(outputRuntimeDll)) {
     fs.copyFileSync(runtimeDll, outputRuntimeDll);

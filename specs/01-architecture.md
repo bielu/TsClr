@@ -85,7 +85,7 @@ Optional project-level configuration:
 ```jsonc
 {
   // Compilation target
-  "target": "net10.0",               // Target framework moniker
+  "target": "net11.0",               // Target framework moniker
 
   // Output
   "outputDir": "./dist",             // Output directory

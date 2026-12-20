@@ -2,7 +2,7 @@
 // Runs under both Node.js and TsClr (.NET CLR)
 // Usage:
 //   Node:  npx ts-node performance/benchmark.ts
-//   CLR:   npx ts-node src/cli/index.ts build performance/benchmark.ts && dotnet .out/bin/Debug/net10.0/benchmark.dll
+//   CLR:   npx ts-node src/cli/index.ts build performance/benchmark.ts && dotnet .out/bin/Debug/net11.0/benchmark.dll
 
 // === Benchmark 1: Prime sieve ===
 

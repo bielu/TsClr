@@ -111,7 +111,7 @@ describe("Multi-file with bootstrapper", () => {
     // Use the multi-file helper from modules.test.ts pattern
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tsclr-boot-"));
     const { execSync } = await import("child_process");
-    const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net10.0/TsClr.Runtime.dll");
+    const RUNTIME_DLL = path.resolve(__dirname, "../../src/TsClr.Runtime/bin/Debug/net11.0/TsClr.Runtime.dll");
 
     try {
       fs.writeFileSync(path.join(tmpDir, "utils.ts"), `
@@ -134,16 +134,16 @@ describe("Multi-file with bootstrapper", () => {
       fs.writeFileSync(path.join(tmpDir, "TestApp.il"), result.il);
       fs.writeFileSync(path.join(tmpDir, "tsclr.imports.json"), result.importsJson);
       fs.writeFileSync(path.join(tmpDir, "TestApp.ilproj"), `<Project Sdk="Microsoft.NET.Sdk.IL">
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework></PropertyGroup>
   <ItemGroup><Reference Include="TsClr.Runtime"><HintPath>${RUNTIME_DLL}</HintPath></Reference></ItemGroup>
 </Project>`);
       fs.writeFileSync(path.join(tmpDir, "global.json"), JSON.stringify({
-        "msbuild-sdks": { "Microsoft.NET.Sdk.IL": "10.0.0-rc.1.25451.107" }
+        "msbuild-sdks": { "Microsoft.NET.Sdk.IL": "11.0.1" }
       }));
 
       execSync(`dotnet build TestApp.ilproj -v q`, { cwd: tmpDir, stdio: ["pipe", "pipe", "pipe"] });
 
-      const binDir = path.join(tmpDir, "bin/Debug/net10.0");
+      const binDir = path.join(tmpDir, "bin/Debug/net11.0");
       if (!fs.existsSync(path.join(binDir, "TsClr.Runtime.dll")))
         fs.copyFileSync(RUNTIME_DLL, path.join(binDir, "TsClr.Runtime.dll"));
       fs.copyFileSync(path.join(tmpDir, "tsclr.imports.json"), path.join(binDir, "tsclr.imports.json"));
