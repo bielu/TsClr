@@ -199,28 +199,28 @@ export function lowerArrayDestructuringFromIdent(
   stmts: IRStatement[],
   ctx: LoweringContext,
 ): void {
-  // Use iterator protocol: get iterator, then call .next() for each element
+  // The iterator protocol, through a cursor of the runtime (JSRuntime.Destructure) that keeps the iterator, its next and whether it
+  // is done. It makes no result objects, and reads a plain array without an iterator.
   const iterName = ctx.tmpName("dstr_iter");
-  const resultName = ctx.tmpName("dstr_result");
   const sourceIdent: IRExpression = { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC };
+  const cursor: IRExpression = { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC };
+  const helper = (name: string): IRExpression => ({
+    kind: "Call", strategy: DYNAMIC, thisArg: null,
+    callee: { kind: "Identifier", name, binding: "global", strategy: DYNAMIC },
+    args: [cursor],
+  });
 
-  // const $iter = $runtime_getIterator(source)
+  // const $iter = $runtime_destructure(source)
   stmts.push({
     kind: "VarDecl", name: iterName, declKind: "const", strategy: DYNAMIC,
     init: {
       kind: "Call", strategy: DYNAMIC, thisArg: null,
-      callee: { kind: "Identifier", name: "$runtime_getIterator", binding: "global", strategy: DYNAMIC },
+      callee: { kind: "Identifier", name: "$runtime_destructure", binding: "global", strategy: DYNAMIC },
       args: [sourceIdent],
     },
   });
 
-  // Track whether the iterator has been exhausted (done === true)
-  const iterDoneName = ctx.tmpName("dstr_iterDone");
   const hasRest = pattern.elements.some(el => ts.bindsName(el) && el.dotDotDotToken);
-  stmts.push({
-    kind: "VarDecl", name: iterDoneName, declKind: "let", strategy: DYNAMIC,
-    init: { kind: "Literal", value: false, strategy: DYNAMIC },
-  });
 
   for (let i = 0; i < pattern.elements.length; i++) {
     const el = pattern.elements[i];
@@ -228,11 +228,7 @@ export function lowerArrayDestructuringFromIdent(
 
     if (bindEl?.dotDotDotToken) {
       // Rest element: collect remaining values into array
-      const restExpr: IRExpression = {
-        kind: "Call", strategy: DYNAMIC, thisArg: null,
-        callee: { kind: "Identifier", name: "$runtime_iteratorRest", binding: "global", strategy: DYNAMIC },
-        args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
-      };
+      const restExpr = helper("$runtime_destructureRest");
       if (ts.isIdentifier(bindEl.name)) {
         stmts.push({ kind: "VarDecl", name: bindEl.name.text, declKind, strategy: DYNAMIC, init: restExpr });
       } else if (ts.isArrayBindingPattern(bindEl.name)) {
@@ -249,58 +245,14 @@ export function lowerArrayDestructuringFromIdent(
       continue;
     }
 
-    // Call iterator.next()
-    const stepResultName = resultName + "_" + i;
-    stmts.push({
-      kind: "VarDecl", name: stepResultName, declKind: "const", strategy: DYNAMIC,
-      init: {
-        kind: "Call", strategy: DYNAMIC,
-        thisArg: { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC },
-        callee: {
-          kind: "PropertyAccess", strategy: DYNAMIC,
-          object: { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC },
-          property: "next",
-        },
-        args: [],
-      },
-    });
+    // An elision only takes a step
+    if (!bindEl) {
+      stmts.push({ kind: "ExpressionStmt", expression: helper("$runtime_destructureNext") });
+      continue;
+    }
 
-    // Update done flag: if (!$iterDone) $iterDone = stepResult.done
-    stmts.push({
-      kind: "If",
-      condition: {
-        kind: "UnaryOp", op: "!", strategy: DYNAMIC,
-        operand: { kind: "Identifier", name: iterDoneName, binding: "local", strategy: DYNAMIC },
-      },
-      then: {
-        kind: "ExpressionStmt",
-        expression: {
-          kind: "Assignment", op: "=", strategy: DYNAMIC,
-          target: { kind: "Identifier", name: iterDoneName, binding: "local", strategy: DYNAMIC },
-          value: { kind: "PropertyAccess", strategy: DYNAMIC,
-            object: { kind: "Identifier", name: stepResultName, binding: "local", strategy: DYNAMIC }, property: "done" },
-        },
-      },
-      else_: null,
-    });
-
-    if (!bindEl) continue; // Omitted expression (elision) — just advance iterator
-
-    // Extract value: result.done ? undefined : result.value
-    const valueExpr: IRExpression = {
-      kind: "Conditional", strategy: DYNAMIC,
-      condition: {
-        kind: "PropertyAccess", strategy: DYNAMIC,
-        object: { kind: "Identifier", name: stepResultName, binding: "local", strategy: DYNAMIC },
-        property: "done",
-      },
-      consequent: { kind: "Literal", value: undefined, strategy: DYNAMIC },
-      alternate: {
-        kind: "PropertyAccess", strategy: DYNAMIC,
-        object: { kind: "Identifier", name: stepResultName, binding: "local", strategy: DYNAMIC },
-        property: "value",
-      },
-    };
+    // The value, or undefined once the source has no more
+    const valueExpr = helper("$runtime_destructureNext");
 
     // Handle default value
     let initExpr = valueExpr;
@@ -337,29 +289,13 @@ export function lowerArrayDestructuringFromIdent(
     } else if (ts.isObjectBindingPattern(bindEl.name)) {
       const tmpNested = ctx.tmpName("dstr_nested");
       stmts.push({ kind: "VarDecl", name: tmpNested, declKind: "const", init: initExpr, strategy: DYNAMIC });
-      lowerNestedObjectDestructuring(bindEl.name, initExpr, declKind, stmts, ctx);
+      // The value is in the temporary: evaluating initExpr again would take another step
+      lowerObjectDestructuringFromIdent(bindEl.name, tmpNested, declKind, stmts, ctx);
     }
   }
 
-  // IteratorClose: close the iterator if it was NOT exhausted and no rest element consumed it
-  if (!hasRest) {
-    stmts.push({
-      kind: "If",
-      condition: {
-        kind: "UnaryOp", op: "!", strategy: DYNAMIC,
-        operand: { kind: "Identifier", name: iterDoneName, binding: "local", strategy: DYNAMIC },
-      },
-      then: {
-        kind: "ExpressionStmt",
-        expression: {
-          kind: "Call", strategy: DYNAMIC, thisArg: null,
-          callee: { kind: "Identifier", name: "$runtime_iteratorClose", binding: "global", strategy: DYNAMIC },
-          args: [{ kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC }],
-        },
-      },
-      else_: null,
-    });
-  }
+  // IteratorClose of an iterator that still has values; after a rest element it has none
+  if (!hasRest) stmts.push({ kind: "ExpressionStmt", expression: helper("$runtime_destructureClose") });
 }
 
 /** Lower array destructuring pattern using iterator protocol */

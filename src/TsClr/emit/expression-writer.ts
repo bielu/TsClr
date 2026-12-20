@@ -530,6 +530,22 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${JSRT}::GetIterator(${JSV})`);
       },
+      "$runtime_destructure": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::Destructure(${JSV})`);
+      },
+      "$runtime_destructureNext": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::DestructureNext(${JSV})`);
+      },
+      "$runtime_destructureRest": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::DestructureRest(${JSV})`);
+      },
+      "$runtime_destructureClose": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::DestructureClose(${JSV})`);
+      },
       "$runtime_iteratorRest": () => {
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${JSRT}::IteratorRest(${JSV})`);
