@@ -7,7 +7,10 @@
  * annotations, so numeric optimisations do not apply to it.
  */
 
+import * as fs from "node:fs";
+import * as path from "node:path";
 import * as ts from "typescript";
+import { cached } from "./text-cache";
 
 function hasAsyncOrGenerator(sourceFile: ts.SourceFile): boolean {
   const visit = (node: ts.Node): boolean => {
@@ -193,6 +196,19 @@ export function lowerAsync(fileName: string, source: string): string {
   const lowersFunctions = hasAsyncOrGenerator(sourceFile);
   if (!lowersFunctions && !hasLoopScopes(sourceFile)) return source;
 
+  return cached([rewriteVersion(), fileName, source], () => rewrite(fileName, source, lowersFunctions));
+}
+
+/** What the result depends on besides the file: this module and the installed packages (Babel and its plugins) */
+let version: string | undefined;
+function rewriteVersion(): string {
+  if (version !== undefined) return version;
+  // the list of what is installed, next to the packages themselves
+  const modules = require.resolve("@babel/core").split(/[\\/]@babel[\\/]/)[0];
+  return version = fs.readFileSync(__filename, "utf8") + fs.readFileSync(path.join(modules, ".package-lock.json"), "utf8");
+}
+
+function rewrite(fileName: string, source: string, lowersFunctions: boolean): string {
   // Loaded lazily: Babel is only needed when the option is on.
   const babel = require("@babel/core");
   const result = babel.transformSync(source, {
