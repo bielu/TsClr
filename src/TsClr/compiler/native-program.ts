@@ -37,6 +37,7 @@ export class NativeProgram implements TypeSource {
           strict: options.strict,
           // Without it TypeScript collapses number | null to number, and a nullable value is then emitted as a double (null read as 0)
           strictNullChecks: true,
+          noUncheckedIndexedAccess: true, // past the end of an array is undefined, not a number
           // Only with this option does it follow what is assigned to `let x` and `let x = []` in JavaScript
           noImplicitAny: true,
           noEmit: true, skipLibCheck: true, allowJs: true,
