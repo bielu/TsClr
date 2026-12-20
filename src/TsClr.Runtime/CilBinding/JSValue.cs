@@ -270,16 +270,16 @@ public readonly struct JSValue : IEquatable<JSValue>
     };
 
     /// <summary>
-    /// Inline-cached property access. The CIL emitter generates a static InlineCache field
+    /// Inline-cached property access. The CIL emitter generates a static int field, see InlineCache,
     /// per access site and calls this instead of GetProp for hot paths.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue GetPropCached(JSValue self, string key, InlineCache cache)
+    public static JSValue GetPropCached(JSValue self, string key, ref int slot)
     {
         if (self.Type == JSType.Object)
         {
             var obj = (JSObject)self._ref!;
-            if (cache.TryGet(obj, key, out var value))
+            if (InlineCache.TryGet(obj, key, ref slot, out var value))
                 return value;
             // Cache miss on own properties — fall through to full lookup (includes prototype chain)
             return obj.TsClrGet(key);

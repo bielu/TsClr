@@ -84,10 +84,8 @@ export class EmitState {
   currentSuperClassName: string | null = null;
 
   // === Inline Cache / Property Constants ===
-  inlineCacheCounter = 0;
-  inlineCacheFields: string[] = [];
+  cachedSlotCount = 0;
   deferredStaticFields: string[] = [];
-  propertyNameConstants = new Map<string, string>();
 
   /** Resolve an import specifier relative to the importing module's file path */
   resolveModuleClass(specifier: string, parentFileName: string | undefined): string | undefined {

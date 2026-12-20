@@ -6,7 +6,7 @@
 import type { IRExpression, IRParam, IRFunctionDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, LOOP_BODY, GENERATOR_HELPERS, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, AWAIT_AWAITER, MODULE_RESOLVER } from "./constants";
+import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, LOOP_BODY, GENERATOR_HELPERS, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, AWAIT_AWAITER, MODULE_RESOLVER } from "./constants";
 import { EmitState, type ExpressionHandler, expectedArgumentCount } from "./emit-state";
 import type { ExpressionEmitContext } from "./expression-emit-context";
 import { OperatorEmitter } from "./expressions/operator-emitter";
@@ -63,15 +63,15 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.operators = new OperatorEmitter(this);
   }
 
-  /** Get or create a module-level static string field for a property name constant */
+  /** A literal is one object in the whole process, so property names are nearly always equal by reference */
   emitPropertyNameLoad(name: string): void {
-    if (!this.s.propertyNameConstants.has(name)) {
-      const sanitized = name.replace(/[^a-zA-Z0-9_]/g, '_');
-      const field = `'$pn_${sanitized}_${this.s.propertyNameConstants.size}'`;
-      this.s.propertyNameConstants.set(name, field);
-    }
-    const field = this.s.propertyNameConstants.get(name)!;
-    this.s.w.emit(`ldsfld string ${this.s.currentModuleClass}::${field}`);
+    this.s.w.emit(`ldstr "${escapeILString(name)}"`);
+  }
+
+  /** The address of a static int where one read of a property remembers the place it found the property at */
+  private emitNewCachedSlot(): void {
+    const field = `'$slot_${this.s.cachedSlotCount++}'`;
+    this.s.w.emit(`ldsflda int32 ${this.s.currentModuleClass}::${field}`);
   }
 
   /**
@@ -311,28 +311,10 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       return;
     }
 
-    // Resolve from global object
-    this.s.emitRealmCurrent();
-    this.s.w.emit(`callvirt instance ${JSOBJ} ${REALM}::get_GlobalObject()`);
-    this.s.emitWrapObject();
-
-    // Throw ReferenceError for unresolvable references (ES §6.2.4.5 GetValue step 3)
-    // typeof operands bypass this check — typeof undeclaredVar returns "undefined"
-    if (!this._skipStrictUndeclaredCheck) {
-      this.s.w.emit(`dup`);
-      this.emitPropertyNameLoad(id.name);
-      this.s.w.emit(`call bool ${JSV}::HasPropStr(${JSV}, string)`);
-      const hasGlobal = this.s.w.newLabel("HAS_GLOBAL");
-      this.s.w.emit(`brtrue ${hasGlobal}`);
-      this.s.w.emit(`pop`); // pop the global object
-      this.s.w.emit(`ldstr "${escapeILString(id.name)} is not defined"`);
-      this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSReferenceError::.ctor(string)`);
-      this.s.w.emit(`throw`);
-      this.s.w.emit(`${hasGlobal}:`);
-    }
-
+    // Resolve from the global object. A name it does not have is a ReferenceError (ES §6.2.4.5 GetValue step 3), but not for typeof
     this.emitPropertyNameLoad(id.name);
-    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+    this.emitNewCachedSlot();
+    this.s.w.emit(`call ${JSV} ${JSRT}::${this._skipStrictUndeclaredCheck ? "GetGlobalOrUndefined" : "GetGlobal"}(string, int32&)`);
   }
 
   /** .NET can only suspend a method marked for it; elsewhere an await would give a wrong program */
@@ -818,11 +800,8 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.emit(expr.object);
     this.emitPropertyNameLoad(expr.property);
 
-    // Use inline-cached property access for hot paths
-    const cacheField = `'$ic_${this.s.inlineCacheCounter++}'`;
-    this.s.inlineCacheFields.push(cacheField);
-    this.s.w.emit(`ldsfld ${INLINE_CACHE} ${this.s.currentModuleClass}::${cacheField}`);
-    this.s.w.emit(`call ${JSV} ${JSV}::GetPropCached(${JSV}, string, ${INLINE_CACHE})`);
+    this.emitNewCachedSlot();
+    this.s.w.emit(`call ${JSV} ${JSV}::GetPropCached(${JSV}, string, int32&)`);
   }
 
   private emitAssignment(expr: { op: string; target: IRExpression; value: IRExpression }): void {

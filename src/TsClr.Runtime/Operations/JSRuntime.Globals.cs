@@ -1,0 +1,23 @@
+using TsClr.Runtime.CilBinding;
+using TsClr.Runtime.Environment;
+
+namespace TsClr.Runtime.Operations;
+
+/// <summary>Reads of names that the compiled code does not declare</summary>
+public static partial class JSRuntime
+{
+    /// <summary>Throws a ReferenceError when there is no such global. <paramref name="slot"/>: see <see cref="InlineCache"/>.</summary>
+    public static JSValue GetGlobal(string name, ref int slot)
+    {
+        var global = Realm.Current.GlobalObject;
+        if (InlineCache.TryGet(global, name, ref slot, out var value)) return value;
+        return global.TsClrHas(name) ? global.TsClrGet(name) : throw new JSReferenceError($"{name} is not defined");
+    }
+
+    /// <summary>The operand of typeof, which accepts a name that does not exist</summary>
+    public static JSValue GetGlobalOrUndefined(string name, ref int slot)
+    {
+        var global = Realm.Current.GlobalObject;
+        return InlineCache.TryGet(global, name, ref slot, out var value) ? value : global.TsClrGet(name);
+    }
+}
