@@ -95,7 +95,7 @@ export class FunctionWriter implements FunctionHandler {
       && !bodyHasInnerFunctions
       && this.s.moduleVarNames.has(fn.name)
       && !fn.name.startsWith("$")
-      && !fn.isAsync && !fn.isGenerator;
+      && !fn.isAsync && !fn.isGenerator && !suspendedResultClass(fn);
 
     if (hasTypedParams) {
       this.emitTypedVariant(fn);
@@ -444,7 +444,7 @@ export class FunctionWriter implements FunctionHandler {
       && !fn.body.some(s => hasNestedFunctions(s))
       && this.s.moduleVarNames.has(fn.name)
       && !fn.name.startsWith("$")
-      && !fn.isAsync && !fn.isGenerator;
+      && !fn.isAsync && !fn.isGenerator && !suspendedResultClass(fn);
 
     if (isPureNumeric) {
       // Redirect to $fast variant (all-float64 body)
