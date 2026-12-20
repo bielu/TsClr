@@ -4,7 +4,7 @@
  */
 
 import { ANY_ERROR } from "../../emit/constants";
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { IRStatement } from "../../ir/nodes";
 import type { StatementLowerer } from "../lowerer";
 import { renameRefsInStmt, collectBlockScopedNames } from "./block-scope-utils";

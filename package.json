@@ -4,20 +4,20 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "build": "node node_modules/typescript/bin/tsc",
-    "tsclr": "npx ts-node src/TsClr/cli.ts",
+    "build": "tsc",
+    "tsclr": "node -r ./src/TsClr/register.cjs src/TsClr/cli.ts",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
-    "example": "dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && npx ts-node src/TsClr/cli.ts build ./examples/basic/example.ts && dotnet .out/bin/Debug/net11.0/example.dll",
-    "example:webserver": "dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && npx ts-node src/TsClr/cli.ts build ./examples/webserver/server.ts && dotnet .out/bin/Debug/net11.0/server.dll",
-    "example:hono": "rm -rf .npm-build .out && dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && npx ts-node src/TsClr/cli.ts build ./examples/hono/package.json && dotnet .out/bin/Debug/net11.0/my-app.dll",
-    "example:express": "rm -rf .npm-build .out && dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && npx ts-node src/TsClr/cli.ts build ./examples/express/package.json && dotnet .out/bin/Debug/net11.0/express-example.dll",
-    "example:clr-interop": "dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && npx ts-node src/TsClr/cli.ts run ./examples/clr-interop/example.ts",
-    "perf:node": "npx ts-node performance/benchmark.ts",
-    "perf:clr": "npx ts-node src/TsClr/cli.ts build --release performance/benchmark.ts && dotnet .out/bin/Release/net11.0/benchmark.dll",
+    "example": "dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build ./examples/basic/example.ts && dotnet .out/bin/Debug/net11.0/example.dll",
+    "example:webserver": "dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build ./examples/webserver/server.ts && dotnet .out/bin/Debug/net11.0/server.dll",
+    "example:hono": "rm -rf .npm-build .out && dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build ./examples/hono/package.json && dotnet .out/bin/Debug/net11.0/my-app.dll",
+    "example:express": "rm -rf .npm-build .out && dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build ./examples/express/package.json && dotnet .out/bin/Debug/net11.0/express-example.dll",
+    "example:clr-interop": "dotnet build src/TsClr.Runtime/TsClr.Runtime.csproj -c Debug -v q && node -r ./src/TsClr/register.cjs src/TsClr/cli.ts run ./examples/clr-interop/example.ts",
+    "perf:node": "node -r ./src/TsClr/register.cjs performance/benchmark.ts",
+    "perf:clr": "node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build --release performance/benchmark.ts && dotnet .out/bin/Release/net11.0/benchmark.dll",
     "perf": "echo '--- Node.js ---' && npm run perf:node && echo '' && echo '--- .NET CLR ---' && npm run perf:clr",
-    "test262": "npx ts-node test262/run-test262.ts",
-    "test262:quick": "npx ts-node test262/run-test262.ts --limit 50"
+    "test262": "node -r ./src/TsClr/register.cjs test262/run-test262.ts",
+    "test262:quick": "node -r ./src/TsClr/register.cjs test262/run-test262.ts --limit 50"
   },
   "keywords": [],
   "author": "",
@@ -43,9 +43,7 @@
   "devDependencies": {
     "@types/node": "^25.5.0",
     "commander": "^14.0.3",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.9.3",
-    "typescript-native": "npm:typescript@7.1.2",
+    "typescript": "7.1.2",
     "vitest": "^4.1.0"
   }
 }

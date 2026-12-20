@@ -9,7 +9,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import * as ts from "typescript";
+import * as ts from "../syntax";
 import { cached } from "./text-cache";
 import { RUNTIME_ASYNC, RUNTIME_GENERATOR, RUNTIME_ASYNC_GENERATOR, ANY_ERROR } from "../emit/constants";
 
@@ -309,11 +309,10 @@ function hasSuspendingPattern(babel: any, ast: any): boolean {
 /** Return the rewritten source, or the original when nothing needs rewriting. */
 export function lowerAsync(fileName: string, source: string): string {
   if (/\.d\.[cm]?ts$/.test(fileName)) return source;
-  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false);
-  const lowersFunctions = hasAsyncOrGenerator(sourceFile);
-  if (!lowersFunctions && !hasLoopScopes(sourceFile)) return source;
+  const lowersFunctions = ts.parsed(fileName, source, file => hasAsyncOrGenerator(file) ? "all" : hasLoopScopes(file) ? "loops" : undefined);
+  if (!lowersFunctions) return source;
 
-  return cached([rewriteVersion(), fileName, source], () => rewrite(fileName, source, lowersFunctions));
+  return cached([rewriteVersion(), fileName, source], () => rewrite(fileName, source, lowersFunctions === "all"));
 }
 
 /** What the result depends on besides the file: this module and the installed packages (Babel and its plugins) */

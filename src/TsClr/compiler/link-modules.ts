@@ -5,7 +5,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import * as ts from "typescript";
+import * as ts from "../syntax";
 import type { IRImport, IRModule } from "../ir/nodes";
 
 /** Returns the file an import loads, or undefined to leave it to the runtime */
@@ -17,8 +17,8 @@ function requiredSpecifiers(file: string): string[] {
   if (!text.includes("require(")) return [];
   const found = new Set<string>();
   let shadowed = false;
-  (function visit(node: ts.Node) {
-    const named = node as ts.NamedDeclaration;
+  ts.parsed(file, text, root => root.forEachChild(function visit(node: ts.Node): void {
+    const named = node as ts.Node & { name?: ts.Node };
     if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isFunctionDeclaration(node)
       || ts.isImportClause(node) || ts.isImportSpecifier(node) || ts.isBindingElement(node))
       && named.name && ts.isIdentifier(named.name) && named.name.text === "require") shadowed = true;
@@ -27,7 +27,7 @@ function requiredSpecifiers(file: string): string[] {
       found.add((node.arguments[0] as ts.StringLiteral).text);
     }
     ts.forEachChild(node, visit);
-  })(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+  }));
   return shadowed ? [] : [...found];
 }
 
@@ -36,13 +36,13 @@ function dynamicSpecifiers(file: string): string[] {
   const text = fs.readFileSync(file, "utf-8");
   if (!text.includes("import(")) return [];
   const found = new Set<string>();
-  (function visit(node: ts.Node) {
+  ts.parsed(file, text, root => root.forEachChild(function visit(node: ts.Node): void {
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
       && node.arguments.length >= 1 && ts.isStringLiteralLike(node.arguments[0])) {
       found.add((node.arguments[0] as ts.StringLiteral).text);
     }
     ts.forEachChild(node, visit);
-  })(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+  }));
   return [...found];
 }
 

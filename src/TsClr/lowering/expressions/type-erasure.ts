@@ -1,4 +1,4 @@
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 
 /** Type assertions, non-null assertions, satisfies — erase to inner expression */

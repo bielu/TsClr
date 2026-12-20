@@ -1,4 +1,4 @@
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { IRExpression } from "../../ir/nodes";
 import type { StatementLowerer } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
@@ -25,7 +25,7 @@ export const classDeclarationLowerer: StatementLowerer = {
 
     // Collect decorators
     const decorators: IRExpression[] = [];
-    const decs = ts.canHaveDecorators(cls) ? ts.getDecorators(cls) : undefined;
+    const decs = ts.getDecorators(cls);
     if (decs) {
       for (const d of decs) {
         decorators.push(ctx.lowerExpression(d.expression));

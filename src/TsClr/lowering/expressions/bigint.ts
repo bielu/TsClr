@@ -1,4 +1,4 @@
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { ExpressionLowerer } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 

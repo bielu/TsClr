@@ -3,7 +3,7 @@
  * Spec reference: 01-architecture.md
  */
 
-import * as ts from "typescript";
+import * as ts from "../syntax";
 import * as fs from "fs";
 import * as path from "path";
 import { AstToIR } from "../lowering/ast-to-ir";
@@ -11,7 +11,7 @@ import { analyzeClosures } from "../lowering/closure-analyzer";
 import { CILEmitter, type EmitResult } from "../emit/emitter";
 import type { IRModule } from "../ir/nodes";
 import { lowerAsync } from "./lower-async";
-import { NativeTypes } from "./native-types";
+import { NativeProgram } from "./native-program";
 import { linkModules, type ImportResolver } from "./link-modules";
 
 function findCommonRoot(files: string[]): string {
@@ -108,10 +108,10 @@ export function compile(options: CompileOptions): CompileResult {
   const compileStart = performance.now();
 
   // Phase 1: Parse, and ask TypeScript 7 for the types
-  const sourceFiles = new Map<string, ts.SourceFile>();
+  const texts = new Map<string, string>();
   for (const inputFile of options.inputFiles) {
-    let text = ts.sys.readFile(inputFile);
-    if (text === undefined) continue; // reported below
+    if (!fs.existsSync(inputFile)) continue; // reported below
+    let text = fs.readFileSync(inputFile, "utf-8").replace(/^\uFEFF/, "");
     if (options.lowerAsync) {
       const original = text;
       try {
@@ -121,25 +121,25 @@ export function compile(options: CompileOptions): CompileResult {
         throw new Error(`${inputFile}: async lowering failed: ${err.message}`, { cause: err });
       }
     }
-    sourceFiles.set(inputFile, timed("1 parse", () => ts.createSourceFile(inputFile, text, ts.ScriptTarget.Latest, true)));
+    texts.set(inputFile, text);
   }
 
   const hasJsFiles = options.inputFiles.some(f => f.endsWith(".js"));
   // Relax strict mode for JS files
-  const types = timed("2 types: load the program", () => new NativeTypes([...sourceFiles.values()], { strict: !hasJsFiles }));
+  const types = timed("2 load the program", () => new NativeProgram(texts, { strict: !hasJsFiles }));
   try {
     timed("2 types: ask", () => types.collect());
 
     // Collect TS diagnostics (warnings only — don't fail on type errors for MVP)
     if (!options.skipTypeDiagnostics) diagnostics.push(...timed("2 types: diagnostics", () => types.diagnostics()));
 
-    return lowerAndEmit(options, sourceFiles, types, diagnostics, compileStart);
+    return lowerAndEmit(options, types, diagnostics, compileStart);
   } finally {
     types.dispose();
   }
 }
 
-function lowerAndEmit(options: CompileOptions, sourceFiles: Map<string, ts.SourceFile>, types: NativeTypes, diagnostics: string[], compileStart: number): CompileResult {
+function lowerAndEmit(options: CompileOptions, types: NativeProgram, diagnostics: string[], compileStart: number): CompileResult {
   // Phase 2: Lower each source file to IR
   const lowerer = new AstToIR(types);
   const modules: IRModule[] = [];
@@ -154,7 +154,7 @@ function lowerAndEmit(options: CompileOptions, sourceFiles: Map<string, ts.Sourc
 
   const usedModuleNames = new Set<string>();
   for (const inputFile of options.inputFiles) {
-    const sourceFile = sourceFiles.get(inputFile);
+    const sourceFile = types.files.get(inputFile);
     if (!sourceFile) {
       diagnostics.push(`Cannot find source file: ${inputFile}`);
       continue;

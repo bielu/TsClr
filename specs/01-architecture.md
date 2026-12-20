@@ -161,8 +161,8 @@ Optional project-level configuration:
                     ┌──────────────▼──────────────┐
                     │     3. PARSE & TYPE-CHECK    │
                     │                             │
-                    │  createSourceFile per file, │
-                    │  types of the whole graph   │
+                    │  one native program for the │
+                    │  full module graph          │
                     │                             │
                     │  Collect per-node type info │
                     │  from TypeScript 7          │
@@ -436,7 +436,7 @@ Small utility packages can be inlined via `tsclr.config.json`:
 
 The compiler itself is a TypeScript/Node application (for bootstrapping) that:
 
-1. Parses with the TypeScript 5 compiler API and asks TypeScript 7 for the types (`compiler/native-types.ts`).
+1. Parses and type-checks with TypeScript 7, a native process (`syntax.ts`, `compiler/native-program.ts`).
 2. Performs lowering and IR construction in TypeScript.
 3. Emits CIL text (`.il`) or, in future, directly writes PE binaries.
 4. Invokes `dotnet build` (via the `Microsoft.NET.Sdk.IL` SDK) for assembly.

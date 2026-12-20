@@ -1,5 +1,5 @@
 // HTTP server benchmark — measures requests/second and response time
-// Run: npx ts-node src/TsClr/cli.ts run examples/http-bench/server.ts
+// Run: node -r ./src/TsClr/register.cjs src/TsClr/cli.ts run examples/http-bench/server.ts
 const http = require('http');
 
 const server = http.createServer((req: any, res: any) => {

@@ -1,5 +1,5 @@
 // CLR Interop Example — accessing .NET types from TypeScript
-// Run: npx ts-node src/TsClr/cli.ts run examples/clr-interop/example.ts
+// Run: node -r ./src/TsClr/register.cjs src/TsClr/cli.ts run examples/clr-interop/example.ts
 
 import { DateTime, Guid, Environment, Convert, Math as MathClr } from 'clr:System';
 import { File, Path, Directory } from 'clr:System.IO';

@@ -6,7 +6,7 @@
  * Spec reference: 02-type-system.md §3.4, 12-optimization.md §2
  */
 
-import * as ts from "typescript";
+import * as ts from "../syntax";
 import type { EmissionStrategy } from "../ir/nodes";
 import { DYNAMIC, STATIC_NUMBER } from "../ir/nodes";
 

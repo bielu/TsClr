@@ -4,7 +4,7 @@
  * Spec reference: 01-architecture.md §4, 04-ecmascript-semantics.md
  */
 
-import * as ts from "typescript";
+import * as ts from "../syntax";
 import type {
   IRModule, IRStatement, IRExpression, IRImport, IRExport, IRParam, EmissionStrategy,
   SourceLocation,
@@ -138,8 +138,7 @@ const EXPRESSION_LOWERERS: ExpressionLowerer[] = [
 
 /** `declare ...` statements describe code that exists elsewhere */
 function isAmbient(node: ts.Statement): boolean {
-  return ts.canHaveModifiers(node)
-    && !!ts.getModifiers(node)?.some(m => m.kind === ts.SyntaxKind.DeclareKeyword);
+  return !!ts.getModifiers(node)?.some(m => m.kind === ts.SyntaxKind.DeclareKeyword);
 }
 
 // === Statements to skip (type-only, no runtime impact) ===
@@ -275,8 +274,8 @@ export class AstToIR implements LoweringContext {
 
   /** Extract source location from a TypeScript AST node */
   getLoc(node: ts.Node): SourceLocation | undefined {
+    if (node.pos < 0) return undefined; // made by the lowering, not read from a file
     const sf = node.getSourceFile();
-    if (!sf) return undefined;
     const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart());
     return { file: sf.fileName, line: line + 1, column: character + 1 };
   }
@@ -430,7 +429,7 @@ export class AstToIR implements LoweringContext {
   }
 
   private collectExports(node: ts.Statement, exports: IRExport[]): void {
-    if (!ts.canHaveModifiers(node) || isAmbient(node)) return;
+    if (isAmbient(node)) return;
     const mods = ts.getModifiers(node);
     if (!mods?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) return;
 

@@ -7,7 +7,8 @@
  * Block-scope utilities are in ./block-scope-utils.ts
  */
 
-import * as ts from "typescript";
+import * as ts from "../../syntax";
+import { createBinaryExpression, createIdentifier, createToken, createVariableStatement } from "typescript/ast/factory";
 import type { IRStatement, IRExpression } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
@@ -53,7 +54,7 @@ export const forStatementLowerer: StatementLowerer = {
     let init: IRStatement | null = null;
     if (s.initializer) {
       if (ts.isVariableDeclarationList(s.initializer)) {
-        const fake = ts.factory.createVariableStatement(undefined, s.initializer);
+        const fake = createVariableStatement(undefined, s.initializer);
         init = ctx.lowerStatement(fake as ts.VariableStatement);
       } else {
         init = { kind: "ExpressionStmt", expression: ctx.lowerExpression(s.initializer) };
@@ -156,7 +157,7 @@ export const forOfStatementLowerer: StatementLowerer = {
     const item = ctx.tmpName("forof_item");
     const target = s.initializer as ts.Expression;
     const assignment: IRExpression = ts.isArrayLiteralExpression(target) || ts.isObjectLiteralExpression(target)
-      ? ctx.lowerExpression(ts.factory.createAssignment(target, ts.factory.createIdentifier(item)))
+      ? ctx.lowerExpression(createBinaryExpression(undefined, target, undefined, createToken(ts.SyntaxKind.EqualsToken), createIdentifier(item)))
       : { kind: "Assignment", op: "=", strategy: DYNAMIC, target: ctx.lowerExpression(target), value: { kind: "Identifier", name: item, binding: "local", strategy: DYNAMIC } };
     return {
       kind: "ForOf", variable: item,

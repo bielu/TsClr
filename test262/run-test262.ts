@@ -1,4 +1,4 @@
-#!/usr/bin/env npx ts-node
+#!/usr/bin/env -S node -r ./src/TsClr/register.cjs
 /**
  * TC39 test262 runner for TsClr.
  *
@@ -6,9 +6,9 @@
  * runs the output on .NET, and reports pass rate by feature.
  *
  * Usage:
- *   npx ts-node test262/run-test262.ts                  # run all basic tests
- *   npx ts-node test262/run-test262.ts --limit 100      # run first 100 tests
- *   npx ts-node test262/run-test262.ts --feature let     # run tests for specific feature
+ *   node -r ./src/TsClr/register.cjs test262/run-test262.ts                  # run all basic tests
+ *   node -r ./src/TsClr/register.cjs test262/run-test262.ts --limit 100      # run first 100 tests
+ *   node -r ./src/TsClr/register.cjs test262/run-test262.ts --feature let     # run tests for specific feature
  */
 
 import * as fs from "fs";

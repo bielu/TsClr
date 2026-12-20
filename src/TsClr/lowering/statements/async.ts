@@ -14,7 +14,7 @@
  * we just strip the await and wrap the return in Promise.resolve().
  */
 
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { IRStatement, IRExpression } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";

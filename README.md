@@ -128,16 +128,16 @@ Key emitter modules:
 
 ```bash
 # Single file
-npx ts-node src/TsClr/cli.ts build myapp.ts
+node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build myapp.ts
 
 # Project with npm dependencies (reads package.json)
-npx ts-node src/TsClr/cli.ts build ./examples/hono/package.json
+node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build ./examples/hono/package.json
 
 # Build and run
-npx ts-node src/TsClr/cli.ts run myapp.ts
+node -r ./src/TsClr/register.cjs src/TsClr/cli.ts run myapp.ts
 
 # Release mode (optimizations enabled)
-npx ts-node src/TsClr/cli.ts build myapp.ts --release
+node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build myapp.ts --release
 ```
 
 When building a `package.json` project, the CLI:
@@ -261,7 +261,7 @@ The `ShimInstaller` class scans the assembly for `[JSExport]` types and register
 When you point the CLI at a `package.json`, TsClr compiles npm dependencies into .NET DLLs:
 
 ```bash
-npx ts-node src/TsClr/cli.ts build ./examples/hono/package.json
+node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build ./examples/hono/package.json
 ```
 
 The process:
@@ -333,7 +333,7 @@ console.log("Hello from TsClr!");
 ```
 
 ```bash
-npx ts-node src/TsClr/cli.ts run hello.ts
+node -r ./src/TsClr/register.cjs src/TsClr/cli.ts run hello.ts
 ```
 
 ### HTTP Server (Node.js API)
@@ -364,7 +364,7 @@ serve({ fetch: app.fetch, port: 3000 }, (info) => {
 ```
 
 ```bash
-npx ts-node src/TsClr/cli.ts build ./examples/hono/package.json
+node -r ./src/TsClr/register.cjs src/TsClr/cli.ts build ./examples/hono/package.json
 dotnet .out/bin/Debug/net11.0/my-app.dll
 # => Server running on http://localhost:3000
 # => curl http://localhost:3000  =>  Hello Hono!

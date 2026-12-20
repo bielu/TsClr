@@ -3,7 +3,7 @@
  * Used by both class declarations (statements/classes.ts) and class expressions (expressions/class-expression.ts).
  */
 
-import * as ts from "typescript";
+import * as ts from "../syntax";
 import type { IRStatement, IRClassMethod, IRClassProperty, IRFunctionDecl, IRExpression } from "../ir/nodes";
 import type { LoweringContext } from "./lowerer";
 import { DYNAMIC } from "./lowerer";
@@ -44,7 +44,7 @@ export function lowerClassMembers(
   }
 
   for (const member of cls.members) {
-    const isStatic = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.StaticKeyword));
+    const isStatic = !!(ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.StaticKeyword));
 
     if (ts.isConstructorDeclaration(member)) {
       let body = member.body ? ctx.lowerStatements(member.body.statements) : [];
@@ -52,7 +52,7 @@ export function lowerClassMembers(
       // Inject parameter property assignments: constructor(public x) → this.x = x
       const paramPropAssignments: IRStatement[] = [];
       for (const param of member.parameters) {
-        const mods = ts.canHaveModifiers(param) ? ts.getModifiers(param) : undefined;
+        const mods = ts.getModifiers(param);
         const isParamProp = mods?.some((m: ts.Modifier) =>
           m.kind === ts.SyntaxKind.PublicKeyword || m.kind === ts.SyntaxKind.PrivateKeyword ||
           m.kind === ts.SyntaxKind.ProtectedKeyword || m.kind === ts.SyntaxKind.ReadonlyKeyword
@@ -86,7 +86,7 @@ export function lowerClassMembers(
         ? manglePropertyName(member.name)
         : (member.name as any).text ?? member.name.getText();
       const isGen = !!member.asteriskToken;
-      const isAsyncMethod = !!(ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
+      const isAsyncMethod = !!(ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
       let methodBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
       methodBody = wrapFunctionBody(methodBody, member.parameters, ctx, {
         isAsync: isAsyncMethod, isGenerator: isGen,

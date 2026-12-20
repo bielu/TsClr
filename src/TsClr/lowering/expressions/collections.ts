@@ -1,4 +1,4 @@
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { IRExpression, IRObjectProperty, IRParam, IRStatement } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
 import { callParts, mapCall } from "../../ir/nodes";

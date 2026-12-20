@@ -11,13 +11,13 @@
  *   Geo.PI = 3.14;
  */
 
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { IRStatement, IRExpression } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 
 export const namespaceDeclarationLowerer: StatementLowerer = {
-  isMatch: (node) => ts.isModuleDeclaration(node) && !!(node.flags & ts.NodeFlags.Namespace),
+  isMatch: (node) => ts.isModuleDeclaration(node) && node.keyword === ts.SyntaxKind.NamespaceKeyword,
   lower: (node, ctx) => {
     const ns = node as ts.ModuleDeclaration;
     const name = ns.name.text;
@@ -32,8 +32,7 @@ export const namespaceDeclarationLowerer: StatementLowerer = {
     // Process the namespace body
     if (ns.body && ts.isModuleBlock(ns.body)) {
       for (const stmt of ns.body.statements) {
-        const isExported = ts.canHaveModifiers(stmt) &&
-          ts.getModifiers(stmt)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.ExportKeyword);
+        const isExported = !!ts.getModifiers(stmt)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.ExportKeyword);
 
         if (ts.isFunctionDeclaration(stmt) && stmt.name && isExported) {
           // export function area(r) { ... }

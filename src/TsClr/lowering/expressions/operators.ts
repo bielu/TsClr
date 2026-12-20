@@ -1,4 +1,4 @@
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { IRExpression, EmissionStrategy } from "../../ir/nodes";
 import { STATIC_NUMBER, STATIC_STRING, STATIC_BOOL, DYNAMIC } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";

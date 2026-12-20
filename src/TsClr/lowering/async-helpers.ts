@@ -2,7 +2,7 @@
  * Shared helpers for async/generator function desugaring.
  */
 
-import * as ts from "typescript";
+import * as ts from "../syntax";
 import type { IRStatement, IRExpression } from "../ir/nodes";
 import { fieldValues } from "../ir/nodes";
 import type { LoweringContext } from "./lowerer";

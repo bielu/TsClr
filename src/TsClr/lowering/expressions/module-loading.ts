@@ -3,7 +3,7 @@
  * recognisable string in the output, so builds that rely on one can be reported.
  */
 
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { IRExpression } from "../../ir/nodes";
 import { DYNAMIC } from "../lowerer";
 import type { ExpressionLowerer } from "../lowerer";

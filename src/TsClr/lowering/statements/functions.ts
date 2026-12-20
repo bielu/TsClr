@@ -1,4 +1,4 @@
-import * as ts from "typescript";
+import * as ts from "../../syntax";
 import type { IRStatement } from "../../ir/nodes";
 import type { StatementLowerer } from "../lowerer";
 import { DYNAMIC, hasStrictDirective } from "../lowerer";

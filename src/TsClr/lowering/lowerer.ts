@@ -3,7 +3,7 @@
  * Each language feature implements one or both of these.
  */
 
-import * as ts from "typescript";
+import * as ts from "../syntax";
 import type { IRStatement, IRExpression, IRImport, IRExport, IRParam, EmissionStrategy } from "../ir/nodes";
 
 export const DYNAMIC: EmissionStrategy = { mode: "dynamic", clrType: "class [TsClr.Runtime]TsClr.Runtime.JSValue" };
