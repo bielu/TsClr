@@ -120,7 +120,7 @@ export class LocalClassEmitter {
       this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(superVarName)}`);
     }
 
-    const allLocalCaptures = this.buildLocalCaptures(hasSuperClass, superVarName, cls.name);
+    const allLocalCaptures = this.buildLocalCaptures(hasSuperClass, superVarName);
 
     // Build and emit constructor
     // A derived class initialises its fields when super() returns, a base class before its body: otherwise a field
@@ -216,13 +216,12 @@ export class LocalClassEmitter {
     });
   }
 
-  private buildLocalCaptures(hasSuperClass: boolean, superVarName: string, className: string): string[] {
+  private buildLocalCaptures(hasSuperClass: boolean, superVarName: string): string[] {
     const allLocalCaptures: string[] = hasSuperClass ? [superVarName] : [];
     if (this.s.locals.has("$env") && !this.s.isInModuleInit) {
       for (const [name] of this.s.capturedVars) {
         if (name === "this" || name === "arguments") continue;
-        // The class's own name shadows a module variable of the same name
-        if (this.s.locals.has(name) && (name === className || !this.s.moduleVarNames.has(name))) {
+        if (this.s.locals.has(name)) {
           allLocalCaptures.push(name);
         }
       }

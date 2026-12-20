@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { compileAndRun } from "../helpers/compile-and-run";
 import { lowerAsync } from "../../src/TsClr/compiler/lower-async";
-import { RUNTIME_ASYNC } from "../../src/TsClr/emit/constants";
+import { RUNTIME_ASYNC, RUNTIME_GENERATOR, RUNTIME_ASYNC_GENERATOR } from "../../src/TsClr/emit/constants";
 
 // .NET suspends most async functions by itself (runtime async); Babel's state machine is only for what .NET cannot do
 describe("which async functions .NET suspends", () => {
@@ -16,9 +16,10 @@ describe("which async functions .NET suspends", () => {
     expect(usesRuntime("async function f() { try { g(); } finally { await h(); } }")).toBe(true);
   });
 
-  it("leaves generators to Babel", () => {
-    expect(usesRuntime("async function* f() { yield 1; }")).toBe(false);
-    expect(usesRuntime("function* f() { yield 1; }")).toBe(false);
+  it("takes generators, sync and async, and loop bodies that yield for them", () => {
+    expect(lowerAsync("main.ts", "async function* f() { yield 1; }")).toContain(RUNTIME_ASYNC_GENERATOR);
+    expect(lowerAsync("main.ts", "function* f() { yield 1; }")).toContain(RUNTIME_GENERATOR);
+    expect(usesRuntime("function* f() { for (let i = 0; i < 3; i++) { g(() => i); yield i; } }")).toBe(true);
   });
 
   it("finds the function again when it has many destructured parameters", async () => {
