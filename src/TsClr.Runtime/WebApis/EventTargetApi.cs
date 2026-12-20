@@ -63,6 +63,28 @@ public class CustomEvent : Event
 }
 
 /// <summary>
+///   new MessageEvent("message", { data, origin, lastEventId }): what an EventSource or a port gives
+/// </summary>
+[JSExport("MessageEvent")]
+public class MessageEvent : Event
+{
+    public JSValue Data { get; }
+    public string Origin { get; }
+    public string LastEventId { get; }
+    public JSValue Source { get; }
+
+    public MessageEvent(JSValue[] args) : base(args)
+    {
+        var options = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
+        JSValue Option(string name) => options?.TsClrGet(name) ?? JSValue.Undefined;
+        Data = Option("data") is { IsUndefined: false } data ? data : JSValue.Null;
+        Origin = Option("origin") is { IsUndefined: false } origin ? origin.ToStringJS() : "";
+        LastEventId = Option("lastEventId") is { IsUndefined: false } id ? id.ToStringJS() : "";
+        Source = Option("source") is { IsUndefined: false } source ? source : JSValue.Null;
+    }
+}
+
+/// <summary>
 ///   const target = new EventTarget();
 ///   target.addEventListener("click", fn);
 ///   target.dispatchEvent(new Event("click"));

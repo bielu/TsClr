@@ -9,7 +9,7 @@ import * as path from "path";
 import { AstToIR } from "../lowering/ast-to-ir";
 import { analyzeClosures } from "../lowering/closure-analyzer";
 import { CILEmitter, type EmitResult } from "../emit/emitter";
-import { isNodeBuiltin } from "../emit/assembly-writer";
+import { isNodeBuiltin } from "../emit/il-writer";
 import type { IRModule } from "../ir/nodes";
 import { checkEarlyAccess } from "./early-access";
 import { lowerAll } from "./lower-all";

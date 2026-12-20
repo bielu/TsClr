@@ -260,10 +260,10 @@ public class HttpServer : EventEmitter
             _listening = true;
             EventLoop.Current?.Ref();
 
-            if (callback.IsCallable)
-                callback.Call(JSValue.Undefined);
-
-            Emit([JSValue.FromString("listening")]);
+            // After listen() has returned: the callback may use what it returned, and once(server, "listening") is called after it
+            if (callback.IsCallable) Once("listening", callback);
+            if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(() => Emit([JSValue.FromString("listening")]));
+            else Emit([JSValue.FromString("listening")]);
 
             // Process requests in background
             _ = ProcessRequestsAsync(_cts.Token);
@@ -339,26 +339,20 @@ public class HttpServer : EventEmitter
             try
             {
                 var result = _requestHandler.Call(JSValue.Undefined, [JSValue.FromObject(req), JSValue.FromObject(res)]);
-                // If handler returns a Promise, wait for it to settle
+                // A handler that returns a promise goes on when its data arrives; only a rejection is seen here
                 if (result.Type == JSType.Object && result.AsObject() is JSPromise promise)
                 {
-                    // Synchronously resolve the promise by pumping microtasks
-                    try
-                    {
-                        Runtime.Operations.AsyncHelpers.AwaitSync(result);
-                    }
-                    catch (Runtime.CilBinding.JSException jsEx)
+                    promise.Then(null, JSValue.FromObject(new JSNativeFunction((_, args) =>
                     {
                         try
                         {
                             ctx.Response.StatusCode = 500;
-                            var errorBytes = System.Text.Encoding.UTF8.GetBytes($"Internal Server Error: {jsEx.ErrorValue.ToStringJS()}");
-                            ctx.Response.OutputStream.Write(errorBytes);
+                            ctx.Response.OutputStream.Write(System.Text.Encoding.UTF8.GetBytes($"Internal Server Error: {(args.Length > 0 ? args[0].ToStringJS() : "")}"));
                             ctx.Response.Close();
                         }
-                        catch { }
-                        return;
-                    }
+                        catch (Exception e) when (e is InvalidOperationException or HttpListenerException or ObjectDisposedException) { } // answered before
+                        return JSValue.Undefined;
+                    })));
                 }
             }
             catch (Exception ex)
@@ -460,6 +454,7 @@ public class ServerResponse : NodeWritable
     private readonly Dictionary<string, string> _headers = new(StringComparer.OrdinalIgnoreCase);
     private int _statusCode = 200;
     private bool _headersSent;
+    private bool _gone; // the client closed the connection, which is seen when something is sent
 
     internal ServerResponse(HttpListenerResponse response)
     {
@@ -557,8 +552,14 @@ public class ServerResponse : NodeWritable
     /// <summary>Write bytes directly to the output stream.</summary>
     private void WriteBytes(byte[] data)
     {
+        if (_gone) return;
         FlushHeaders();
-        _response.OutputStream.Write(data, 0, data.Length);
+        try { _response.OutputStream.Write(data, 0, data.Length); }
+        catch (Exception e) when (e is IOException or HttpListenerException or ObjectDisposedException)
+        {
+            _gone = true;
+            Emit([JSValue.FromString("close")]);
+        }
     }
 
     /// <summary>Extract bytes from a JS chunk (Buffer or string).</summary>
@@ -617,8 +618,8 @@ public class ServerResponse : NodeWritable
             FlushHeaders();
         }
 
-        _response.OutputStream.Close();
-        _response.Close();
+        try { _response.Close(); }
+        catch (Exception e) when (e is IOException or HttpListenerException or ObjectDisposedException) { _gone = true; }
 
         // Call callback if provided
         if (args.Length > 0 && args[^1].IsCallable)
@@ -626,6 +627,7 @@ public class ServerResponse : NodeWritable
 
         TsClrSet("finished", true);
         Emit([JSValue.FromString("finish")]);
+        Emit([JSValue.FromString("close")]);
         return JSValue.Undefined;
     }
 }

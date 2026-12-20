@@ -225,6 +225,53 @@ server.listen(0, async () => {
     expect(out.trim().split("\n").map(l => l.trim())).toEqual(["data: 1,data: 2 true", '["a/b","1","b"]']);
   });
 
+  it("a server tells that it listens after listen() has returned", async () => {
+    const out = await compileAndRun(`
+import { createServer } from "node:http";
+import { once } from "node:events";
+(async () => {
+  const server = createServer(async (req: any, res: any) => { await new Promise(r => setTimeout(r, 5)); res.end("late " + req.url); });
+  const same = server.listen(0, "127.0.0.1", () => console.log("callback", same === server));
+  await once(server, "listening");
+  console.log(await (await fetch("http://127.0.0.1:" + server.address().port + "/a")).text());
+  server.close(() => process.exit(0));
+})();
+`, "test.ts", {}, { lowerAsync: true });
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["callback true", "late /a"]);
+  });
+
+  it("import() of a module that Node has", async () => {
+    const out = await compileAndRun(`
+(async () => { const { join } = await import("node:path"); console.log(join("a", "b")); })();
+`, "test.ts", {}, { lowerAsync: true });
+    expect(out.trim()).toBe("a/b");
+  });
+
+  it("timers are objects, and MessageEvent has data", async () => {
+    const out = await compileAndRun(`
+const timer = setTimeout(() => console.log("fired"), 1);
+console.log(typeof timer, typeof timer.unref, setInterval(() => {}, 1000).unref().hasRef());
+const cleared = setTimeout(() => console.log("never"), 2);
+clearTimeout(cleared);
+clearTimeout(undefined);
+const event = new MessageEvent("message", { data: { a: 1 }, lastEventId: "7" });
+console.log(event.type, event.data.a, event.lastEventId, event instanceof Event);
+`);
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["object function false", "message 1 7 true", "fired"]);
+  });
+
+  it("Request keeps its options, and its body is read once", async () => {
+    const out = await compileAndRun(`
+(async () => {
+  const request = new Request("http://a.b/c", { method: "post", headers: new Headers({ A: "1" }), body: new TextEncoder().encode("h\u00e9") });
+  console.log(request.url, request.method, request.headers.get("a"), request.signal.aborted, await request.clone().text(), (await request.arrayBuffer()).byteLength, request.bodyUsed);
+  const copy = new Request(new Request("http://a.b/x", { headers: { q: "1" } }), { method: "PUT" });
+  console.log(copy.url, copy.method, copy.headers.get("q"), copy.body);
+})();
+`, "test.ts", {}, { lowerAsync: true });
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["http://a.b/c POST 1 false h\u00e9 3 true", "http://a.b/x PUT 1 null"]);
+  });
+
   it("a [ in a character class, and classes without characters", async () => {
     const out = await compileAndRun(`
 console.log(/^[;=?-[\\]_a-z]+$/.test("a[?_]"), /x[^]y/.test("x\\ny"), /x[]/.test("x]"));

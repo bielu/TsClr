@@ -5,7 +5,7 @@
 
 import type { IRExpression, IRParam, IRFunctionDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
-import { ILWriter, emitLinkedImport, emitNativeImport, escapeILString, methodLabel, sanitizeName } from "./il-writer";
+import { ILWriter, emitLinkedImport, emitNativeImport, escapeILString, isNodeBuiltin, methodLabel, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, LOOP_BODY, GENERATOR_HELPERS, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, AWAIT_AWAITER, INLINE_CACHE } from "./constants";
 import { EmitState, type ExpressionHandler, expectedArgumentCount } from "./emit-state";
 import type { ExpressionEmitContext } from "./expression-emit-context";
@@ -505,6 +505,9 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       if (linked) {
         this.s.w.emit(`call void ${linked.moduleClass}::'$Initialize'()`);
         this.s.w.emit(`call ${JSV} ${linked.moduleClass}::${sanitizeName("$GetExport$*")}()`);
+        this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::ResolvedPromise(${JSV})`);
+      } else if (isNodeBuiltin(String(first.value))) {
+        emitNativeImport(this.s.w, String(first.value), "*");
         this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::ResolvedPromise(${JSV})`);
       } else {
         this.emit(call.args[1]); // not part of the compilation: the promise that rejects

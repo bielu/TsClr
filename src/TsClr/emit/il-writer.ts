@@ -105,13 +105,28 @@ const CIL_RESERVED = new Set([
   "stobj", "stsfld", "unbox", "async",
 ]);
 
-/** Sanitize a name for use as a CIL identifier */
 /** Reads an export of a module of the compilation */
 export function emitLinkedImport(writer: ILWriter, binding: { moduleClass: string; exportName: string; member?: string }): void {
   writer.emit(`call ${JSV} ${binding.moduleClass}::${sanitizeName("$GetExport$" + binding.exportName)}()`);
   if (binding.member === undefined) return;
   writer.emit(`ldstr "${escapeILString(binding.member)}"`);
   writer.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+}
+
+/** The modules of Node, without their node: prefix */
+const NODE_BUILTINS = new Set([
+  "fs", "path", "os", "http", "http2", "https", "net", "url", "crypto",
+  "stream", "buffer", "events", "child_process", "worker_threads", "async_hooks",
+  "util", "assert", "querystring", "zlib", "timers", "tty",
+  "readline", "dns", "cluster", "dgram", "v8", "vm", "perf_hooks",
+  "fs/promises",
+  "timers/promises",
+  "string_decoder",
+  "tls", "process", "diagnostics_channel",
+]);
+
+export function isNodeBuiltin(specifier: string): boolean {
+  return NODE_BUILTINS.has(specifier.replace(/^node:/, ""));
 }
 
 /** Reads an export of a module that the runtime has; `*` is all of them */
@@ -131,6 +146,7 @@ export function methodLabel(name: string): string {
   return name.replace(/[^a-zA-Z0-9_$]/g, "_").slice(0, 100);
 }
 
+/** Sanitize a name for use as a CIL identifier */
 export function sanitizeName(name: string): string {
   // Always quote names that are CIL keywords
   if (CIL_RESERVED.has(name)) return `'${name}'`;

@@ -5,7 +5,7 @@
 
 import type { IRModule, IRStatement, IRExpression, IRExport } from "../ir/nodes";
 import { callParts, CJS_EXPORTS, CJS_MODULE, DYNAMIC } from "../ir/nodes";
-import { ILWriter, emitLinkedImport, emitNativeImport, escapeILString, sanitizeName } from "./il-writer";
+import { ILWriter, emitLinkedImport, emitNativeImport, escapeILString, isNodeBuiltin, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, BOOTSTRAPPER, TSCLR_CONFIG } from "./constants";
 import { EmitState, expectedArgumentCount } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
@@ -13,21 +13,6 @@ import { ClassWriter } from "./class-writer";
 import { findCapturedVars } from "./closure-analysis";
 import { collectDeclarations, defaultsAndBody, moduleVariables } from "../lowering/scopes";
 import { ModuleClassRegistration } from "./module-class-registration";
-
-const NODE_BUILTINS = new Set([
-  "fs", "path", "os", "http", "http2", "https", "net", "url", "crypto",
-  "stream", "buffer", "events", "child_process", "worker_threads", "async_hooks",
-  "util", "assert", "querystring", "zlib", "timers", "tty",
-  "readline", "dns", "cluster", "dgram", "v8", "vm", "perf_hooks",
-  "fs/promises",
-  "timers/promises",
-  "string_decoder",
-  "tls", "process",
-]);
-
-export function isNodeBuiltin(specifier: string): boolean {
-  return NODE_BUILTINS.has(specifier);
-}
 
 /** Check if a specifier is an external npm package (not a relative path, not a node built-in) */
 function isExternalNpmPackage(specifier: string): boolean {
