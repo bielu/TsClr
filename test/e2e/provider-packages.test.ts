@@ -83,6 +83,155 @@ exports.later = "set";
     expect(out.trim()).toBe("4 6 8 10 true 12\nset __esModule,default,later,twice\n14 16");
   });
 
+  it("export const with a pattern exports each name", async () => {
+    const out = await compileAndRun(`
+import { a, c, first, third, rest } from "./names";
+console.log(a, c, first, third, rest.d);
+`, "test.ts", { "names.ts": `
+export const { a, b: { c = 5 }, ...rest }: any = { a: 1, b: {}, d: 4 }, [first, , third] = [7, 8, 9];
+` });
+    expect(out.trim()).toBe("1 5 7 9 4");
+  });
+
+  it("a CommonJS module that only passes exports on, and has a variable named module", async () => {
+    const out = await compileAndRun(`
+import all from "./all.cjs";
+console.log(Object.keys(all).join());
+`, "test.ts", {
+      "all.cjs": `
+var modules = [{ a: 1 }, { b: 2 }];
+for (var i = 0; i < modules.length; i++) {
+  var module = modules[i];
+  Object.assign(exports, module);
+}
+` });
+    expect(out.trim()).toBe("a,b");
+  });
+
+  it("an ES module with a bundled CommonJS module in it exports what it says", async () => {
+    const out = await compileAndRun(`
+import { n as value } from "./bundle.mjs";
+console.log(value);
+`, "test.ts", {
+      "bundle.mjs": `
+const wrap = f => { const module = { exports: {} }; f(module.exports, module); return module.exports; };
+const inner = wrap((exports, module) => { module.exports = { a: 1 }; });
+const value = inner.a;
+export { value as n };
+` });
+    expect(out.trim()).toBe("1");
+  });
+
+  it("a function with a type in its documentation comment keeps its body", async () => {
+    const out = await compileAndRun(`
+import { pick, arrow, Holder } from "./typed.mjs";
+console.log(pick(1), arrow(2), new Holder().get(3));
+`, "test.ts", {
+      "typed.mjs": `
+export const pick = typeof Object === "function" ? /** @type {import("x").Pick} */ function pick(value) { return value + 1; } : false;
+export const arrow = /** @type {import("x").Pick} */ (value) => value + 1;
+export class Holder {
+  /** @type {import("x").Pick} */
+  get(value) { return value + 1; }
+}
+` });
+    expect(out.trim()).toBe("2 3 4");
+  });
+
+  it("the parts of a URL can be set", async () => {
+    const out = await compileAndRun(`
+const url = new URL("http://a:b@c.com:81/d?e=f#g");
+url.username = "x y"; url.password = "z"; url.hash = ""; url.search = "?q=1"; url.pathname = "p p"; url.port = "443"; url.protocol = "https"; url.hostname = "h.org";
+url.searchParams.set("r", "s t");
+console.log(url.href, url.searchParams.get("q"), [...url.searchParams].length);
+const params = new URLSearchParams([["a", "1"], ["b", "x y&"]]);
+console.log(params.toString(), new URLSearchParams("a=b+c").get("a"), new URL("http://a.b/p%20q").href);
+`);
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["https://x%20y:z@h.org/p%20p?q=1&r=s+t 1 2", "a=1&b=x+y%26 b c http://a.b/p%20q"]);
+  });
+
+  it("Function.prototype has the usual Symbol.hasInstance", async () => {
+    const out = await compileAndRun(`
+class A {}
+class B extends A { static [Symbol.hasInstance](value: any) { return Function.prototype[Symbol.hasInstance].call(this, value); } }
+console.log(new B() instanceof B, (new A() as any) instanceof B, Function.prototype[Symbol.hasInstance].call({} as any, 1));
+`);
+    expect(out.trim()).toBe("true false false");
+  });
+
+  it("a Buffer is a Uint8Array, and is made from one", async () => {
+    const out = await compileAndRun(`
+const bytes = new Uint8Array([1, 2, 3, 4]);
+console.log(Buffer.from(bytes).toString("hex"), Buffer.from(bytes.subarray(1)).toString("hex"), Buffer.from(bytes.buffer, 1, 2).toString("hex"), Buffer.concat([bytes, Buffer.from("a")]).length);
+const text = Buffer.from("h\u00e9");
+console.log(text instanceof Uint8Array, Buffer.isBuffer(bytes), new TextDecoder().decode(text).length, new Uint8Array(text).length, text.byteLength, [...text.subarray(0, 1)].join());
+`);
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["01020304 020304 0203 5", "true false 2 3 3 104"]);
+  });
+
+  it("Object.fromEntries takes any iterable", async () => {
+    const out = await compileAndRun(`
+const headers = new Headers({ "X-B": "1", a: "2" });
+console.log(JSON.stringify([Object.fromEntries(headers), Object.fromEntries(new Map([["k", 1]])), Object.fromEntries(new URLSearchParams("q=1")), Object.fromEntries([["z", 1]])]));
+`);
+    expect(out.trim()).toBe('[{"a":"2","x-b":"1"},{"k":1},{"q":"1"},{"z":1}]');
+  });
+
+  it("spawn gives streams, an environment, signals and errors", async () => {
+    const out = await compileAndRun(`
+import { spawn } from "node:child_process";
+const run = (command: string, args: string[], options?: any) => new Promise<void>(done => {
+  const child = spawn(command, args, options);
+  const log: string[] = [];
+  let out = "";
+  child.stdout?.on("data", (data: any) => { out += data; });
+  for (const name of ["spawn", "error", "exit", "close"]) child.on(name, (a: any, b: any) => {
+    log.push([name, a?.code ?? a, b].filter(v => v != null).join(" "));
+    if (name === "close") { console.log(log.join(), JSON.stringify(out)); done(); }
+  });
+  if (options?.input) child.stdin.end(options.input);
+  if (options?.kill) child.kill(options.kill);
+});
+(async () => {
+  await run("cat", [], { input: "h\u00e9" });
+  await run("sh", ["-c", "echo $A; pwd; exit 3"], { env: { A: "x", PATH: "/bin:/usr/bin" }, cwd: "/", stdio: ["ignore", "pipe", "ignore"] });
+  await run("sleep", ["5"], { kill: "SIGTERM" });
+  await run("no-such-program", []);
+})();
+`, "test.ts", {}, { lowerAsync: true });
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual([
+      'spawn,exit 0,close 0 "h\u00e9"', 'spawn,exit 3,close 3 "x\\n/\\n"', 'spawn,exit SIGTERM,close SIGTERM ""', 'error ENOENT,close -2 ""']);
+  });
+
+  it("the body of a response arrives in chunks", async () => {
+    const out = await compileAndRun(`
+import http from "node:http";
+const server = http.createServer((req: any, res: any) => {
+  if (req.url === "/echo") { let body = ""; req.on("data", (c: any) => { body += c; }); req.on("end", () => res.end(JSON.stringify([req.headers["content-type"], req.headers["x-a"], body]))); return; }
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.write("data: 1\\n\\n");
+  setTimeout(() => res.end("data: 2\\n\\n"), 300);
+});
+server.listen(0, async () => {
+  const url = "http://localhost:" + server.address().port;
+  const start = Date.now(), seen: string[] = [], decoder = new TextDecoder();
+  let first = 0;
+  for await (const chunk of (await fetch(url)).body as any) { first ||= Date.now() - start; seen.push(decoder.decode(chunk).trim()); }
+  console.log(seen.join(), first < Date.now() - start - 150);
+  console.log(await (await fetch(url + "/echo", { method: "POST", body: new TextEncoder().encode("b"), headers: new Headers({ "Content-Type": "a/b", "X-A": "1" }) })).text());
+  process.exit(0);
+});
+`, "test.ts", {}, { lowerAsync: true });
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["data: 1,data: 2 true", '["a/b","1","b"]']);
+  });
+
+  it("a [ in a character class, and classes without characters", async () => {
+    const out = await compileAndRun(`
+console.log(/^[;=?-[\\]_a-z]+$/.test("a[?_]"), /x[^]y/.test("x\\ny"), /x[]/.test("x]"));
+`);
+    expect(out.trim()).toBe("true true false");
+  });
+
   it("#field in object, and replacing members of process", async () => {
     const out = await compileAndRun(`
 class A { #x = 1; #m() { return 1; } static #s = 2; get #g() { return 1; } static is(o: any) { return [#x in o, #m in o, #g in o, o === A && #s in o].join(); } }

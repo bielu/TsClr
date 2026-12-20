@@ -16,6 +16,9 @@ public class NodeInstaller : IModuleProvider
         JSBindingRegistry.Install(realm, typeof(NodeInstaller).Assembly);
         // Install non-static global classes
         JSBindingRegistry.Install(realm, typeof(NodeBuffer));
+        // A Buffer is a Uint8Array
+        realm.GlobalObject.TsClrGet("Buffer").TsClrGet("prototype").AsObject()
+            .SetPrototype(realm.GlobalObject.TsClrGet("Uint8Array").TsClrGet("prototype"));
         JSBindingRegistry.Install(realm, typeof(IncomingMessage));
         JSBindingRegistry.Install(realm, typeof(ServerResponse));
         // Auto-discover [JSExport(Module = "...")] classes and register as modules

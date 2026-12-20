@@ -152,6 +152,20 @@ public class TypedArrayConstructor : ICreatePrototype
         return obj;
     }
 
+    /// <summary>Makes an object a view of bytes, as the arrays of `new Uint8Array` are: what reads those reads it too</summary>
+    public static void MakeView(JSObject obj, byte[] buffer, int byteOffset, int length) =>
+        obj.SetInternalSlot(SlotName, new TypedArrayData(buffer, byteOffset, length, 1, "Uint8Array"));
+
+    /// <summary>The bytes a typed array, a Buffer or an ArrayBuffer has, not a copy of them</summary>
+    public static bool TryGetBytes(JSValue value, out ArraySegment<byte> bytes)
+    {
+        bytes = default;
+        if (GetData(value) is { } data) bytes = new(data.Buffer, data.ByteOffset, data.Length * data.BytesPerElement);
+        else if (value.IsObject && ArrayBuffer.HasBuffer(value.AsObject())) bytes = new(ArrayBuffer.GetBuffer(value.AsObject()));
+        else return false;
+        return true;
+    }
+
     internal static bool IsTypedArray(JSValue val)
     {
         return val.Type == JSType.Object && val.AsObject() is JSObject obj && obj.HasInternalSlot(SlotName);
@@ -166,6 +180,7 @@ public class TypedArrayConstructor : ICreatePrototype
 
     private static void InstallPrototypeMethods(JSObject proto, string name, int bytesPerElement)
     {
+        proto.DefineOwnProperty(JSSymbol.ToStringTag.PropertyKey, PropertyDescriptor.Data(JSValue.FromString(name), writable: false, enumerable: false, configurable: true));
         proto.DefineMethod("set", SetImpl);
 
         proto.DefineMethod("subarray", (thisArg, args) =>

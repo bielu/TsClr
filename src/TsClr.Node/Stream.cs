@@ -178,7 +178,7 @@ public class NodeReadable : EventEmitter
                 {
                     var chunk = new byte[bytesRead];
                     Buffer.BlockCopy(buffer, 0, chunk, 0, bytesRead);
-                    loop?.EnqueueMicrotask(() => readable.PushBytes(chunk, 0, bytesRead));
+                    loop?.EnqueueMicrotask(() => readable.PushBytes(chunk, 0, chunk.Length)); // bytesRead has changed by then
                 }
                 loop?.EnqueueMicrotask(() => readable.Push(JSValue.Null));
             }

@@ -67,15 +67,20 @@ public class FetchApi : JSObject
 
         var requestMessage = new HttpRequestMessage(new HttpMethod(method.ToUpperInvariant()), url);
 
-        if (headersArg is { IsNullOrUndefined: false, Type: JSType.Object })
+        if (!bodyArg.IsNullOrUndefined)
         {
-            var hObj = headersArg.AsObject();
-            foreach (var key in hObj.OwnPropertyKeys())
-                requestMessage.Headers.TryAddWithoutValidation(key, hObj.TsClrGet(key).ToStringJS());
+            requestMessage.Content = new ByteArrayContent(FetchResponse.BytesOf(bodyArg));
+            if (bodyArg.Type == JSType.String) requestMessage.Content.Headers.TryAddWithoutValidation("Content-Type", "text/plain;charset=UTF-8");
+            else if (bodyArg.IsObject && bodyArg.AsObject() is UrlSearchParams) requestMessage.Content.Headers.TryAddWithoutValidation("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
         }
 
-        if (!bodyArg.IsNullOrUndefined)
-            requestMessage.Content = new StringContent(bodyArg.ToStringJS(), Encoding.UTF8);
+        // .NET keeps the headers that describe the body with the body
+        foreach (var (name, value) in new FetchHeaders([headersArg]).Pairs)
+            if (!requestMessage.Headers.TryAddWithoutValidation(name, value) && requestMessage.Content is { } content)
+            {
+                content.Headers.Remove(name);
+                content.Headers.TryAddWithoutValidation(name, value);
+            }
 
         var callerLoop = EventLoop.Current;
         callerLoop?.Ref(); // a request keeps the program alive
@@ -84,17 +89,18 @@ public class FetchApi : JSObject
         {
             try
             {
-                var response = await _httpClient.SendAsync(requestMessage, ct);
-                var responseBytes = await response.Content.ReadAsByteArrayAsync(ct);
+                var response = await _httpClient.SendAsync(requestMessage, HttpCompletionOption.ResponseHeadersRead, ct);
+                var body = new BodyStream(await response.Content.ReadAsStreamAsync(ct), ct, () => abort?.Reason ?? JSValue.Undefined);
+                var isEmpty = requestMessage.Method == HttpMethod.Head || (int)response.StatusCode is 204 or 205 or 304;
 
                 void Resolve()
                 {
                     var resp = new FetchResponse(
-                        responseBytes,
+                        isEmpty ? null : body,
                         (int)response.StatusCode,
                         response.ReasonPhrase ?? "",
                         response.IsSuccessStatusCode,
-                        url);
+                        response.RequestMessage?.RequestUri?.AbsoluteUri ?? url);
 
                     foreach (var h in response.Headers)
                         resp.Headers.Set(h.Key, string.Join(", ", h.Value));
@@ -225,6 +231,8 @@ public class FetchHeaders : JSObject
         list.Add(value);
     }
 
+    [JSIgnore] internal IEnumerable<(string Name, string Value)> Pairs => _map.Select(entry => (entry.Key, string.Join(", ", entry.Value)));
+
     public JSValue Entries()
     {
         var arr = Realm.Current.CreateArray();
@@ -336,7 +344,8 @@ public class FetchRequest : JSObject
 public class FetchResponse : JSObject
 {
     private readonly byte[] _body;
-    private readonly JSValue _stream = JSValue.Undefined; // the body when it was given as a stream, which is read when it is asked for
+    private readonly BodyStream? _arriving; // the body of a response from the network
+    private JSValue _stream = JSValue.Undefined; // the body as a stream, when it was given as one or was asked for as one
 
     public double Status { get; }
     public string StatusText { get; }
@@ -367,7 +376,7 @@ public class FetchResponse : JSObject
     }
 
     /// <summary>The bytes of a body or of a chunk of one: a typed array or ArrayBuffer as it is, anything else as text</summary>
-    private static byte[] BytesOf(JSValue value)
+    internal static byte[] BytesOf(JSValue value)
     {
         if (value.IsNullOrUndefined) return [];
         if (Builtins.TypedArrayConstructor.GetData(value) is { } data)
@@ -381,6 +390,7 @@ public class FetchResponse : JSObject
     {
         if (BodyUsed) return JSValue.FromObject(JSPromise.Rejected(new JSTypeError("Body is unusable: Body has already been read").ErrorValue));
         BodyUsed = true;
+        if (_arriving != null && _stream.IsUndefined) return JSValue.FromObject(_arriving.ReadAll(convert));
         var result = new JSPromise();
         void Finish(byte[] bytes)
         {
@@ -415,6 +425,8 @@ public class FetchResponse : JSObject
         return JSValue.FromObject(result);
     }
 
+    internal FetchResponse(BodyStream? body, int status, string statusText, bool ok, string url) : this([], status, statusText, ok, url) => _arriving = body;
+
     internal FetchResponse(byte[] body, int status, string statusText, bool ok, string url)
     {
         _body = body;
@@ -429,46 +441,14 @@ public class FetchResponse : JSObject
 
     /// <summary>
     /// Web Streams API ReadableStream body property.
-    /// Returns a simple ReadableStream-like object with getReader() for @hono/node-server compatibility.
     /// </summary>
     public JSValue Body
     {
         get
         {
             if (!_stream.IsUndefined) return _stream;
-            if (_body.Length == 0) return JSValue.Null;
-            var stream = Realm.Current.CreateObject();
-            var bodyBytes = _body;
-            stream.DefineMethod("getReader", (_, _) =>
-            {
-                var reader = Realm.Current.CreateObject();
-                var consumed = false;
-                reader.DefineMethod("read", (_, _) =>
-                {
-                    if (consumed)
-                    {
-                        var doneResult = Realm.Current.CreateObject();
-                        doneResult.TsClrSet("done", true);
-                        doneResult.TsClrSet("value", JSValue.Undefined);
-                        return JSValue.FromObject(JSPromise.Resolved(JSValue.FromObject(doneResult)));
-                    }
-                    consumed = true;
-                    var chunk = Realm.Current.CreateObject();
-                    // Return bytes as a Buffer-like array with .length property
-                    var arr = new byte[bodyBytes.Length];
-                    Array.Copy(bodyBytes, arr, bodyBytes.Length);
-                    var jsArr = new JSArray();
-                    foreach (var b in arr) jsArr.Push(JSValue.FromDouble(b));
-                    chunk.TsClrSet("done", false);
-                    chunk.TsClrSet("value", JSValue.FromObject(jsArr));
-                    return JSValue.FromObject(JSPromise.Resolved(JSValue.FromObject(chunk)));
-                });
-                reader.DefineMethod("releaseLock", (_, _) => JSValue.Undefined);
-                reader.DefineMethod("cancel", (_, _) => JSValue.FromObject(JSPromise.Resolved(JSValue.Undefined)));
-                return JSValue.FromObject(reader);
-            });
-            stream.DefineMethod("cancel", (_, _) => JSValue.FromObject(JSPromise.Resolved(JSValue.Undefined)));
-            return JSValue.FromObject(stream);
+            if (_arriving == null && _body.Length == 0) return JSValue.Null;
+            return _stream = (_arriving ?? new BodyStream(new MemoryStream(_body), CancellationToken.None, () => JSValue.Undefined)).ToReadableStream();
         }
     }
 

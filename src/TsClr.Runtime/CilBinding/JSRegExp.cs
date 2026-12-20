@@ -160,6 +160,8 @@ public class JSRegExp : JSObject
     /// </summary>
     private static string TranslatePattern(string pattern)
     {
+        pattern = TranslateClasses(pattern);
+
         // Unicode property escapes: \p{Name} and \P{Name}
         // JS uses Unicode property names that .NET may not recognize.
         // Map common ones to .NET equivalents.
@@ -184,6 +186,36 @@ public class JSRegExp : JSObject
     /// With the u or v flag, \u{X} is a code point. .NET spells those of one UTF-16 unit \uXXXX;
     /// code points beyond that are left as they are.
     /// </summary>
+    /// <summary>
+    /// A [ in a character class is only a character in JavaScript; after a - .NET takes it for the start of a class to subtract.
+    /// [] matches nothing and [^] everything, where .NET takes the ] for a character of the class.
+    /// </summary>
+    private static string TranslateClasses(string pattern)
+    {
+        if (!pattern.Contains('[')) return pattern;
+        var result = new System.Text.StringBuilder(pattern.Length + 8);
+        var inClass = false;
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            var c = pattern[i];
+            if (c == '\\' && i + 1 < pattern.Length) result.Append(c).Append(pattern[++i]);
+            else if (inClass)
+            {
+                if (c == '[') result.Append('\\');
+                else if (c == ']') inClass = false;
+                result.Append(c);
+            }
+            else if (c == '[' && pattern.AsSpan(i + 1).StartsWith("]")) { result.Append("(?!)"); i++; }
+            else if (c == '[' && pattern.AsSpan(i + 1).StartsWith("^]")) { result.Append(@"[\s\S]"); i += 2; }
+            else
+            {
+                inClass = c == '[';
+                result.Append(c);
+            }
+        }
+        return result.ToString();
+    }
+
     private static string TranslateCodePoints(string pattern)
         => Regex.Replace(pattern, @"(?<!\\)((?:\\\\)*)\\u\{0*([0-9a-fA-F]{1,4})\}",
             match => match.Groups[1].Value + @"\u" + match.Groups[2].Value.PadLeft(4, '0'));

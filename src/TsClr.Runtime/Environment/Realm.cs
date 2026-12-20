@@ -29,6 +29,9 @@ public class Realm
     /// <summary>%AsyncGeneratorFunction.prototype%, the prototype of every async generator function</summary>
     public JSObject AsyncGeneratorFunctionPrototype { get; private set; } = null!;
 
+    /// <summary>Function.prototype[Symbol.hasInstance]; instanceof does not need to call it</summary>
+    internal JSObject OrdinaryHasInstance { get; private set; } = null!;
+
     /// <summary>What all generators inherit from, made when the first generator function is</summary>
     internal JSObject? GeneratorPrototype { get; set; }
     internal JSObject? AsyncGeneratorPrototype { get; set; }
@@ -61,6 +64,12 @@ public class Realm
         FunctionPrototype.Prototype = ObjectPrototype;
         // Function.prototype is not constructable — no .prototype property (ES §20.2.3)
         FunctionPrototype.GetProperties().Remove("prototype");
+        // §20.2.3.6: a class that has a Symbol.hasInstance of its own calls this one for the usual answer
+        OrdinaryHasInstance = new JSNativeFunction((thisArg, args) =>
+            JSValue.FromBool(thisArg.IsCallable && Operations.JSRuntime.OrdinaryHasInstance(args.Length > 0 ? args[0] : JSValue.Undefined, thisArg)),
+            "[Symbol.hasInstance]", 1);
+        FunctionPrototype.DefineOwnProperty(JSSymbol.HasInstance.PropertyKey, PropertyDescriptor.Data(JSValue.FromObject(OrdinaryHasInstance),
+            writable: false, enumerable: false, configurable: false));
 
         ArrayPrototype = Builtins.ArrayPrototype.Create();
         ArrayPrototype.Prototype = ObjectPrototype;
@@ -109,6 +118,8 @@ public class Realm
         // Map and Set iterate with entries() and values() respectively
         AliasSymbolIterator("Map", "entries");
         AliasSymbolIterator("Set", "values");
+        var searchParams = GlobalObject.TsClrGet("URLSearchParams").TsClrGet("prototype").AsObject();
+        searchParams.DefineMethod(JSSymbol.Iterator.PropertyKey, (thisArg, _) => Operations.JSRuntime.GetIterator(thisArg.TsClrGet("entries").Call(thisArg)), 0);
     }
 
     /// <summary>The prototype of a kind of function that has a constructor of its own, which is not a global (§27.4.3)</summary>
@@ -153,7 +164,8 @@ public class Realm
     // Global functions (eval, isNaN, parseInt, encodeURI, etc.) are now
     // handled by Globals.GlobalFunctions binding class via InstallBuiltins().
 
-    private static readonly HttpClient SharedHttpClient = new() { Timeout = TimeSpan.FromSeconds(30) };
+    // Node waits 300 s for the headers of a response: a language model can take a while to answer
+    private static readonly HttpClient SharedHttpClient = new() { Timeout = TimeSpan.FromSeconds(300) };
 
     private void InstallWebApis()
     {

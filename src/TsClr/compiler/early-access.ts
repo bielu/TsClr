@@ -158,7 +158,7 @@ class Analysis {
   private visitFunction(node: any, scope: Scope): void {
     this.memberName(node.name, scope);
     for (const decorator of ts.getDecorators(node) ?? []) this.visit(decorator.expression, scope);
-    const body = ts.bodyOf(node);
+    const body = ts.bodyOf(node as ts.Node);
     if (!body) return;
     const own = this.nested(scope, node);
     if (ts.isFunctionExpression(node) && node.name) this.declare(own, node.name.text, "other");

@@ -419,17 +419,10 @@ public class ObjectStatics : ICreatePrototype
         if (args.Length == 0) throw new JSTypeError("Object.fromEntries requires an iterable");
         var realm = Environment.Realm.Current;
         var obj = realm.CreateObject();
-        if (args[0].AsArray() is { } arr)
+        foreach (var entry in Operations.JSRuntime.Iterate(args[0]))
         {
-            for (var i = 0; i < arr.ArrayLength; i++)
-            {
-                var entry = arr.GetIndex(i);
-                if (entry.AsArray() is { ArrayLength: >= 2 } pair)
-                {
-                    var key = pair.GetIndex(0).ToStringJS();
-                    obj.TsClrSet(key, pair.GetIndex(1));
-                }
-            }
+            if (!entry.IsObject) throw new JSTypeError($"Iterator value {entry.ToStringJS()} is not an entry object");
+            obj.TsClrSet(entry.TsClrGet("0"), entry.TsClrGet("1"));
         }
         return obj;
     }

@@ -234,7 +234,8 @@ public class HttpServer : EventEmitter
 
     public JSValue Listen(JSValue[] args)
     {
-        var port = args.Length > 0 ? (int)args[0].ToNumber() : 3000;
+        var port = args.Length > 0 && !args[0].IsCallable ? (int)args[0].ToNumber() : 0;
+        if (port == 0) port = FreePort(); // HttpListener cannot choose one
         var hostname = args.Length > 1 && args[1].IsString ? args[1].ToStringJS() : "0.0.0.0";
         var callback = args.Length > 0 && args[^1].IsCallable ? args[^1] : JSValue.Undefined;
 
@@ -273,6 +274,13 @@ public class HttpServer : EventEmitter
         }
 
         return JSValue.FromObject(this);
+    }
+
+    private static int FreePort()
+    {
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
     }
 
     public JSValue Address()

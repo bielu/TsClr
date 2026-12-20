@@ -61,6 +61,8 @@ export interface IRImportBinding {
 
 /** The local name behind the default export of a CommonJS module: its module.exports */
 export const CJS_EXPORTS = "$cjs_module_exports";
+/** Holds `module` in a CommonJS module that declares a variable of that name */
+export const CJS_MODULE = "$cjs_module";
 
 export interface IRExport {
   kind: "Export";

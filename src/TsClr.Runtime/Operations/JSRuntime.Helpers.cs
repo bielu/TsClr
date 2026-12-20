@@ -640,7 +640,7 @@ public static partial class JSRuntime
         {
             var hasInstanceKey = CilBinding.JSSymbol.HasInstance.PropertyKey;
             var hasInstanceFn = constructor.TsClrGet(JSValue.FromSymbol(CilBinding.JSSymbol.HasInstance));
-            if (!hasInstanceFn.IsNullOrUndefined)
+            if (!hasInstanceFn.IsNullOrUndefined && !(hasInstanceFn.IsObject && ReferenceEquals(hasInstanceFn.AsObject(), Environment.Realm.Current.OrdinaryHasInstance)))
             {
                 if (!hasInstanceFn.IsCallable)
                     throw new CilBinding.JSTypeError("Right-hand side of 'instanceof' is not callable");
@@ -652,7 +652,12 @@ public static partial class JSRuntime
         if (!constructor.IsCallable)
             throw new CilBinding.JSTypeError("Right-hand side of 'instanceof' is not callable");
 
-        // OrdinaryHasInstance: Walk prototype chain
+        return OrdinaryHasInstance(obj, constructor);
+    }
+
+    /// <summary>Whether the prototype of a function is in the prototype chain of an object (ES §7.3.23)</summary>
+    internal static bool OrdinaryHasInstance(JSValue obj, JSValue constructor)
+    {
         if (!obj.IsObject) return false;
 
         var proto = constructor.TsClrGet("prototype");

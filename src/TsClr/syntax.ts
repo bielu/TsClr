@@ -74,15 +74,13 @@ export const isStringLiteralLike = (node: ast.Node): node is ast.StringLiteral |
   node.kind === SyntaxKind.StringLiteral || node.kind === SyntaxKind.NoSubstitutionTemplateLiteral;
 
 /**
- * The body of a function. For a function declaration with `@type` in its documentation comment TypeScript 7.1.2 answers
- * `body` with that type, which its table of children leaves out, although the body is there too.
+ * The body of a function. For a function, a method or an arrow function with `@type` in its documentation comment TypeScript 7.1.2 answers
+ * `body` with that type, or for an arrow function with the arrow, which its table of children leaves out, although the body is there too.
  */
-export function bodyOf(fn: ast.FunctionDeclaration): ast.Block | undefined;
-export function bodyOf(fn: ast.Node): ast.Node | undefined;
-export function bodyOf(fn: ast.Node): ast.Node | undefined {
-  const { body } = fn as { body?: ast.Node };
-  if (!body || isBlock(body) || !isFunctionDeclaration(fn)) return body;
-  return fn.forEachChild(child => isBlock(child) ? child : undefined);
+export function bodyOf<T extends ast.Node>(fn: T): T extends { body?: infer B } ? B : ast.Node | undefined {
+  let { body } = fn as { body?: ast.Node };
+  if (body && (isTypeNode(body) || body.kind === SyntaxKind.EqualsGreaterThanToken)) fn.forEachChild(child => { body = child; }); // the last child
+  return body as any;
 }
 
 /** A hole in an array; in an array pattern it is an element without a name, see bindsName */

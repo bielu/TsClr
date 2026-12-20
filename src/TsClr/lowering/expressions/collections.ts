@@ -283,7 +283,7 @@ export const arrayLiteralLowerer: ExpressionLowerer = {
 function mentionsName(fn: ts.FunctionExpression, name: string): boolean {
   const visit = (node: ts.Node): boolean =>
     (ts.isIdentifier(node) && node.text === name) || !!ts.forEachChild(node, visit);
-  return fn.parameters.some(visit) || visit(fn.body);
+  return fn.parameters.some(visit) || visit(ts.bodyOf(fn));
 }
 
 /**
@@ -311,7 +311,8 @@ export const functionExpressionLowerer: ExpressionLowerer = {
     const isGenerator = !!n.asteriskToken;
 
     // Detect strict mode BEFORE lowering body so inner functions inherit it
-    const hasOwnStrict = ts.isBlock(n.body) ? hasStrictDirective(n.body.statements) : false;
+    const ownBody = ts.bodyOf(n);
+    const hasOwnStrict = ts.isBlock(ownBody) ? hasStrictDirective(ownBody.statements) : false;
     const isStrict = ctx.isStrictContext || hasOwnStrict;
 
     // Temporarily set strict/generator context for body lowering
@@ -323,10 +324,10 @@ export const functionExpressionLowerer: ExpressionLowerer = {
     if (!ts.isArrowFunction(n)) ctx.isGeneratorContext = isGenerator;
 
     let body: IRStatement[] = [];
-    if (ts.isBlock(n.body)) {
-      body.push(...ctx.lowerStatements(n.body.statements));
+    if (ts.isBlock(ownBody)) {
+      body.push(...ctx.lowerStatements(ownBody.statements));
     } else {
-      body.push({ kind: "Return", value: ctx.lowerExpression(n.body) });
+      body.push({ kind: "Return", value: ctx.lowerExpression(ownBody) });
     }
     ctx.isStrictContext = prevStrict;
     ctx.isGeneratorContext = prevGenerator;

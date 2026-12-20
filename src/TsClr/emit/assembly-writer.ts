@@ -4,7 +4,7 @@
  */
 
 import type { IRModule, IRStatement, IRExpression, IRExport } from "../ir/nodes";
-import { callParts, CJS_EXPORTS, DYNAMIC } from "../ir/nodes";
+import { callParts, CJS_EXPORTS, CJS_MODULE, DYNAMIC } from "../ir/nodes";
 import { ILWriter, emitLinkedImport, emitNativeImport, escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, BOOTSTRAPPER, TSCLR_CONFIG } from "./constants";
 import { EmitState, expectedArgumentCount } from "./emit-state";
@@ -371,7 +371,7 @@ export class AssemblyWriter {
     this.s.w.emit(`.maxstack 4`);
     if (exp.local === CJS_EXPORTS) {
       // CommonJS: read module.exports at runtime
-      this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName("module")}`);
+      this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(this.s.moduleVarNames.has(CJS_MODULE) ? CJS_MODULE : "module")}`);
       this.s.w.emit(`ldstr "exports"`);
       this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
     } else if (this.s.importBindings.has(exp.local)) {

@@ -48,7 +48,7 @@ export function lowerClassMembers(
     const isStatic = !!(ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.StaticKeyword));
 
     if (ts.isConstructorDeclaration(member)) {
-      let body = member.body ? ctx.lowerStatements(member.body.statements) : [];
+      let body = ctx.lowerStatements(ts.bodyOf(member)?.statements ?? []);
       // Inject parameter property assignments: constructor(public x) → this.x = x
       const paramPropAssignments: IRStatement[] = [];
       for (const param of member.parameters) {
@@ -87,7 +87,7 @@ export function lowerClassMembers(
         : (member.name as any).text ?? member.name.getText();
       const isGen = !!member.asteriskToken;
       const isAsyncMethod = !!(ts.getModifiers(member)?.some((m: ts.Modifier) => m.kind === ts.SyntaxKind.AsyncKeyword));
-      let methodBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
+      let methodBody = ctx.lowerStatements(ts.bodyOf(member)?.statements ?? []);
       methodBody = wrapFunctionBody(methodBody, member.parameters, ctx, {
         isAsync: isAsyncMethod, isGenerator: isGen,
       });
@@ -107,7 +107,7 @@ export function lowerClassMembers(
       const memberName = ts.isPrivateIdentifier(member.name)
         ? manglePropertyName(member.name)
         : (member.name as any).text ?? member.name.getText();
-      let accBody = member.body ? ctx.lowerStatements(member.body.statements) : [];
+      let accBody = ctx.lowerStatements(ts.bodyOf(member)?.statements ?? []);
       if (!isGetter) accBody = ctx.injectParamDestructuring(member.parameters, accBody);
       const method: IRClassMethod = {
         name: (isGetter ? "$getter$" : "$setter$") + memberName,
