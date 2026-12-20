@@ -158,6 +158,15 @@ public class JSPromise : JSObject
         Tcs.TrySetException(new JSException(reason));
     }
 
+    /// <summary>Queues a continuation as a microtask once this promise has settled: what await needs, without the promise then returns</summary>
+    public void OnSettled(Action continuation)
+    {
+        var resume = AsyncContext.Bind(continuation);
+        void Queue() { if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(resume); else resume(); }
+        if (State == PromiseState.Pending) (_reactions ??= new()).Add(Queue);
+        else Queue();
+    }
+
     /// <summary>
     /// .then(onFulfilled, onRejected) — returns a new Promise.
     /// Callbacks are scheduled as microtasks.

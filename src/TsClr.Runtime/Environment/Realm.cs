@@ -27,6 +27,9 @@ public class Realm
     /// <summary>%AsyncGeneratorFunction.prototype%, the prototype of every async generator function</summary>
     public JSObject AsyncGeneratorFunctionPrototype { get; private set; } = null!;
 
+    /// <summary>What all generators inherit from, made when the first generator function is</summary>
+    internal JSObject? GeneratorPrototype { get; set; }
+
     private static Realm? _current;
     public static Realm Current => _current ?? throw new InvalidOperationException("No realm initialized");
 

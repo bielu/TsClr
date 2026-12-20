@@ -189,6 +189,45 @@ function regeneratorOutsideMethods(api: any, options: any, dirname: string): any
   return { ...plugin, visitor };
 }
 
+/**
+ * Babel puts its helpers for generators and async functions into every module as source text. Compiled they were slow and
+ * made up a large part of the output, so calls go to the runtime instead (Async/Regenerator.cs).
+ */
+function runtimeHelpers({ types: t }: any): any {
+  const inRuntime: Record<string, string> = { regenerator: "$runtime_regenerator", asyncToGenerator: "$runtime_asyncToGenerator" };
+  const call = (name: string, args: any[], count: number) => t.callExpression(t.identifier(`$runtime_${name}`),
+    Array.from({ length: count }, (_, i) => args[i] ?? t.unaryExpression("void", t.numericLiteral(0))));
+  // The methods of the context a generator's body is given, with their number of arguments
+  const ofContext: Record<string, [string, number]> = { a: ["generatorAbrupt", 2], f: ["generatorFinish", 1], d: ["generatorDelegate", 2] };
+  return {
+    pre(file: any) { file.set("helperGenerator", (name: string) => inRuntime[name] && t.identifier(inRuntime[name])); },
+    visitor: {
+      Program: {
+        exit(program: any) {
+          program.traverse({
+            CallExpression(path: any) {
+              const { callee, arguments: args } = path.node;
+              if (!t.isMemberExpression(callee) || !t.isCallExpression(callee.object)
+                || !t.isIdentifier(callee.object.callee, { name: inRuntime.regenerator })) return;
+              if (callee.property.name === "m") { path.replaceWith(call("generatorMark", args, 1)); return; }
+              const context = args[0].params[0]?.name;
+              if (context) path.get("arguments.0.body").traverse({
+                CallExpression(inner: any) {
+                  const member = inner.node.callee;
+                  if (!t.isMemberExpression(member) || !t.isIdentifier(member.object, { name: context })) return;
+                  const [name, count] = ofContext[member.property.name];
+                  inner.replaceWith(call(name, [member.object, ...Array.from({ length: count }, (_, i) => inner.node.arguments[i])], count + 1));
+                },
+              });
+              path.replaceWith(call("generatorWrap", args, 4));
+            },
+          });
+        },
+      },
+    },
+  };
+}
+
 /** Return the rewritten source, or the original when nothing needs rewriting. */
 export function lowerAsync(fileName: string, source: string): string {
   if (/\.d\.[cm]?ts$/.test(fileName)) return source;
@@ -234,6 +273,7 @@ function rewrite(fileName: string, source: string, lowersFunctions: boolean): st
       require.resolve("@babel/plugin-transform-async-generator-functions"),
       require.resolve("@babel/plugin-transform-async-to-generator"),
       regeneratorOutsideMethods,
+      runtimeHelpers,
     ],
   });
   return result.code;

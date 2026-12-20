@@ -430,6 +430,31 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         for (const arg of call.args) this.emit(arg);
         this.s.w.emit(`call ${JSV} ${JSRT}::GeneratorFunction(${JSV}, ${JSV}, ${JSV})`);
       },
+      // Babel's helpers for lowered generators and async functions, in C# (compiler/lower-async.ts)
+      "$runtime_generatorMark": () => {
+        for (const arg of call.args) this.emit(arg);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::Mark(${JSV})`);
+      },
+      "$runtime_generatorWrap": () => {
+        for (const arg of call.args) this.emit(arg);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::Wrap(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
+      },
+      "$runtime_generatorAbrupt": () => {
+        for (const arg of call.args) this.emit(arg);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::Abrupt(${JSV}, ${JSV}, ${JSV})`);
+      },
+      "$runtime_generatorFinish": () => {
+        for (const arg of call.args) this.emit(arg);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::FinishTry(${JSV}, ${JSV})`);
+      },
+      "$runtime_generatorDelegate": () => {
+        for (const arg of call.args) this.emit(arg);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::Delegate(${JSV}, ${JSV}, ${JSV})`);
+      },
+      "$runtime_asyncToGenerator": () => {
+        for (const arg of call.args) this.emit(arg);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::AsyncToGenerator(${JSV})`);
+      },
       "$runtime_throwTypeError": () => {
         this.emit(call.args[0]);
         this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
