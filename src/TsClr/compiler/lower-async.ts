@@ -306,14 +306,23 @@ function hasSuspendingPattern(babel: any, ast: any): boolean {
   return found;
 }
 
-/** Return the rewritten source, or the original when nothing needs rewriting. */
-export function lowerAsync(fileName: string, source: string): string {
-  if (/\.d\.[cm]?ts$/.test(fileName)) return source;
-  const lowersFunctions = ts.parsed(fileName, source, file => hasAsyncOrGenerator(file) ? "all" : hasLoopScopes(file) ? "loops" : undefined);
-  if (!lowersFunctions) return source;
+/** A file to rewrite; without `lowersFunctions` only its loops */
+export interface Rewrite { fileName: string; source: string; lowersFunctions: boolean }
 
-  return cached([rewriteVersion(), fileName, source], () => rewrite(fileName, source, lowersFunctions === "all"));
+/** Return the rewritten source, or the original when nothing needs rewriting. See lower-all.ts for many files. */
+export function lowerAsync(fileName: string, source: string): string {
+  const needed = neededRewrite(fileName, source);
+  return needed ? cached(rewriteInputs(needed), () => rewrite(needed)) : source;
 }
+
+export function neededRewrite(fileName: string, source: string): Rewrite | undefined {
+  if (/\.d\.[cm]?ts$/.test(fileName)) return undefined;
+  const lowersFunctions = ts.parsed(fileName, source, file => hasAsyncOrGenerator(file) || (hasLoopScopes(file) ? false : undefined));
+  return lowersFunctions === undefined ? undefined : { fileName, source, lowersFunctions };
+}
+
+/** What the result of a rewrite depends on, for the cache */
+export const rewriteInputs = ({ fileName, source }: Rewrite): string[] => [rewriteVersion(), fileName, source];
 
 /** What the result depends on besides the file: this module and the installed packages (Babel and its plugins) */
 let version: string | undefined;
@@ -324,7 +333,7 @@ function rewriteVersion(): string {
   return version = fs.readFileSync(__filename, "utf8") + fs.readFileSync(path.join(modules, ".package-lock.json"), "utf8");
 }
 
-function rewrite(fileName: string, source: string, lowersFunctions: boolean): string {
+export function rewrite({ fileName, source, lowersFunctions }: Rewrite): string {
   // Loaded lazily: Babel is only needed when the option is on.
   const babel = require("@babel/core");
   const options = {

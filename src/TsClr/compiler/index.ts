@@ -11,7 +11,7 @@ import { analyzeClosures } from "../lowering/closure-analyzer";
 import { CILEmitter, type EmitResult } from "../emit/emitter";
 import type { IRModule } from "../ir/nodes";
 import { checkEarlyAccess } from "./early-access";
-import { lowerAsync } from "./lower-async";
+import { lowerAll } from "./lower-all";
 import { NativeProgram } from "./native-program";
 import { linkModules, type ImportResolver } from "./link-modules";
 
@@ -112,19 +112,10 @@ export function compile(options: CompileOptions): CompileResult {
   const texts = new Map<string, string>();
   for (const inputFile of options.inputFiles) {
     if (!fs.existsSync(inputFile)) continue; // reported below
-    let text = fs.readFileSync(inputFile, "utf-8").replace(/^\uFEFF/, "");
-    text = timed("1 check early access", () => checkEarlyAccess(inputFile, text));
-    if (options.lowerAsync) {
-      const original = text;
-      try {
-        text = timed("1 lowerAsync: rewrite async functions (Babel)", () => lowerAsync(inputFile, original));
-      } catch (err: any) {
-        // Without the rewrite an await would block the thread, so there is no output worth having
-        throw new Error(`${inputFile}: async lowering failed: ${err.message}`, { cause: err });
-      }
-    }
-    texts.set(inputFile, text);
+    const text = fs.readFileSync(inputFile, "utf-8").replace(/^\uFEFF/, "");
+    texts.set(inputFile, timed("1 check early access", () => checkEarlyAccess(inputFile, text)));
   }
+  if (options.lowerAsync) timed("1 lowerAsync: rewrite async functions (Babel)", () => lowerAll(texts));
 
   const hasJsFiles = options.inputFiles.some(f => f.endsWith(".js"));
   // Relax strict mode for JS files
