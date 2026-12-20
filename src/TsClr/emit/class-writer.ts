@@ -213,6 +213,7 @@ export class ClassWriter {
       this.s.loadLocal("$obj");
       this.s.emitWrapObject();
       this.s.w.emit(`ret`);
+      this.s.emitReturnLabel();
     });
 
     // Write the method with header (deferred pattern)

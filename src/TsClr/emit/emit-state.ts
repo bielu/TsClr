@@ -380,9 +380,21 @@ export class EmitState {
     const parentWriter = this.w;
     const bodyWriter = new ILWriter();
     this.w = bodyWriter;
+    // A method is not inside the try statements of the one written before or around it, and has a return label of its own
+    const { tryDepth, finallyDepth, inFinallyRewrite, returnLabel } = this;
+    Object.assign(this, { tryDepth: 0, finallyDepth: 0, inFinallyRewrite: false, returnLabel: null });
     emitBody();
+    Object.assign(this, { tryDepth, finallyDepth, inFinallyRewrite, returnLabel });
     this.w = parentWriter;
     return { bodyLines: bodyWriter.toString().split("\n").filter(l => l.length > 0) };
+  }
+
+  /** Where a return inside a try statement, which has to use leave, goes */
+  emitReturnLabel(): void {
+    if (!this.returnLabel) return;
+    this.w.emit(`${this.returnLabel}:`);
+    this.loadLocal("$retval");
+    this.w.emit(`ret`);
   }
 
   /**

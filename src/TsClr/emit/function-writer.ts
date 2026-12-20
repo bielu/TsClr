@@ -507,7 +507,7 @@ export class FunctionWriter implements FunctionHandler {
         return;
       }
 
-      this.emitReturnLabel();
+      this.s.emitReturnLabel();
       this.s.emitLoadUndefined();
       this.s.w.emit(`ret`);
     }
@@ -525,14 +525,6 @@ export class FunctionWriter implements FunctionHandler {
     this.s.usesMappedArguments = saved.usesMappedArgs;
     this.s.constLocals = saved.constLocals;
     this.s.paramTDZVars = saved.paramTDZVars;
-  }
-
-  /** Where a return inside a try statement, which has to use leave, goes */
-  private emitReturnLabel(): void {
-    if (!this.s.returnLabel) return;
-    this.s.w.emit(`${this.s.returnLabel}:`);
-    this.s.loadLocal("$retval");
-    this.s.w.emit(`ret`);
   }
 
   /** Emit a $fast typed variant: takes float64 params, returns float64, no boxing */
@@ -617,13 +609,11 @@ export class FunctionWriter implements FunctionHandler {
       }
 
       // Emit body normally — type-aware locals handle the rest
-      this.s.tryDepth = 0; // what the function before this one left
-      this.s.returnLabel = null;
       for (const stmt of fn.body) {
         this.s.statements.emit(stmt);
       }
 
-      this.emitReturnLabel();
+      this.s.emitReturnLabel();
       this.s.emitLoadUndefined();
       this.s.w.emit(`ret`);
 
