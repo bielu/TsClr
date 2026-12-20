@@ -303,6 +303,32 @@ console.log(URL.canParse("http://a"), URL.canParse("nope"), URL.canParse("/x", "
     expect(out.trim().split("\n").map(l => l.trim())).toEqual(["test://item  null", "test://item?b#c  null", "http://a.b/ / http://a.b", "true false true null http://a/x"]);
   });
 
+  it("bodies: clone, bytes, a stream that is sent, and a response that is dropped", async () => {
+    const out = await compileAndRun(`
+import { createServer } from "node:http";
+import { once } from "node:events";
+(async () => {
+  const given = new Response("h\u00e9", { status: 202, headers: { q: "1" } });
+  const copy = given.clone();
+  console.log(copy.status, copy.headers.get("q"), await copy.text(), (await given.bytes()).length);
+  try { given.clone(); } catch (e: any) { console.log(e.name); }
+  const server = createServer(async (req: any, res: any) => {
+    let body = ""; for await (const chunk of req) body += chunk;
+    if (req.url === "/drop") { res.on("close", () => console.log("closed")); res.destroy(); return; }
+    res.end("got " + body);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + server.address().port;
+  const body = new ReadableStream({ start(c: any) { c.enqueue(new TextEncoder().encode("in ")); c.enqueue(new TextEncoder().encode("pieces")); c.close(); } });
+  console.log(await (await fetch(url, { method: "POST", body, duplex: "half" } as any)).text());
+  console.log(await fetch(url + "/drop").then(r => r.text()).then(t => "ended" + t, () => "ended"));
+  server.close(() => process.exit(0));
+})();
+`, "test.ts", {}, { lowerAsync: true });
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["202 1 h\u00e9 3", "TypeError", "got in pieces", "closed", "ended"]);
+  });
+
   it("typed arrays move, copy and search as in Node", async () => {
     const out = await compileAndRun(`
 const a = Uint8Array.of(1, 2, 3, 4, 5, 3);
