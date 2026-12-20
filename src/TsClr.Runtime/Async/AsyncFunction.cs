@@ -13,13 +13,32 @@ public static class AsyncFunction
 
     /// <summary>What await gives once the promise has settled: its value, or its reason as an exception</summary>
     public static JSValue Result(JSPromise promise) => promise.State == JSPromise.PromiseState.Rejected
-        ? throw new JSException(promise.ResultValue ?? JSValue.Undefined)
+        ? throw ToThrow(promise.ResultValue ?? JSValue.Undefined)
         : promise.ResultValue ?? JSValue.Undefined;
+
+    /// <summary>Any exception, in a variable of the compiled code until its finally block has run</summary>
+    private sealed class CaughtException(Exception exception) : JSObject
+    {
+        public Exception Exception => exception;
+    }
+
+    public static JSValue Caught(Exception exception) => JSValue.FromObject(new CaughtException(exception));
+
+    public static JSValue Rethrow(JSValue caught)
+    {
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(((CaughtException)caught.AsObject()).Exception);
+        return JSValue.Undefined;
+    }
+
+    private static Exception ToThrow(JSValue reason) =>
+        reason.IsObject && reason.AsObject() is CaughtException caught ? caught.Exception : new JSException(reason);
 
     /// <summary>Ends an async function that threw</summary>
     public static void Fail(JSPromise promise, Exception exception)
     {
         if (exception is JSException thrown) promise.Reject(thrown.ErrorValue);
+        // return() of the generator around the body of a loop: the loop, which awaits the body, throws it on
+        else if (exception is Operations.GeneratorReturnException) promise.Reject(Caught(exception));
         // Not a JavaScript error but a fault of the program or the runtime: nobody looks at the task, so it must not end there
         else if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(() => System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(exception));
         else System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(exception);

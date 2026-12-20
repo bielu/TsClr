@@ -223,6 +223,8 @@ export interface IRTryCatchFinally {
   kind: "TryCatchFinally";
   tryBlock: IRStatement[];
   catchParam: string | null;
+  /** The variable gets any .NET exception, in a wrapper for $runtime_rethrow */
+  catchesAny?: boolean;
   catchBlock: IRStatement[] | null;
   finallyBlock: IRStatement[] | null;
   loc?: SourceLocation;

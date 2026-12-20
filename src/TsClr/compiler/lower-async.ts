@@ -1,6 +1,6 @@
 /**
- * Optional pre-pass: rewrite async and generator functions into state machines
- * with Babel, so that `await` suspends its caller instead of blocking it.
+ * Optional pre-pass: prepare async and generator functions with Babel for .NET, which suspends their methods itself
+ * (runtime async), so that `await` suspends its caller instead of blocking it.
  *
  * Only files that contain such functions are rewritten, and those where a loop needs
  * its variables renamed or copied per iteration. A rewritten file loses its type
@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as ts from "typescript";
 import { cached } from "./text-cache";
-import { RUNTIME_ASYNC } from "../emit/constants";
+import { RUNTIME_ASYNC, RUNTIME_GENERATOR, RUNTIME_ASYNC_GENERATOR, ANY_ERROR } from "../emit/constants";
 
 function hasAsyncOrGenerator(sourceFile: ts.SourceFile): boolean {
   const visit = (node: ts.Node): boolean => {
@@ -67,27 +67,8 @@ function hasLoopScopes(sourceFile: ts.SourceFile): boolean {
 }
 
 /**
- * Babel's spread transform, leaving `super(...args)` alone: it refuses to rewrite
- * that without also rewriting classes, and a constructor is never a generator.
- */
-function spreadOutsideSuper(api: any, options: any): any {
-  const plugin = require("@babel/plugin-transform-spread").default(api, options);
-  const visitCall = plugin.visitor.CallExpression;
-  return {
-    ...plugin,
-    visitor: {
-      ...plugin.visitor,
-      CallExpression(this: unknown, path: any, state: unknown) {
-        if (!path.get("callee").isSuper()) visitCall.call(this, path, state);
-      },
-    },
-  };
-}
-
-/**
- * A generator function becomes a plain function, with a prototype made by Babel's helper, of which each module has its
- * own copy; an async one does not even get that. This gives it the prototype of its kind (`f instanceof GeneratorFunction`
- * also holds across modules, `f.constructor.name`) by passing it through a runtime helper. Methods are left alone.
+ * A generator function becomes a plain function. This gives it the prototype of its kind (`f instanceof GeneratorFunction`,
+ * `f.constructor.name`) and its objects theirs, by passing it through a runtime helper. Methods are left alone.
  */
 function tagGenerators({ types: t }: any): any {
   const seen = new WeakSet<object>();
@@ -126,132 +107,30 @@ function tagGenerators({ types: t }: any): any {
   };
 }
 
-/**
- * A class declared in an async or generator function becomes a variable, which regenerator keeps from one step to the
- * next: it leaves a declaration inside the step that contains it, where the steps after an await or yield do not see it.
- */
-function hoistClasses({ types: t }: any): any {
-  return {
-    visitor: {
-      Program(program: any) {
-        program.traverse({
-          ClassDeclaration(path: any) {
-            const fn = path.getFunctionParent()?.node;
-            if (!fn || (!fn.async && !fn.generator) || !path.node.id) return;
-            const { node } = path;
-            path.replaceWith(t.variableDeclaration("let", [t.variableDeclarator(t.cloneNode(node.id), t.toExpression(node))]));
-          },
-        });
-      },
-    },
-  };
-}
-
-/**
- * regenerator expects that classes and object methods were compiled away before it runs. It leaves functions inside the one
- * it rewrites alone, but not methods: it moves their variables out to the surrounding function, where every call shares them
- * (Babel's own `var _this = this` included). Methods are complete by then, so a marker stands in for each body meanwhile.
- * The bodies go back by marker, not by node: regenerator copies some of the nodes it moves.
- */
-function regeneratorOutsideMethods(api: any, options: any, dirname: string): any {
-  const plugin = require("@babel/plugin-transform-regenerator").default(api, options, dirname);
-  const { types: t } = api;
-  const shielded = (rewrite: (this: unknown, path: any, state: unknown) => void) => function (this: unknown, path: any, state: unknown): void {
-    if (!path.isFunction() || (!path.node.async && !path.node.generator)) return rewrite.call(this, path, state);
-    const bodies = new Map<string, { body: any; used: boolean }>();
-    const marker = (body: any): any => {
-      const name = `$method_body_${bodies.size}`;
-      bodies.set(name, { body, used: false });
-      return t.expressionStatement(t.stringLiteral(name));
-    };
-    path.get("body").traverse({
-      Function(inner: any) {
-        if (inner.isMethod()) inner.node.body = t.blockStatement([marker(inner.node.body)]);
-        else inner.skip();
-      },
-      StaticBlock(inner: any) { inner.node.body = [marker(inner.node.body)]; },
-    });
-    rewrite.call(this, path, state);
-    if (bodies.size === 0) return;
-    t.traverseFast(path.node, (node: any) => {
-      if (!t.isMethod(node) && !t.isStaticBlock(node)) return;
-      const [statement] = t.isStaticBlock(node) ? node.body : node.body.body;
-      const hidden = t.isExpressionStatement(statement) && t.isStringLiteral(statement.expression) ? bodies.get(statement.expression.value) : undefined;
-      if (!hidden) return;
-      node.body = !hidden.used ? hidden.body : Array.isArray(hidden.body) ? hidden.body.map((s: any) => t.cloneNode(s)) : t.cloneNode(hidden.body);
-      hidden.used = true;
-    });
-    for (const [name, { used }] of bodies) if (!used) throw new Error(`The body of a method was lost while lowering an async function (${name})`);
-  };
-  const visitor: Record<string, any> = {};
-  for (const [type, handlers] of Object.entries<any>(plugin.visitor)) {
-    visitor[type] = handlers?.exit ? { ...handlers, exit: [].concat(handlers.exit).map(shielded) } : handlers;
-  }
-  return { ...plugin, visitor };
-}
-
-/**
- * Babel puts its helpers for generators and async functions into every module as source text. Compiled they were slow and
- * made up a large part of the output, so calls go to the runtime instead (Async/Regenerator.cs).
- */
-function runtimeHelpers({ types: t }: any): any {
-  const inRuntime: Record<string, string> = { regenerator: "$runtime_regenerator", asyncToGenerator: "$runtime_asyncToGenerator" };
-  const call = (name: string, args: any[], count: number) => t.callExpression(t.identifier(`$runtime_${name}`),
-    Array.from({ length: count }, (_, i) => args[i] ?? t.unaryExpression("void", t.numericLiteral(0))));
-  // The methods of the context a generator's body is given, with their number of arguments
-  const ofContext: Record<string, [string, number]> = { a: ["generatorAbrupt", 2], f: ["generatorFinish", 1], d: ["generatorDelegate", 2] };
-  return {
-    pre(file: any) { file.set("helperGenerator", (name: string) => inRuntime[name] && t.identifier(inRuntime[name])); },
-    visitor: {
-      Program: {
-        exit(program: any) {
-          program.traverse({
-            CallExpression(path: any) {
-              const { callee, arguments: args } = path.node;
-              if (!t.isMemberExpression(callee) || !t.isCallExpression(callee.object)
-                || !t.isIdentifier(callee.object.callee, { name: inRuntime.regenerator })) return;
-              if (callee.property.name === "m") { path.replaceWith(call("generatorMark", args, 1)); return; }
-              const context = args[0].params[0]?.name;
-              if (context) path.get("arguments.0.body").traverse({
-                CallExpression(inner: any) {
-                  const member = inner.node.callee;
-                  if (!t.isMemberExpression(member) || !t.isIdentifier(member.object, { name: context })) return;
-                  const [name, count] = ofContext[member.property.name];
-                  inner.replaceWith(call(name, [member.object, ...Array.from({ length: count }, (_, i) => inner.node.arguments[i])], count + 1));
-                },
-              });
-              path.replaceWith(call("generatorWrap", args, 4));
-            },
-          });
-        },
-      },
-    },
-  };
-}
-
-/** Whether a node contains an await of the same function, also one that has become a call */
-function hasAwait({ types: t }: any, node: any): boolean {
+/** Whether a node contains an await or yield of the same function, also one that has become a call */
+function suspends({ types: t }: any, node: any): boolean {
   if (!node) return false;
-  if (t.isCallExpression(node) && t.isIdentifier(node.callee) && node.callee.name.startsWith("$runtime_await")) return true;
-  if (t.isAwaitExpression(node) || t.isForOfStatement(node, { await: true })) return true;
+  if (t.isCallExpression(node) && t.isIdentifier(node.callee) && /^\$runtime_(await|yield)/.test(node.callee.name)) return true;
+  if (t.isAwaitExpression(node) || t.isYieldExpression(node) || t.isForOfStatement(node, { await: true })) return true;
   return (t.VISITOR_KEYS[node.type] ?? []).some((key: string) => [].concat(node[key] ?? []).some((child: any) => {
     if (!child) return false;
-    if (!t.isFunction(child)) return hasAwait({ types: t }, child);
-    return child.computed && hasAwait({ types: t }, child.key); // the name of a method belongs to the function around it
+    if (!t.isFunction(child)) return suspends({ types: t }, child);
+    return child.computed && suspends({ types: t }, child.key); // the name of a method belongs to the function around it
   }));
 }
 
 /**
- * .NET cannot suspend a method inside a catch or finally block. This moves a block with an await out of the statement:
+ * .NET cannot suspend a method inside a catch or finally block. This moves a block with an await or yield out of the statement:
  * the handler only notes how the try block ended, and the code runs after it. `for await` becomes a loop with a finally.
+ * The exception is noted as it is, because return() of a generator is one that only its finally blocks see.
  */
 function awaitOutsideHandlers({ types: t }: any): any {
   const set = (id: any, to: any) => t.expressionStatement(t.assignmentExpression("=", t.cloneNode(id), to));
   const declare = (...variables: [any, any?][]) => t.variableDeclaration("let", variables.map(([id, init]) => t.variableDeclarator(id, init && t.cloneNode(init))));
   const forAwait = require("@babel/plugin-transform-async-generator-functions/lib/for-await.js").default;
 
-  const expandForAwait = (path: any, file: any): void => {
-    const build = forAwait(path, { getAsyncIterator: file.addHelper("asyncIterator") });
+  const expandForAwait = (path: any): void => {
+    const build = forAwait(path, { getAsyncIterator: t.identifier("$runtime_asyncIterator") });
     path.ensureBlock();
     build.loop.body.body.push(build.declar, t.blockStatement(path.node.body.body));
     (build.replaceParent ? path.parentPath : path).replaceWithMultiple(build.node);
@@ -271,7 +150,7 @@ function awaitOutsideHandlers({ types: t }: any): any {
 
   const moveFinally = (path: any): void => {
     const { block, handler, finalizer } = path.node;
-    const how = path.scope.generateUidIdentifier("how"), value = path.scope.generateUidIdentifier("value"), thrown = path.scope.generateUidIdentifier("e");
+    const how = path.scope.generateUidIdentifier("how"), value = path.scope.generateUidIdentifier("value"), thrown = t.identifier(ANY_ERROR);
     const end = path.scope.generateUidIdentifier("end");
     // How the try block can end besides falling through: the statements to run after the finally block, numbered from 2
     const exits: any[] = [];
@@ -302,7 +181,7 @@ function awaitOutsideHandlers({ types: t }: any): any {
       declare([how, t.numericLiteral(0)], [value]),
       t.labeledStatement(end, t.tryStatement(tried, t.catchClause(thrown, t.blockStatement([set(how, t.numericLiteral(1)), set(value, t.cloneNode(thrown))])))),
       finalizer,
-      t.ifStatement(t.binaryExpression("===", t.cloneNode(how), t.numericLiteral(1)), t.throwStatement(t.cloneNode(value))),
+      t.ifStatement(t.binaryExpression("===", t.cloneNode(how), t.numericLiteral(1)), t.expressionStatement(t.callExpression(t.identifier("$runtime_rethrow"), [t.cloneNode(value)]))),
       ...exits.map((exit, i) => t.ifStatement(t.binaryExpression("===", t.cloneNode(how), t.numericLiteral(i + 2)), exit)),
     ]));
   };
@@ -310,18 +189,22 @@ function awaitOutsideHandlers({ types: t }: any): any {
   return {
     visitor: {
       // Before block scoping, which has to see the loops and jumps made here
-      Program(program: any, state: any) {
+      Program(program: any) {
         let changed = false;
         program.traverse({
           Function(fn: any) {
-            if (!fn.node.async || fn.node.generator || !t.isBlockStatement(fn.node.body)) return;
+            if ((!fn.node.async && !fn.node.generator) || !t.isBlockStatement(fn.node.body)) return;
             const own = { Function(inner: any) { inner.skip(); } };
-            fn.get("body").traverse({ ...own, ForOfStatement(path: any) { if (path.node.await) { changed = true; expandForAwait(path, state.file); } } });
+            // An async generator awaits what it returns, inside the try statements around the return
+            if (fn.node.async && fn.node.generator) fn.get("body").traverse({ ...own, ReturnStatement({ node }: any) {
+              if (node.argument) node.argument = t.awaitExpression(node.argument);
+            } });
+            fn.get("body").traverse({ ...own, ForOfStatement(path: any) { if (path.node.await) { changed = true; expandForAwait(path); } } });
             // Inner statements last: moving one out of its handler can leave it in that of an outer one
             fn.get("body").traverse({ ...own, TryStatement(path: any) {
               const { handler, finalizer } = path.node;
-              if (hasAwait({ types: t }, finalizer)) { changed = true; moveFinally(path); } // visited again, for its catch
-              else if (hasAwait({ types: t }, handler)) { changed = true; moveCatch(path); }
+              if (suspends({ types: t }, finalizer)) { changed = true; moveFinally(path); } // visited again, for its catch
+              else if (suspends({ types: t }, handler)) { changed = true; moveCatch(path); }
             } });
           },
         });
@@ -332,30 +215,20 @@ function awaitOutsideHandlers({ types: t }: any): any {
 }
 
 /**
- * Leaves an async function to .NET, which suspends a method by itself (runtime async): it becomes a plain function with a
- * directive that the emitter knows, and its awaits become calls. .NET has nothing for generators, so those stay for Babel.
+ * Leaves async and generator functions to .NET, which suspends a method by itself (runtime async): each becomes a plain
+ * function with a directive that the emitter knows (emit/function-writer.ts), and its awaits and yields become calls.
  */
 function leaveToRuntime({ types: t }: any): any {
-  const canSuspend = (path: any): boolean => {
-    let possible = true;
-    path.get("body").traverse({
-      Function(inner: any) { inner.skip(); },
-      ForOfStatement(loop: any) { if (loop.node.await) { possible = false; loop.stop(); } },
-      AwaitExpression(awaiting: any) {
-        for (let p = awaiting; p !== path; p = p.parentPath) {
-          if (p.isCatchClause() || (p.key === "finalizer" && p.parentPath.isTryStatement())) { possible = false; awaiting.stop(); return; }
-        }
-      },
-    });
-    return possible;
-  };
-  // Block scoping moves a loop body that makes closures into an async function _loop and awaits each call. JavaScript has no
-  // await there, so a body without one becomes a plain function, and after another the loop goes on in the same tick.
+  const call = (name: string, ...args: any[]) => t.callExpression(t.identifier(`$runtime_${name}`), args);
+  const inOneFunction = { Function(inner: any) { inner.skipKey("params"); inner.skipKey("body"); } };
+  // Block scoping moves a loop body that makes closures into a function _loop of the same kind, and awaits or delegates to
+  // each call. JavaScript has nothing there, so a body that never suspends becomes a plain function; another one becomes an
+  // async function that yields for the generator around it, after which the loop goes on in the same tick.
   let namesInSource = new Set<string>();
-  const callsLoopBody = (awaiting: any): any => {
-    const callee = awaiting.node.argument.callee;
+  const loopBody = (path: any): any => {
+    const callee = path.node.argument?.callee;
     if (!t.isIdentifier(callee) || !/^_loop\d*$/.test(callee.name) || namesInSource.has(callee.name)) return null;
-    const body = awaiting.scope.getBinding(callee.name)?.path.get("init");
+    const body = path.scope.getBinding(callee.name)?.path.get("init");
     return body?.isFunctionExpression() ? body : null;
   };
   return {
@@ -365,33 +238,72 @@ function leaveToRuntime({ types: t }: any): any {
         // After block scoping, which makes functions of loop bodies and has to see what is async
         exit(program: any) {
           program.scope.crawl(); // for the bindings block scoping made
+          const loopBodies = new Set<object>();
+          const callLoopBody = (path: any): void => {
+            const body = loopBody(path);
+            if (!body) return;
+            const suspended = suspends({ types: t }, body.node.body);
+            if (suspended) loopBodies.add(body.node);
+            body.node.async = suspended;
+            body.node.generator = false;
+            path.replaceWith(suspended ? call("awaitLoop", path.node.argument) : path.node.argument);
+          };
           program.traverse({
-            AwaitExpression: {
-              exit(awaiting: any) {
-                const body = callsLoopBody(awaiting);
-                if (!body) return;
-                if (hasAwait({ types: t }, body.node.body)) { awaiting.replaceWith(t.callExpression(t.identifier("$runtime_awaitLoop"), [awaiting.node.argument])); return; }
-                body.node.async = false;
-                awaiting.replaceWith(awaiting.node.argument);
-              },
-            },
+            AwaitExpression: { exit: callLoopBody },
+            YieldExpression: { exit(path: any) { if (path.node.delegate) callLoopBody(path); } },
           });
+
           const functions: any[] = [];
-          program.traverse({ Function(path: any) { if (path.node.async && !path.node.generator && canSuspend(path)) functions.push(path); } });
+          program.traverse({ Function(path: any) { if (path.node.async || path.node.generator) functions.push(path); } });
+          const kinds = new Map<object, { async: boolean; generator: boolean }>(functions.map(({ node }) => [node, { async: node.async, generator: node.generator }]));
           for (const path of functions) {
+            const { node } = path;
+            let owner = path;
+            while (loopBodies.has(owner.node)) owner = owner.getFunctionParent();
+            const ofOwner = kinds.get(owner.node)!;
+            const suffix = ofOwner.async ? "Async" : "";
+            // A loop body gets the generator from a variable
+            const generator = (): any[] => {
+              if (owner === path) return [];
+              let name = owner.getData("generator");
+              if (!name) {
+                name = owner.scope.generateUid("generator");
+                owner.setData("generator", name);
+                owner.node.body.body.unshift(t.variableDeclaration("const", [t.variableDeclarator(t.identifier(name), call("currentGenerator"))]));
+              }
+              return [t.identifier(name)];
+            };
             path.traverse({
-              Function(inner: any) { inner.skip(); },
-              AwaitExpression: { exit(awaiting: any) { awaiting.replaceWith(t.callExpression(t.identifier("$runtime_await"), [awaiting.node.argument])); } },
+              ...inOneFunction,
+              AwaitExpression: { exit(inner: any) { inner.replaceWith(call("await", inner.node.argument)); } },
+              // Its caller gets a promise or a generator, so the type checker must not take this for the type of a call
+              ReturnStatement(inner: any) { if (inner.node.argument) inner.node.argument = call("returned", inner.node.argument); },
+              YieldExpression: {
+                exit(inner: any) {
+                  const value = inner.node.argument ?? t.unaryExpression("void", t.numericLiteral(0));
+                  if (inner.node.delegate) inner.replaceWith(call("yieldAll" + suffix, value, ...generator()));
+                  else inner.replaceWith(call("yield" + suffix, ofOwner.async ? call("await", value) : value, ...generator()));
+                },
+              },
             });
-            path.node.async = false;
-            if (!t.isBlockStatement(path.node.body)) path.node.body = t.blockStatement([t.returnStatement(path.node.body)]);
-            path.node.expression = false;
-            path.node.body.directives.push(t.directive(t.directiveLiteral(RUNTIME_ASYNC)));
+            const kind = kinds.get(node)!;
+            node.async = node.generator = false;
+            if (!t.isBlockStatement(node.body)) node.body = t.blockStatement([t.returnStatement(call("returned", node.body))]);
+            node.expression = false;
+            node.body.directives.push(t.directive(t.directiveLiteral(!kind.generator ? RUNTIME_ASYNC : kind.async ? RUNTIME_ASYNC_GENERATOR : RUNTIME_GENERATOR)));
           }
         },
       },
     },
   };
+}
+
+/** Whether an await or yield stands in the pattern of a destructuring assignment, which the compiler makes a function of its own */
+function hasSuspendingPattern(babel: any, ast: any): boolean {
+  const { types: t } = babel;
+  let found = false;
+  t.traverseFast(ast, (node: any) => { found ||= t.isAssignmentExpression(node) && t.isPattern(node.left) && suspends({ types: t }, node.left); });
+  return found;
 }
 
 /** Return the rewritten source, or the original when nothing needs rewriting. */
@@ -416,31 +328,14 @@ function rewriteVersion(): string {
 function rewrite(fileName: string, source: string, lowersFunctions: boolean): string {
   // Loaded lazily: Babel is only needed when the option is on.
   const babel = require("@babel/core");
-  const common = { filename: fileName, babelrc: false, configFile: false, sourceType: "unambiguous" };
-  const { code } = babel.transformSync(source, {
-    ...common,
+  const options = {
+    filename: fileName, babelrc: false, configFile: false, sourceType: "unambiguous",
     presets: [[require.resolve("@babel/preset-typescript"), { allowDeclareFields: true }]],
-    plugins: [...(lowersFunctions ? [hoistClasses, tagGenerators, awaitOutsideHandlers, leaveToRuntime] : []), require.resolve("@babel/plugin-transform-block-scoping")],
-  });
-  // What .NET cannot suspend, Babel turns into a state machine
-  if (!lowersFunctions || !hasAsyncOrGenerator(ts.createSourceFile("lowered.js", code, ts.ScriptTarget.Latest, false))) return code;
-  return babel.transformSync(code, {
-    ...common,
-    plugins: [
-      // regenerator cannot rewrite these when they appear in a generator body
-      require.resolve("@babel/plugin-transform-optional-chaining"),
-      require.resolve("@babel/plugin-transform-nullish-coalescing-operator"),
-      require.resolve("@babel/plugin-transform-logical-assignment-operators"),
-      require.resolve("@babel/plugin-transform-for-of"),
-      require.resolve("@babel/plugin-transform-destructuring"),
-      require.resolve("@babel/plugin-transform-object-rest-spread"),
-      require.resolve("@babel/plugin-transform-optional-catch-binding"),
-      require.resolve("@babel/plugin-transform-template-literals"),
-      spreadOutsideSuper,
-      require.resolve("@babel/plugin-transform-async-generator-functions"),
-      require.resolve("@babel/plugin-transform-async-to-generator"),
-      regeneratorOutsideMethods,
-      runtimeHelpers,
-    ],
+  };
+  const ast = babel.parseSync(source, options);
+  const destructuring = lowersFunctions && hasSuspendingPattern(babel, ast) ? [require.resolve("@babel/plugin-transform-destructuring")] : [];
+  return babel.transformFromAstSync(ast, source, {
+    ...options,
+    plugins: [...(lowersFunctions ? [tagGenerators, awaitOutsideHandlers, ...destructuring, leaveToRuntime] : []), require.resolve("@babel/plugin-transform-block-scoping")],
   }).code;
 }

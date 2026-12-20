@@ -29,7 +29,7 @@ function lowerNestedObjectDestructuring(
   stmts.push({ kind: "VarDecl", name: tmp, declKind, strategy: DYNAMIC, init: source });
   for (const prop of pattern.elements) {
     if (ts.isOmittedExpression(prop)) continue;
-    const key = prop.propertyName ? prop.propertyName.getText() : (prop.name as ts.Identifier).text;
+    const key = prop.propertyName ? ((prop.propertyName as ts.Identifier).text ?? prop.propertyName.getText()) : (prop.name as ts.Identifier).text;
     const propAccess: IRExpression = {
       kind: "PropertyAccess", strategy: DYNAMIC,
       object: { kind: "Identifier", name: tmp, binding: "local", strategy: DYNAMIC },
@@ -98,7 +98,7 @@ export function lowerObjectDestructuringFromIdent(
       namedKeyExprs.push({ kind: "Identifier", name: keyTmp, binding: "local", strategy: DYNAMIC });
     } else {
       const propName = el.propertyName
-        ? (ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.propertyName.getText())
+        ? ((el.propertyName as ts.Identifier).text ?? el.propertyName.getText())
         : (ts.isIdentifier(el.name) ? el.name.text : el.name.getText());
       namedKeyExprs.push({ kind: "Literal", value: propName, strategy: DYNAMIC });
     }
@@ -148,7 +148,7 @@ export function lowerObjectDestructuringFromIdent(
       };
     } else {
       const propName = el.propertyName
-        ? (ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.propertyName.getText())
+        ? ((el.propertyName as ts.Identifier).text ?? el.propertyName.getText())
         : (ts.isIdentifier(el.name) ? el.name.text : el.name.getText());
 
       access = {

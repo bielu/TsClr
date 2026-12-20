@@ -115,6 +115,7 @@ export function compile(options: CompileOptions): CompileResult {
     strict: !hasJsFiles, // Relax strict mode for JS files
     // Without it TypeScript collapses number | null to number, and a nullable value is then emitted as a double (null read as 0)
     strictNullChecks: true,
+    noUncheckedIndexedAccess: true, // past the end of an array is undefined, not a number
     noEmit: true,
     skipLibCheck: true,
     allowJs: true,

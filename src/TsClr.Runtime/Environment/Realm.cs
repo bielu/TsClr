@@ -29,6 +29,7 @@ public class Realm
 
     /// <summary>What all generators inherit from, made when the first generator function is</summary>
     internal JSObject? GeneratorPrototype { get; set; }
+    internal JSObject? AsyncGeneratorPrototype { get; set; }
 
     private static Realm? _current;
     public static Realm Current => _current ?? throw new InvalidOperationException("No realm initialized");

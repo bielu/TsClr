@@ -6,7 +6,7 @@
 import type { IRExpression, IRParam, IRFunctionDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, LOOP_BODY, GENERATOR_HELPERS, MODULE_RESOLVER } from "./constants";
+import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, LOOP_BODY, GENERATOR_HELPERS, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, AWAIT_AWAITER, MODULE_RESOLVER } from "./constants";
 import { EmitState, type ExpressionHandler, expectedArgumentCount } from "./emit-state";
 import type { ExpressionEmitContext } from "./expression-emit-context";
 import { OperatorEmitter } from "./expressions/operator-emitter";
@@ -334,7 +334,95 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
 
   /** .NET can only suspend a method marked for it; elsewhere an await would give a wrong program */
   private requireRuntimeAsync(): void {
-    if (!this.s.inRuntimeAsync) throw new Error(`await outside a runtime async function (in ${this.s.currentFunctionName})`);
+    if (!this.s.suspendedResultClass) throw new Error(`await or yield outside a function that can be suspended (in ${this.s.currentFunctionName})`);
+  }
+
+  /** Waits for the promise on the stack, which leaves its value there or throws its reason */
+  private emitAwaitPromise(): void {
+    this.s.w.emit(`dup`);
+    this.s.w.emit(`call void ${AWAIT_AWAITER}<class ${JSPROMISE}>(!!0)`);
+    this.s.w.emit(`call ${JSV} ${ASYNC_FUNCTION}::Result(class ${JSPROMISE})`);
+  }
+
+  /** Emits what loads the generator: the argument of its body, or the variable that a loop body inside it was given */
+  private prepareGenerator(variable: IRExpression | undefined, generatorClass: string): () => void {
+    this.requireRuntimeAsync();
+    if (!variable) return () => this.s.w.emit("ldarg.2");
+    const local = "$generator_" + this.s.w.newLabel("");
+    this.s.addLocal(local, `class ${generatorClass}`);
+    this.emit(variable);
+    this.s.w.emit(`call class ${GENERATOR_BASE} ${GENERATOR_BASE}::From(${JSV})`);
+    this.s.w.emit(`castclass ${generatorClass}`);
+    this.s.storeLocal(local);
+    return () => this.s.loadLocal(local);
+  }
+
+  /** After a value was handed out by an async generator: wait for the next request, and for the value of a return() */
+  private emitAsyncSuspension(load: () => void): void {
+    const resumed = this.s.w.newLabel("YIELD_RESUMED"), received = this.s.w.newLabel("YIELD_RECEIVED");
+    load();
+    this.s.w.emit(`callvirt instance bool ${ASYNC_GENERATOR}::get_MustSuspend()`);
+    this.s.w.emit(`brfalse ${resumed}`);
+    load();
+    this.s.w.emit(`call void ${AWAIT_AWAITER}<class ${ASYNC_GENERATOR}>(!!0)`);
+    this.s.w.emit(`${resumed}:`);
+    load();
+    this.s.w.emit(`callvirt instance bool ${ASYNC_GENERATOR}::get_IsReturning()`);
+    this.s.w.emit(`brfalse ${received}`);
+    load();
+    load();
+    this.s.w.emit(`callvirt instance class ${JSPROMISE} ${ASYNC_GENERATOR}::ReturnToAwait()`);
+    this.emitAwaitPromise();
+    this.s.w.emit(`callvirt instance void ${ASYNC_GENERATOR}::SetReturnValue(${JSV})`);
+    this.s.w.emit(`${received}:`);
+  }
+
+  /** yield* iterable: every step of the inner iterator until it is done */
+  private emitDelegation(args: IRExpression[], isAsync: boolean): void {
+    const generator = isAsync ? ASYNC_GENERATOR : GENERATOR;
+    const load = this.prepareGenerator(args[1], generator);
+    const step = this.s.w.newLabel("DELEGATE_STEP"), done = this.s.w.newLabel("DELEGATE_DONE");
+    load();
+    this.emit(args[0]);
+    this.s.w.emit(`callvirt instance void ${generator}::DelegateStart(${JSV})`);
+    this.s.w.emit(`${step}:`);
+    load();
+    if (isAsync) {
+      load();
+      this.s.w.emit(`callvirt instance class ${JSPROMISE} ${generator}::DelegateCall()`);
+      this.emitAwaitPromise();
+      this.s.w.emit(`callvirt instance bool ${generator}::DelegateAccept(${JSV})`);
+    } else {
+      this.s.w.emit(`callvirt instance bool ${generator}::DelegateStep()`);
+    }
+    this.s.w.emit(`brtrue ${done}`);
+    if (isAsync) {
+      this.emitAsyncSuspension(load);
+    } else {
+      load();
+      this.s.w.emit(`call void ${AWAIT_AWAITER}<class ${generator}>(!!0)`);
+    }
+    this.s.w.emit(`br ${step}`);
+    this.s.w.emit(`${done}:`);
+    load();
+    this.s.w.emit(`callvirt instance ${JSV} ${GENERATOR_BASE}::DelegateResult()`);
+  }
+
+  /** yield value */
+  private emitYield(args: IRExpression[], isAsync: boolean): void {
+    const generator = isAsync ? ASYNC_GENERATOR : GENERATOR;
+    const load = this.prepareGenerator(args[1], generator);
+    load();
+    this.emit(args[0]);
+    this.s.w.emit(`callvirt instance void ${GENERATOR_BASE}::Yield(${JSV})`);
+    if (isAsync) {
+      this.emitAsyncSuspension(load);
+    } else {
+      load();
+      this.s.w.emit(`call void ${AWAIT_AWAITER}<class ${generator}>(!!0)`);
+    }
+    load();
+    this.s.w.emit(`callvirt instance ${JSV} ${GENERATOR_BASE}::Resumed()`);
   }
 
   /** Read a captured variable from ClosureEnv.Current */
@@ -428,37 +516,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       "$runtime_toPropertyKey": () => {
         // ToPropertyKey: if symbol, keep as-is; otherwise ToString
         this.emit(call.args[0]);
-        this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
-        this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
+        this.s.w.emit(`call ${JSV} ${JSRT}::ToPropertyKey(${JSV})`);
       },
       "$runtime_generatorFunction": () => {
         for (const arg of call.args) this.emit(arg);
         this.s.w.emit(`call ${JSV} ${JSRT}::GeneratorFunction(${JSV}, ${JSV}, ${JSV})`);
-      },
-      // Babel's helpers for lowered generators and async functions, in C# (compiler/lower-async.ts)
-      "$runtime_generatorMark": () => {
-        for (const arg of call.args) this.emit(arg);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::Mark(${JSV})`);
-      },
-      "$runtime_generatorWrap": () => {
-        for (const arg of call.args) this.emit(arg);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::Wrap(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
-      },
-      "$runtime_generatorAbrupt": () => {
-        for (const arg of call.args) this.emit(arg);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::Abrupt(${JSV}, ${JSV}, ${JSV})`);
-      },
-      "$runtime_generatorFinish": () => {
-        for (const arg of call.args) this.emit(arg);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::FinishTry(${JSV}, ${JSV})`);
-      },
-      "$runtime_generatorDelegate": () => {
-        for (const arg of call.args) this.emit(arg);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::Delegate(${JSV}, ${JSV}, ${JSV})`);
-      },
-      "$runtime_asyncToGenerator": () => {
-        for (const arg of call.args) this.emit(arg);
-        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.Regenerator::AsyncToGenerator(${JSV})`);
       },
       "$runtime_throwTypeError": () => {
         this.emit(call.args[0]);
@@ -478,7 +540,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emit(call.args[0]);
         this.s.w.emit(`call class ${JSPROMISE} ${ASYNC_FUNCTION}::ToAwait(${JSV})`);
         this.s.w.emit(`dup`);
-        this.s.w.emit(`call void [System.Runtime]System.Runtime.CompilerServices.AsyncHelpers::UnsafeAwaitAwaiter<class ${JSPROMISE}>(!!0)`);
+        this.s.w.emit(`call void ${AWAIT_AWAITER}<class ${JSPROMISE}>(!!0)`);
         this.s.w.emit(`call ${JSV} ${ASYNC_FUNCTION}::Result(class ${JSPROMISE})`);
       },
       // The body of a loop that is a function of its own: the loop goes on as soon as it ends, not in a later microtask
@@ -492,9 +554,27 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.s.w.emit(`brtrue ${ended}`);
         this.s.w.emit(`dup`);
         this.s.w.emit(`newobj instance void ${LOOP_BODY}::.ctor(class ${JSPROMISE})`);
-        this.s.w.emit(`call void [System.Runtime]System.Runtime.CompilerServices.AsyncHelpers::UnsafeAwaitAwaiter<class ${LOOP_BODY}>(!!0)`);
+        this.s.w.emit(`call void ${AWAIT_AWAITER}<class ${LOOP_BODY}>(!!0)`);
         this.s.w.emit(`${ended}:`);
         this.s.w.emit(`call ${JSV} ${ASYNC_FUNCTION}::Result(class ${JSPROMISE})`);
+      },
+      "$runtime_returned": () => this.emit(call.args[0]),
+      "$runtime_yield": () => this.emitYield(call.args, false),
+      "$runtime_yieldAsync": () => this.emitYield(call.args, true),
+      "$runtime_yieldAll": () => this.emitDelegation(call.args, false),
+      "$runtime_yieldAllAsync": () => this.emitDelegation(call.args, true),
+      "$runtime_currentGenerator": () => {
+        this.requireRuntimeAsync();
+        this.s.w.emit("ldarg.2");
+        this.s.w.emit(`call ${JSV} ${JSV}::FromObject(${JSOBJ})`);
+      },
+      "$runtime_rethrow": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${ASYNC_FUNCTION}::Rethrow(${JSV})`);
+      },
+      "$runtime_asyncIterator": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} [TsClr.Runtime]TsClr.Runtime.Async.AsyncIteration::GetAsyncIterator(${JSV})`);
       },
       "$runtime_awaitSync": () => {
         this.emit(call.args[0]);
@@ -1041,6 +1121,13 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       if (needsTemp) {
         const tmpVal = "$objprop_" + this.s.w.newLabel("");
         if (!this.s.locals.has(tmpVal)) this.s.addLocal(tmpVal, JSV);
+        const tmpKey = typeof prop.key === "string" ? null : "$objkey_" + this.s.w.newLabel("");
+        if (tmpKey) { // the name is evaluated before the value
+          this.s.addLocal(tmpKey, JSV);
+          this.emit(prop.key as IRExpression);
+          this.s.w.emit(`call ${JSV} ${JSRT}::ToPropertyKey(${JSV})`);
+          this.s.storeLocal(tmpKey);
+        }
         this.emit(prop.value);
         this.s.storeLocal(tmpVal);
         this.s.w.emit(`dup`);
@@ -1050,7 +1137,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
           this.s.loadLocal(tmpVal);
           this.s.emitSetPropAndPop();
         } else {
-          this.emit(prop.key);
+          this.s.loadLocal(tmpKey!);
           this.s.loadLocal(tmpVal);
           this.s.emitSetPropJSVAndPop();
         }

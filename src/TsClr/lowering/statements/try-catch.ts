@@ -3,6 +3,7 @@
  * Handles catch parameter scoping and let/const block scoping within try blocks.
  */
 
+import { ANY_ERROR } from "../../emit/constants";
 import * as ts from "typescript";
 import type { IRStatement } from "../../ir/nodes";
 import type { StatementLowerer } from "../lowerer";
@@ -42,6 +43,7 @@ export const tryStatementLowerer: StatementLowerer = {
       kind: "TryCatchFinally",
       tryBlock,
       catchParam,
+      catchesAny: originalCatchParam === ANY_ERROR,
       catchBlock,
       finallyBlock: s.finallyBlock ? ctx.lowerStatements(s.finallyBlock.statements) : null,
     };

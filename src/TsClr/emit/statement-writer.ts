@@ -10,7 +10,7 @@ import type { IRExpression, IRStatement, IRFunctionDecl, IRClassDecl } from "../
 import { DYNAMIC } from "../ir/nodes";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { LocalClassEmitter } from "./local-class-emitter";
-import { JSV, JSSTR, JSRT, JSFN, CLOSURE_ENV, FUNC3, JSEXCEPTION, ASYNC_HELPERS } from "./constants";
+import { JSV, JSSTR, JSRT, JSFN, CLOSURE_ENV, FUNC3, JSEXCEPTION, ASYNC_HELPERS, ASYNC_FUNCTION, AWAIT_AWAITER, GENERATOR_BASE, RUNTIME_GENERATOR, RUNTIME_ASYNC_GENERATOR } from "./constants";
 import { EmitState, type StatementHandler, expectedArgumentCount } from "./emit-state";
 
 export class StatementWriter implements StatementHandler {
@@ -57,6 +57,8 @@ export class StatementWriter implements StatementHandler {
           const target = this.s.expressions.preEvaluateAssignmentTarget(assign.target);
           this.s.expressions.emit(assign.value);
           this.s.expressions.emitStoreTarget(target);
+        } else if (stmt.expression.kind === "Literal" && (stmt.expression.value === RUNTIME_GENERATOR || stmt.expression.value === RUNTIME_ASYNC_GENERATOR)) {
+          this.emitGeneratorStart();
         } else {
           this.s.expressions.emit(stmt.expression);
           this.s.w.emit(`pop`);
@@ -163,6 +165,15 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emit(`${genericLabelEnd}:`);
       if (stmtLabel) this.s.labeledLoops.delete(stmtLabel);
     }
+  }
+
+  /** The call of a generator function ends here; the first next() goes on */
+  private emitGeneratorStart(): void {
+    const generator = this.s.suspendedResultClass;
+    this.s.w.emit("ldarg.2");
+    this.s.w.emit(`callvirt instance void ${GENERATOR_BASE}::BeforeStart()`);
+    this.s.w.emit("ldarg.2");
+    this.s.w.emit(`call void ${AWAIT_AWAITER}<class ${generator}>(!!0)`);
   }
 
   private emitVarDecl(decl: { kind: "VarDecl"; name: string; declKind?: string; init: IRExpression | null; strategy: any }): void {
@@ -773,12 +784,13 @@ export class StatementWriter implements StatementHandler {
           this.s.w.dedent();
           this.s.w.emit(`}`);
         } else {
-          this.s.w.emit(`catch ${JSEXCEPTION}`);
+          const getsAny = (stmt as { catchesAny?: boolean }).catchesAny;
+          this.s.w.emit(`catch ${getsAny ? "[System.Runtime]System.Exception" : JSEXCEPTION}`);
           this.s.w.emit(`{`);
           this.s.w.indent();
           if (stmt.catchParam) {
             if (!this.s.locals.has(stmt.catchParam)) this.s.addLocal(stmt.catchParam, JSV);
-            this.s.w.emit(`callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
+            this.s.w.emit(getsAny ? `call ${JSV} ${ASYNC_FUNCTION}::Caught(class [System.Runtime]System.Exception)` : `callvirt instance ${JSV} ${JSEXCEPTION}::get_ErrorValue()`);
             this.s.storeLocal(stmt.catchParam);
             if (this.s.capturedVars.has(stmt.catchParam)) this.s.syncVarToEnv(stmt.catchParam);
           } else {

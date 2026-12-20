@@ -256,7 +256,7 @@ public static partial class JSRuntime
             for (var i = 0; i < exArr.ArrayLength; i++)
             {
                 var key = exArr.GetIndex(i);
-                exclude.Add(key.ToStringJS());
+                exclude.Add(JSObject.ToPropertyKey(key));
             }
         }
 
@@ -309,8 +309,11 @@ public static partial class JSRuntime
     public static JSValue GeneratorFunction(JSValue function, JSValue isAsync, JSValue name)
     {
         if (function.AsFunction() is not { } fn) return function;
-        var realm = Environment.Realm.Current;
-        fn.Prototype = isAsync.ToBoolean() ? realm.AsyncGeneratorFunctionPrototype : realm.GeneratorFunctionPrototype;
+        fn.IsGenerator = true;
+        if (isAsync.ToBoolean()) fn.MarkAsyncGenerator();
+        var ofObjects = isAsync.ToBoolean() ? Async.AsyncGeneratorObject.SharedPrototype : Async.GeneratorObject.SharedPrototype;
+        fn.DefineOwnProperty("prototype", PropertyDescriptor.Lazy(fn, _ => JSValue.FromObject(new JSObject { Prototype = ofObjects }),
+            writable: true, enumerable: false, configurable: false));
         if (name.Type == JSType.String)
             fn.DefineOwnProperty("name", PropertyDescriptor.Data(name, writable: false, enumerable: false, configurable: true));
         return function;

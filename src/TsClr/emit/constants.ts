@@ -37,6 +37,15 @@ export const JSPROMISE = "[TsClr.Runtime]TsClr.Runtime.Async.JSPromise";
 
 /** The directive that marks a function whose body becomes a runtime async method; its awaits are calls of $runtime_await */
 export const RUNTIME_ASYNC = "$runtime async";
+/** The same for generators, whose yields are calls of $runtime_yield. Calling one evaluates what stands before the directive. */
+export const RUNTIME_GENERATOR = "$runtime generator";
+export const RUNTIME_ASYNC_GENERATOR = "$runtime async generator";
+export const GENERATOR_BASE = "[TsClr.Runtime]TsClr.Runtime.Async.GeneratorBase";
+export const GENERATOR = "[TsClr.Runtime]TsClr.Runtime.Async.GeneratorObject";
+export const ASYNC_GENERATOR = "[TsClr.Runtime]TsClr.Runtime.Async.AsyncGeneratorObject";
+export const AWAIT_AWAITER = "[System.Runtime]System.Runtime.CompilerServices.AsyncHelpers::UnsafeAwaitAwaiter";
+/** The catch variable of a handler that gets every .NET exception, for $runtime_rethrow (compiler/lower-async.ts) */
+export const ANY_ERROR = "$runtime_anyError";
 export const ASYNC_HELPERS = "[TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers";
 export const GENERATOR_HELPERS = "[TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers";
 export const MODULE_RESOLVER = "[TsClr.Runtime]TsClr.Runtime.ModuleResolver";
