@@ -149,6 +149,9 @@ public class JSFunction : JSObject
     /// <summary>Set on constructors compiled from a class declaration.</summary>
     public bool IsCompiledClass { get; set; }
 
+    /// <summary>Whether its constructor makes the object itself, as that of a built-in does, instead of initialising one it gets</summary>
+    internal bool AllocatesItself => _constructTarget != null;
+
     /// <summary>Run a constructor on an existing instance, as super() does.</summary>
     public JSValue InitialiseInstance(JSValue instance, JSValue[] args)
     {

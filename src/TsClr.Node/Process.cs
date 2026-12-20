@@ -139,6 +139,7 @@ public static class Process
         var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
         var callback = args.Length > 1 ? args[1] : JSValue.Undefined;
         _events.On(eventName, callback);
+        ListenToRejections(eventName);
 
         // Special handling for 'exit' — register with AppDomain
         if (eventName == "exit")
@@ -167,7 +168,14 @@ public static class Process
         var eventName = args.Length > 0 ? args[0].ToStringJS() : "";
         var callback = args.Length > 1 ? args[1] : JSValue.Undefined;
         _events.Once(eventName, callback);
+        ListenToRejections(eventName);
         return JSValue.Undefined;
+    }
+
+    private static void ListenToRejections(string eventName)
+    {
+        if (eventName is "unhandledRejection" or "rejectionHandled")
+            UnhandledRejections.Listener = static (name, args) => _events.Emit([JSValue.FromString(name), .. args]);
     }
 
     [JSExport("off")]

@@ -89,8 +89,12 @@ public static partial class JSRuntime
     {
         if (obj.Type == JSType.Object && obj.AsObject() is JSObject jsObj)
         {
+            // A getter or setter on its own keeps the other half it already has
+            var existing = getter.IsUndefined || setter.IsUndefined ? jsObj.GetOwnPropertyDescriptor(name) : null;
             var desc = new PropertyDescriptor
             {
+                Getter = existing?.Getter,
+                Setter = existing?.Setter,
                 Enumerable = true,
                 Configurable = true,
             };
@@ -103,6 +107,12 @@ public static partial class JSRuntime
     /// <summary>DefineAccessor with a JSValue key (for computed property names)</summary>
     public static void DefineAccessorJSV(JSValue obj, JSValue key, JSValue getter, JSValue setter)
         => DefineAccessor(obj, JSObject.ToPropertyKey(key), getter, setter);
+
+    public static JSValue AssignedToConstant() => throw new JSTypeError("Assignment to constant variable.");
+
+    /// <summary>A property of an object literal with a computed name: it replaces an earlier one, also an accessor</summary>
+    public static void CreateDataProperty(JSValue obj, JSValue key, JSValue value) =>
+        obj.AsObject().CreateDataProperty(JSObject.ToPropertyKey(key), value);
 
     /// <summary>Throw TypeError if value is not an object (for 'in' operator RHS)</summary>
     public static void RequireObject(JSValue value)
@@ -501,18 +511,37 @@ public static partial class JSRuntime
     }
 
     /// <summary>
-    /// super() for a parent that is imported or global. A compiled class initialises the
-    /// instance itself; a built-in allocates its own object, which the caller copies from.
+    /// super() for a parent that is imported, global or a value. A class or function of the program initialises
+    /// the instance itself; a built-in allocates its own object, see <see cref="BindSuper(JSObject, JSValue)"/>.
     /// </summary>
     public static JSValue SuperConstruct(JSValue instance, JSValue parent, JSValue[] args)
     {
-        if (parent.Type == JSType.Object && parent.AsObject() is JSFunction { IsCompiledClass: true } compiled)
+        if (parent.Type == JSType.Object && parent.AsObject() is JSFunction { AllocatesItself: false } compiled)
         {
             var result = compiled.InitialiseInstance(instance, args);
             return result.Type == JSType.Object ? result : instance;
         }
-        return JSValue.ConstructFunc(parent, args, JSValue.Undefined);
+        var made = JSValue.ConstructFunc(parent, args, JSValue.Undefined);
+        if (IsBuiltInInstance(made)) made.AsObject().Prototype = instance.AsObject().Prototype;
+        return made;
     }
+
+    /// <summary>
+    /// What <c>this</c> is after super(). The state of a Map, a Promise or an EventTarget is in the object its constructor made,
+    /// so that object becomes the instance. The properties of any other one are copied to the instance.
+    /// </summary>
+    public static JSObject BindSuper(JSObject instance, JSValue result)
+    {
+        if (IsBuiltInInstance(result)) return result.AsObject();
+        CopyAllProperties(instance, result);
+        return instance;
+    }
+
+    public static JSValue BindSuper(JSValue instance, JSValue result) => JSValue.FromObject(BindSuper(instance.AsObject(), result));
+
+    /// <summary>Whether an object has state besides its properties. What an error has is all in its properties</summary>
+    private static bool IsBuiltInInstance(JSValue value) =>
+        value.Type == JSType.Object && value.AsObject() is { } obj && obj.GetType() != typeof(JSObject) && obj is not Builtins.Error;
 
     public static void CopyAllProperties(JSObject target, JSValue source)
     {

@@ -149,6 +149,7 @@ public class EventLoop
             {
                 // 1. Drain all microtasks
                 DrainMicrotasks();
+                if (UnhandledRejections.Report()) continue;
 
                 // 2. Check for ready macrotasks
                 if (!HasPendingWork) break;

@@ -28,7 +28,7 @@ export const {
   isSetAccessorDeclaration, isShorthandPropertyAssignment, isSpreadAssignment, isSpreadElement, isStringLiteral,
   isSwitchStatement, isTaggedTemplateExpression, isTemplateExpression, isThrowStatement, isTryStatement,
   isTypeAliasDeclaration, isTypeOfExpression, isVariableDeclaration, isVariableDeclarationList, isVariableStatement,
-  isVoidExpression, isWhileStatement, isYieldExpression,
+  isTypeNode, isVoidExpression, isWhileStatement, isYieldExpression,
 } = ast;
 export const { isParameterDeclaration: isParameter, isClassLikeDeclaration: isClassLike, isTypeAssertion: isTypeAssertionExpression } = ast;
 

@@ -2,7 +2,7 @@ import * as ts from "../../syntax";
 import type { IRExpression } from "../../ir/nodes";
 import type { StatementLowerer } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
-import { lowerClassMembers, implicitDerivedConstructor } from "../class-member-utils";
+import { lowerClassMembers, implicitDerivedConstructor, withStaticThis } from "../class-member-utils";
 
 export const classDeclarationLowerer: StatementLowerer = {
   isMatch: (node) => ts.isClassDeclaration(node),
@@ -36,7 +36,7 @@ export const classDeclarationLowerer: StatementLowerer = {
 
     return {
       kind: "ClassDecl", name, superClass, constructor,
-      methods, properties, staticMethods, staticProperties,
+      methods, properties, staticMethods, staticProperties: withStaticThis(staticProperties, name),
       decorators: decorators.length > 0 ? decorators : undefined,
     };
   },

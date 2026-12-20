@@ -9,12 +9,15 @@ namespace TsClr.Runtime.Async;
 public static class AsyncFunction
 {
     /// <summary>The promise to wait for: the value itself if it is one, as Promise.resolve does</summary>
-    public static JSPromise ToAwait(JSValue value) => value.AsPromise() ?? JSPromise.Resolved(value);
+    public static JSPromise ToAwait(JSValue value) => value.AsPromise() is { IsPlain: true } promise ? promise : JSPromise.Resolved(value);
 
     /// <summary>What await gives once the promise has settled: its value, or its reason as an exception</summary>
-    public static JSValue Result(JSPromise promise) => promise.State == JSPromise.PromiseState.Rejected
-        ? throw ToThrow(promise.ResultValue ?? JSValue.Undefined)
-        : promise.ResultValue ?? JSValue.Undefined;
+    public static JSValue Result(JSPromise promise)
+    {
+        if (promise.State != JSPromise.PromiseState.Rejected) return promise.ResultValue ?? JSValue.Undefined;
+        promise.MarkHandled(); // the body of a loop, which may have ended before anything waited for it
+        throw ToThrow(promise.ResultValue ?? JSValue.Undefined);
+    }
 
     /// <summary>Any exception, in a variable of the compiled code until its finally block has run</summary>
     private sealed class CaughtException(Exception exception) : JSObject

@@ -33,7 +33,7 @@ const reflectMember = (name: string): IRExpression => ({
   kind: "PropertyAccess", property: name, strategy: DYNAMIC,
   object: { kind: "Identifier", name: "Reflect", binding: "global", strategy: DYNAMIC },
 });
-const thisRef = (): IRExpression => ({ kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC });
+export const thisRef = (): IRExpression => ({ kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC });
 const stringKey = (name: string): IRExpression => ({ kind: "Literal", value: name, strategy: DYNAMIC });
 
 /** A read of a property of the parent: a getter there runs with this as the receiver, not with the parent's prototype */
@@ -59,6 +59,31 @@ export function inDefaults(params: IRParam[], rewrite: (stmts: IRStatement[]) =>
  *  super.method(args) to $superVar.prototype.method.call(this, ...args) */
 export function rewriteSuperCalls(stmts: IRStatement[], superVarName: string): IRStatement[] {
   return stmts.map(s => rewriteSuperInStmt(s, superVarName));
+}
+
+/** A `return` without a value in a derived constructor returns `this`: super() may have replaced the object that `new` made (see BindSuper in the runtime) */
+export function returningThis(body: IRStatement[]): IRStatement[] {
+  const withThis = (stmt: IRStatement): IRStatement =>
+    !stmt ? stmt : stmt.kind === "Return" && !stmt.value ? { ...stmt, value: thisRef() } : mapChildren(stmt, withThis, e => e);
+  return body.map(withThis);
+}
+
+/** The value of a static field, where `this` is the class and `super` what it extends */
+export function rewriteStaticInitializer(init: IRExpression, className: string): IRExpression {
+  const [statement] = rewriteSuperStaticAccess([{ kind: "ExpressionStmt", expression: init }], className);
+  return replaceIdentifier((statement as Extract<IRStatement, { kind: "ExpressionStmt" }>).expression, "this", className);
+}
+
+/** Renames an identifier everywhere but in nested functions and classes, which have a `this` of their own */
+export function replaceIdentifier<T>(node: T, from: string, to: string): T {
+  const replaced = (value: any): any => {
+    if (Array.isArray(value)) return value.map(replaced);
+    if (!value || typeof value !== "object") return value;
+    if (value.kind === "Identifier") return value.name === from ? { ...value, name: to } : value;
+    if (value.kind === "ClassDecl" || ((value.kind === "Function" || value.kind === "FunctionDecl") && !value.isArrow)) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, key === "strategy" ? child : replaced(child)]));
+  };
+  return replaced(node);
 }
 
 /** Rewrite super.x in static methods to ParentClass.x.
@@ -608,24 +633,16 @@ function rewriteSuperInStmt(stmt: IRStatement, sv: string): IRStatement {
   switch (stmt.kind) {
     case "ExpressionStmt":
       if (stmt.expression.kind === "Call" && stmt.expression.callee.kind === "Identifier" && stmt.expression.callee.name === "super") {
-        const superCall = rewriteSuperInExpr(stmt.expression, sv);
+        // this = bindSuper(this, superConstruct(this, $sv, ...args))
+        const runtime = (name: string, args: IRExpression[]): IRExpression => ({
+          kind: "Call", strategy: DYNAMIC, thisArg: null, args,
+          callee: { kind: "Identifier", name: `$runtime_${name}`, binding: "local", strategy: DYNAMIC },
+        });
+        const parent: IRExpression = { kind: "Identifier", name: sv, binding: "local", strategy: DYNAMIC };
+        const made = runtime("superConstruct", [thisRef(), parent, ...stmt.expression.args.map(a => rewriteSuperInExpr(a, sv))]);
         return {
-          kind: "Block",
-          body: [
-            { kind: "VarDecl", name: "$superResult", declKind: "const" as const, init: superCall, strategy: DYNAMIC },
-            {
-              kind: "ExpressionStmt",
-              expression: {
-                kind: "Call", strategy: DYNAMIC,
-                callee: { kind: "Identifier", name: "$runtime_copyProperties", binding: "local", strategy: DYNAMIC },
-                thisArg: null,
-                args: [
-                  { kind: "Identifier", name: "this", binding: "local", strategy: DYNAMIC },
-                  { kind: "Identifier", name: "$superResult", binding: "local", strategy: DYNAMIC },
-                ],
-              },
-            },
-          ],
+          kind: "ExpressionStmt",
+          expression: { kind: "Assignment", op: "=", target: thisRef(), value: runtime("bindSuper", [thisRef(), made]), strategy: DYNAMIC },
         };
       }
       return { ...stmt, expression: rewriteSuperInExpr(stmt.expression, sv) };

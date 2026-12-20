@@ -23,6 +23,30 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     // so a reaction runs one tick after the settling, as in Node
     private List<Action>? _reactions;
 
+    /// <summary>
+    /// Whether this is a promise of Promise itself. One of a subclass is asked through its then, which the subclass may have
+    /// replaced, as that of an API client does that sends its request when somebody waits.
+    /// </summary>
+    internal bool IsPlain => ReferenceEquals(Prototype, CachedPrototype);
+
+    /// <summary>What then() of a subclass returns: one of the subclass, unless its Symbol.species says otherwise. It does not go through the constructor</summary>
+    private JSObject? PrototypeOfNext()
+    {
+        var species = TsClrGet("constructor").TsClrGet(JSValue.FromSymbol(JSSymbol.Species));
+        return species.IsCallable && species.TsClrGet("prototype") is { IsObject: true } prototype ? prototype.AsObject() : Prototype;
+    }
+
+    /// <summary>Whether something waits for this promise, or has read its reason; otherwise a rejection is an unhandled one</summary>
+    internal bool IsHandled { get; private set; }
+    internal bool ReportedUnhandled { get; set; }
+
+    internal void MarkHandled()
+    {
+        if (IsHandled) return;
+        IsHandled = true;
+        if (ReportedUnhandled) UnhandledRejections.HandledLate(this);
+    }
+
     private void FlushReactions()
     {
         var reactions = _reactions;
@@ -38,8 +62,6 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     public static JSPromise FromExecutor(JSValue executor)
     {
         var promise = new JSPromise();
-        var realm = Environment.Realm.Current;
-        promise.Prototype = realm.ObjectPrototype;
 
         if (executor.IsCallable)
         {
@@ -74,7 +96,7 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
         if (State != PromiseState.Pending) return;
 
         // If value is a thenable, chain to it
-        if (value.AsPromise() is { } otherPromise)
+        if (value.AsPromise() is { } otherPromise && (otherPromise.IsPlain || ReferenceEquals(otherPromise, this)))
         {
             if (ReferenceEquals(otherPromise, this))
             {
@@ -140,7 +162,7 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     /// <summary>A thenable that is not a promise, as a promise that follows it; anything else unchanged</summary>
     internal static JSValue Adopt(JSValue value)
     {
-        if (!value.IsObject || value.AsPromise() != null) return value;
+        if (!value.IsObject || value.AsPromise() is { IsPlain: true }) return value;
         JSValue then;
         try { then = value.AsObject().TsClrGet("then"); } catch (JSException) { return value; }
         return then.IsCallable ? JSValue.FromObject(Resolved(value)) : value;
@@ -154,6 +176,7 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
         if (State != PromiseState.Pending) return;
         State = PromiseState.Rejected;
         ResultValue = reason;
+        if (!IsHandled && UnhandledRejections.Listener != null) UnhandledRejections.Rejected(this);
         FlushReactions();
         Tcs.TrySetException(new JSException(reason));
     }
@@ -161,7 +184,11 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     public bool IsSettled => State != PromiseState.Pending;
 
     /// <summary>Runs the continuation inside the call that settles this promise, not as a microtask after it. Only while it is pending</summary>
-    internal void OnSettledAtOnce(Action continuation) => (_reactions ??= new()).Add(AsyncContext.Bind(continuation));
+    internal void OnSettledAtOnce(Action continuation)
+    {
+        MarkHandled();
+        (_reactions ??= new()).Add(AsyncContext.Bind(continuation));
+    }
 
     /// <summary>How .NET waits for this promise when a compiled async function awaits it</summary>
     public void UnsafeOnCompleted(Action continuation) => OnSettled(continuation);
@@ -170,6 +197,7 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     /// <summary>Queues a continuation as a microtask once this promise has settled: what await needs, without the promise then returns</summary>
     public void OnSettled(Action continuation)
     {
+        MarkHandled();
         var resume = AsyncContext.Bind(continuation);
         void Queue() { if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(resume); else resume(); }
         if (State == PromiseState.Pending) (_reactions ??= new()).Add(Queue);
@@ -182,10 +210,10 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     /// </summary>
     public JSPromise Then(JSValue? onFulfilled = null, JSValue? onRejected = null)
     {
+        MarkHandled();
         var next = new JSPromise
         {
-            // Inherit prototype from this promise so .then chains have the same methods
-            Prototype = Prototype
+            Prototype = IsPlain ? Prototype : PrototypeOfNext()
         };
 
         // A reaction runs in the context that registered it, not the one that settles the promise
@@ -274,7 +302,7 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
         proto.DefineMethod("catch", (thisArg, args) =>
         {
             if (thisArg.AsPromise() is { } p)
-                return p.Then(null, args.Length > 0 ? (JSValue?)args[0] : null);
+                return InvokeThen(p, null, args.Length > 0 ? (JSValue?)args[0] : null);
             return JSValue.Undefined;
         }, 1);
 
@@ -283,10 +311,10 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
             if (thisArg.AsPromise() is { } p)
             {
                 var onFinally = args.Length > 0 ? (JSValue?)args[0] : null;
-                if (onFinally is not { IsCallable: true }) return p.Then(onFinally, onFinally);
+                if (onFinally is not { IsCallable: true }) return InvokeThen(p, onFinally, onFinally);
                 // §27.2.5.3.1 and .2: the callback's result is awaited before the original value or reason passes on, which takes
                 // the extra ticks Node takes
-                return p.Then(
+                return InvokeThen(p,
                     new JSNativeFunction((_, a) =>
                     {
                         var value = a.Length > 0 ? a[0] : JSValue.Undefined;
@@ -306,7 +334,12 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     }
 
     /// <summary>Promise.resolve(value): a promise is returned as it is, anything else is wrapped</summary>
-    private static JSPromise ResolveValue(JSValue value) => value.AsPromise() ?? Resolved(value);
+    private static JSPromise ResolveValue(JSValue value) => value.AsPromise() is { IsPlain: true } promise ? promise : Resolved(value);
+
+    /// <summary>promise.then(…), which a subclass may have replaced</summary>
+    private static JSValue InvokeThen(JSPromise promise, JSValue? onFulfilled, JSValue? onRejected) => promise.IsPlain
+        ? promise.Then(onFulfilled, onRejected)
+        : promise.TsClrGet("then").Call(promise, [onFulfilled ?? JSValue.Undefined, onRejected ?? JSValue.Undefined]);
 
     /// <summary>
     /// Promise.resolve(value)

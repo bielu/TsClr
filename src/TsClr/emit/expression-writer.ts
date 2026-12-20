@@ -607,6 +607,25 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.s.w.emit("ldarg.2");
         this.s.w.emit(`call ${JSV} ${JSV}::FromObject(${JSOBJ})`);
       },
+      // Variables used before their declaration may have run, and assignments to constants (compiler/early-access.ts)
+      "$runtime_uninitialized": () => this.s.w.emit(`ldsfld ${JSV} ${JSV}::TDZ`),
+      "$runtime_initialized": () => {
+        const [variable, name, then] = call.args;
+        this.emitInitializedCheck(variable, name);
+        if (!then) return;
+        this.s.w.emit("pop");
+        this.emit(then);
+      },
+      "$runtime_assigned": () => {
+        const [value, variable, name] = call.args;
+        this.emit(value);
+        this.emitInitializedCheck(variable, name);
+        this.s.w.emit("pop");
+      },
+      "$runtime_assignedToConstant": () => {
+        for (const arg of call.args) { this.emit(arg); this.s.w.emit("pop"); }
+        this.s.w.emit(`call ${JSV} ${JSRT}::AssignedToConstant()`);
+      },
       "$runtime_rethrow": () => {
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${ASYNC_FUNCTION}::Rethrow(${JSV})`);
@@ -654,6 +673,18 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emit(call.args[1]); // superResult (JSValue)
         this.s.w.emit(`call void ${JSRT}::CopyPropertiesFromJSValue(${JSV}, ${JSV})`);
         this.s.emitLoadUndefined(); // runtime helpers must push a value
+      },
+      // super(...) of a class in a function: what the parent made of `this`, and what `this` is from there on
+      "$runtime_superConstruct": () => {
+        this.emit(call.args[0]); // this
+        this.emit(call.args[1]); // the parent
+        this.emitJSValueArray(call.args.slice(2));
+        this.s.w.emit(`call ${JSV} ${JSRT}::SuperConstruct(${JSV}, ${JSV}, ${JSV}[])`);
+      },
+      "$runtime_bindSuper": () => {
+        this.emit(call.args[0]); // this
+        this.emit(call.args[1]); // what super(...) returned
+        this.s.w.emit(`call ${JSV} ${JSRT}::BindSuper(${JSV}, ${JSV})`);
       },
     };
 
@@ -716,10 +747,15 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.s.w.emit(`${superOk}:`);
       }
 
-      // Now bind the result to this (CopyAllProperties)
+      // Now bind the result to this: the object of a built-in parent (a Map) replaces the one made here
       this.s.loadLocal("$obj");
       this.s.loadLocal("$superResult_tmp");
-      this.s.w.emit(`call void ${JSRT}::CopyAllProperties(${JSOBJ}, ${JSV})`);
+      this.s.w.emit(`call ${JSOBJ} ${JSRT}::BindSuper(${JSOBJ}, ${JSV})`);
+      this.s.storeLocal("$obj");
+      this.s.loadLocal("$obj");
+      this.s.emitWrapObject();
+      this.s.storeLocal("this");
+      if (this.s.capturedVars.has("this") && this.s.locals.has("$env")) this.s.syncVarToEnv("this");
 
       // Set $superCalled = true after successful super() call
       if (this.s.locals.has("$superCalled")) {
@@ -926,7 +962,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       // const assignment enforcement — throw TypeError
       if (this.s.constLocals.has(target.name)) {
         this.s.w.emit(`pop`);
-        this.s.w.emit(`ldstr "Assignment to constant variable '${escapeILString(target.name)}'"`);
+        this.s.w.emit(`ldstr "Assignment to constant variable."`);
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSTypeError::.ctor(string)`);
         this.s.w.emit(`throw`);
         return;
@@ -1072,35 +1108,12 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       this.s.emitCreateObject();
     }
 
-    // Collect getters/setters by property name so we can pair them
-    const accessors = new Map<string, { getter?: any; setter?: any; isComputed?: boolean; computedKey?: any }>();
-    const normalProps: typeof expr.properties = [];
-
+    // In the order of the source: a later property replaces an earlier one of the same name, accessor or not
     for (const prop of expr.properties) {
-      if (typeof prop.key === "string" && prop.key.startsWith("$getter$")) {
-        const name = prop.key.slice(8);
-        if (!accessors.has(name)) accessors.set(name, {});
-        const entry = accessors.get(name)!;
-        entry.getter = prop.value;
-        if (prop.isComputed && prop.computedKey) {
-          entry.isComputed = true;
-          entry.computedKey = prop.computedKey;
-        }
-      } else if (typeof prop.key === "string" && prop.key.startsWith("$setter$")) {
-        const name = prop.key.slice(8);
-        if (!accessors.has(name)) accessors.set(name, {});
-        const entry = accessors.get(name)!;
-        entry.setter = prop.value;
-        if (prop.isComputed && prop.computedKey) {
-          entry.isComputed = true;
-          entry.computedKey = prop.computedKey;
-        }
-      } else {
-        normalProps.push(prop);
+      if (typeof prop.key === "string" && /^\$[gs]etter\$/.test(prop.key)) {
+        this.emitLiteralAccessor(prop.key, prop);
+        continue;
       }
-    }
-
-    for (const prop of normalProps) {
       if (prop.isSpread) {
         this.s.w.emit(`dup`);
         this.emit(prop.value);
@@ -1138,7 +1151,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
           this.s.emitWrapObject();
           this.s.loadLocal(tmpKey!);
           this.s.loadLocal(tmpVal);
-          this.s.emitSetPropJSVAndPop();
+          this.s.w.emit(`call void ${JSRT}::CreateDataProperty(${JSV}, ${JSV}, ${JSV})`);
         }
       } else {
         this.s.w.emit(`dup`);
@@ -1150,39 +1163,35 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
           this.s.emitWrapObject();
           this.emit(prop.key);
           this.emit(prop.value);
-          this.s.emitSetPropJSVAndPop();
+          this.s.w.emit(`call void ${JSRT}::CreateDataProperty(${JSV}, ${JSV}, ${JSV})`);
         }
-      }
-    }
-
-    // Emit accessor properties via DefineAccessor runtime call
-    for (const [name, acc] of accessors) {
-      this.s.w.emit(`dup`);
-      this.s.emitWrapObject();
-      if (acc.isComputed && acc.computedKey) {
-        this.emit(acc.computedKey);
-      } else {
-        this.s.w.emit(`ldstr "${escapeILString(name)}"`);
-      }
-      if (acc.getter) {
-        this.emit(acc.getter);
-      } else {
-        this.s.emitLoadUndefined();
-      }
-      if (acc.setter) {
-        this.emit(acc.setter);
-      } else {
-        this.s.emitLoadUndefined();
-      }
-      if (acc.isComputed && acc.computedKey) {
-        this.s.w.emit(`call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`);
-      } else {
-        this.s.w.emit(`call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
       }
     }
 
     // Wrap the final JSObject to JSValue
     this.s.emitWrapObject();
+  }
+
+  /** A getter or setter of an object literal, which joins the other half of the same name if that is there already */
+  private emitLiteralAccessor(key: string, prop: { value: IRExpression; isComputed: boolean; computedKey?: IRExpression | null }): void {
+    this.s.w.emit(`dup`);
+    this.s.emitWrapObject();
+    const computed = prop.isComputed && prop.computedKey;
+    if (computed) this.emit(computed);
+    else this.s.w.emit(`ldstr "${escapeILString(key.slice("$getter$".length))}"`);
+    const isGetter = key.startsWith("$getter$");
+    if (!isGetter) this.s.emitLoadUndefined();
+    this.emit(prop.value);
+    if (isGetter) this.s.emitLoadUndefined();
+    this.s.w.emit(computed
+      ? `call void ${JSRT}::DefineAccessorJSV(${JSV}, ${JSV}, ${JSV}, ${JSV})`
+      : `call void ${JSRT}::DefineAccessor(${JSV}, string, ${JSV}, ${JSV})`);
+  }
+
+  private emitInitializedCheck(variable: IRExpression, name: IRExpression): void {
+    this.emit(variable);
+    this.s.w.emit(`ldstr "${escapeILString(String((name as Extract<IRExpression, { kind: "Literal" }>).value))}"`);
+    this.s.w.emit(`call ${JSV} ${JSV}::CheckTDZ(${JSV}, string)`);
   }
 
   private emitArrayLiteral(expr: { elements: (IRExpression | null)[] }): void {

@@ -10,6 +10,7 @@ import { AstToIR } from "../lowering/ast-to-ir";
 import { analyzeClosures } from "../lowering/closure-analyzer";
 import { CILEmitter, type EmitResult } from "../emit/emitter";
 import type { IRModule } from "../ir/nodes";
+import { checkEarlyAccess } from "./early-access";
 import { lowerAsync } from "./lower-async";
 import { NativeProgram } from "./native-program";
 import { linkModules, type ImportResolver } from "./link-modules";
@@ -112,6 +113,7 @@ export function compile(options: CompileOptions): CompileResult {
   for (const inputFile of options.inputFiles) {
     if (!fs.existsSync(inputFile)) continue; // reported below
     let text = fs.readFileSync(inputFile, "utf-8").replace(/^\uFEFF/, "");
+    text = timed("1 check early access", () => checkEarlyAccess(inputFile, text));
     if (options.lowerAsync) {
       const original = text;
       try {

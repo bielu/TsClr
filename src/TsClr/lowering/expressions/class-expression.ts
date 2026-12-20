@@ -10,7 +10,7 @@ import * as ts from "../../syntax";
 import type { IRExpression, IRStatement } from "../../ir/nodes";
 import type { ExpressionLowerer } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
-import { lowerClassMembers, implicitDerivedConstructor } from "../class-member-utils";
+import { lowerClassMembers, implicitDerivedConstructor, withStaticThis } from "../class-member-utils";
 
 export const classExpressionLowerer: ExpressionLowerer = {
   isMatch: (node) => ts.isClassExpression(node),
@@ -30,7 +30,7 @@ export const classExpressionLowerer: ExpressionLowerer = {
         ? { kind: "Identifier", name: superParamName, binding: "local", strategy: DYNAMIC }
         : superClass,
       constructor: ctor ?? (superClass ? implicitDerivedConstructor() : null),
-      methods, properties, staticMethods, staticProperties,
+      methods, properties, staticMethods, staticProperties: withStaticThis(staticProperties, name),
     };
 
     const iifeBody: IRStatement[] = [

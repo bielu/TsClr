@@ -21,8 +21,11 @@ public class PromiseConstructor : ICreatePrototype
             "Promise", 1
         );
 
-        ctor.DefineMethod("resolve", (_, args) => Resolve(args, proto), 1);
-        ctor.DefineMethod("reject", (_, args) => Reject(args, proto), 1);
+        // On a subclass they make one of the subclass, with its constructor (§27.2.4.5, §27.2.4.7)
+        bool IsSubclass(JSValue receiver) => receiver.IsCallable && !ReferenceEquals(receiver.AsObject(), ctor);
+        ctor.DefineMethod("resolve", (self, args) => !IsSubclass(self) ? Resolve(args, proto)
+            : Arg0(args).AsPromise() is { } p && p.TsClrGet("constructor").Equals(self) ? Arg0(args) : Settled(self, args, 0), 1);
+        ctor.DefineMethod("reject", (self, args) => IsSubclass(self) ? Settled(self, args, 1) : Reject(args, proto), 1);
         ctor.DefineMethod("all", (_, args) => All(args, proto, realm), 1);
         ctor.DefineMethod("race", (_, args) => Race(args, proto), 1);
         ctor.DefineMethod("allSettled", (_, args) => AllSettled(args, proto, realm), 1);
@@ -51,7 +54,7 @@ public class PromiseConstructor : ICreatePrototype
     private static JSValue Resolve(JSValue[] args, JSObject proto)
     {
         var value = Arg0(args);
-        if (value.AsPromise() is { }) return value;
+        if (value.AsPromise() is { IsPlain: true }) return value;
         var p = MakePromise(proto);
         p.Resolve(value);
         return p;
@@ -63,6 +66,10 @@ public class PromiseConstructor : ICreatePrototype
         p.Reject(Arg0(args));
         return p;
     }
+
+    /// <summary>new constructor((resolve, reject) => …) that calls the function at the index with the first argument</summary>
+    private static JSValue Settled(JSValue constructor, JSValue[] args, int function) =>
+        constructor.Construct([new JSNativeFunction((_, functions) => functions[function].Call(JSValue.Undefined, [Arg0(args)]), "", 2)]);
 
     private static JSValue WithResolvers(JSObject proto, Environment.Realm realm)
     {

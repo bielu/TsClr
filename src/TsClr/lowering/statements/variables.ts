@@ -2,6 +2,7 @@ import * as ts from "../../syntax";
 import type { IRExpression, IRStatement } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
+import { replaceIdentifier } from "../../emit/super-rewriter";
 import { lowerObjectDestructuring, lowerArrayDestructuring } from "../expressions/destructuring";
 
 /**
@@ -23,6 +24,7 @@ export function inferClassExpressionName(expr: IRExpression, name: string): void
         || ((stmt as any).staticProperties ?? []).some((p: any) => p.name === "name");
       if (hasStaticName) break;
       (stmt as any).name = name;
+      stmt.staticProperties = stmt.staticProperties.map(p => p.init ? { ...p, init: replaceIdentifier(p.init, "$ClassExpr", name) } : p); // what `this` became
       // Also rename the return value identifier
       for (const s of body) {
         if (s.kind === "Return" && (s as any).value?.kind === "Identifier" && (s as any).value.name === "$ClassExpr") {

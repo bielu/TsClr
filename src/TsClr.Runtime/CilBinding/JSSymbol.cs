@@ -39,6 +39,7 @@ public class JSSymbol
     public static readonly JSSymbol HasInstance = new("Symbol.hasInstance");
     public static readonly JSSymbol ToPrimitive = new("Symbol.toPrimitive");
     public static readonly JSSymbol ToStringTag = new("Symbol.toStringTag");
+    public static readonly JSSymbol Species = new("Symbol.species");
     public static readonly JSSymbol Dispose = new("Symbol.dispose");
     public static readonly JSSymbol AsyncDispose = new("Symbol.asyncDispose");
 
@@ -50,6 +51,7 @@ public class JSSymbol
         [HasInstance.SymbolId] = HasInstance,
         [ToPrimitive.SymbolId] = ToPrimitive,
         [ToStringTag.SymbolId] = ToStringTag,
+        [Species.SymbolId] = Species,
         [Dispose.SymbolId] = Dispose,
         [AsyncDispose.SymbolId] = AsyncDispose,
     };

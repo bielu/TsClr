@@ -10,7 +10,7 @@ import { JSV, JSOBJ, JSRT, JSFN, FUNC3, CLOSURE_ENV } from "./constants";
 import { EmitState, expectedArgumentCount, referencesArguments } from "./emit-state";
 import { findCapturedVars } from "./closure-analysis";
 import { defaultsAndBody } from "../lowering/scopes";
-import { rewriteSuperCalls, rewriteSuperPropertyAccess, bodyHasSuperInArrows } from "./super-rewriter";
+import { returningThis, rewriteSuperCalls, rewriteSuperPropertyAccess, bodyHasSuperInArrows } from "./super-rewriter";
 
 function isSuperCallStatement(stmt: any): boolean {
   return stmt.kind === "ExpressionStmt" && stmt.expression.kind === "Call"
@@ -184,7 +184,7 @@ export class ClassWriter {
         // Rewrite super.method() calls in constructor body (but NOT super() constructor calls,
         // which are handled specially by the expression-writer)
         const ctorBody = cls.superClass && cls.superClass.kind === "Identifier"
-          ? rewriteSuperPropertyAccess(cls.constructor.body, cls.superClass.name)
+          ? returningThis(rewriteSuperPropertyAccess(cls.constructor.body, cls.superClass.name))
           : cls.constructor.body;
         // Hoist function declarations and share them through the ClosureEnv, as in function bodies
         const declarations = ctorBody.filter(s => s.kind === "FunctionDecl");

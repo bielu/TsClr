@@ -6,7 +6,7 @@
 
 import type { IRStatement, IRFunctionDecl, IRClassDecl, IRClassProperty, IRExpression } from "../ir/nodes";
 import { DYNAMIC, fieldValues } from "../ir/nodes";
-import { inDefaults, rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
+import { inDefaults, returningThis, thisRef, rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSRT } from "./constants";
 import { EmitState } from "./emit-state";
@@ -131,6 +131,7 @@ export class LocalClassEmitter {
       const superAt = ctorBody.findIndex(callsSuper);
       if (superAt >= 0) ctorFullBody = [...rewrittenBody.slice(0, superAt + 1), ...propInits, ...rewrittenBody.slice(superAt + 1)];
     }
+    if (hasSuperClass) ctorFullBody = [...returningThis(ctorFullBody), { kind: "Return", value: thisRef() }];
     const ctorCaptures = this.buildCtorCaptures(new Set([...collectRefs(propInits), ...outerRefs(ctorParams, rewrittenBody)]), allLocalCaptures, superVarName);
     // Also include any captures detected by the closure analyzer (e.g., class self-name reference)
     if (cls.constructor?.closureCaptures) {

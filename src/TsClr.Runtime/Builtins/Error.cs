@@ -15,7 +15,7 @@ namespace TsClr.Runtime.Builtins;
 [JSExport("Error")]
 public class Error : JSObject
 {
-    // Read by native code; the JS-visible name, message, stack and cause are own properties (SyncOwnProperties), and
+    // Read by native code; the JS-visible message, stack and cause are own properties (SyncOwnProperties), and
     // name and message also sit on the prototype as writable data properties, so these are not exported
     [JSIgnore] public string Name { get; set; }
     [JSIgnore] public string Message { get; }
@@ -58,7 +58,7 @@ public class Error : JSObject
     }
 
     /// <summary>
-    /// Store name, message, stack as own JS properties so CopyProperties works
+    /// Store message, stack and cause as own JS properties so CopyProperties works
     /// when a user-defined class extends Error and calls super().
     /// </summary>
     [JSIgnore]
@@ -68,11 +68,8 @@ public class Error : JSObject
         // is an own property only when one was given (§20.5.1.1): without it a class that extends Error can supply a
         // message getter on its prototype, as zod 3's ZodError does
         if (_hasCause) DefineOwnProperty("cause", PropertyDescriptor.Data(Cause, writable: true, enumerable: false, configurable: true));
-        foreach (var (key, value) in new[] { ("name", Name), ("message", Message) })
-        {
-            if (key == "message" && !hasMessage) continue;
-            DefineOwnProperty(key, PropertyDescriptor.Data(JSValue.FromString(value), writable: true, enumerable: false, configurable: true));
-        }
+        // and the name is only on the prototype, so that `this.name = "..."` in a subclass makes an ordinary property
+        if (hasMessage) DefineOwnProperty("message", PropertyDescriptor.Data(JSValue.FromString(Message), writable: true, enumerable: false, configurable: true));
         DefineOwnProperty("stack", PropertyDescriptor.Lazy(this, static error => JSValue.FromString(((Error)error).Stack), writable: true, enumerable: false, configurable: true));
     }
 

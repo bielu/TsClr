@@ -32,6 +32,10 @@ public class SymbolConstructor : ICreatePrototype
     [JSExport("toStringTag")]
     public static JSValue ToStringTag => JSValue.FromSymbol(JSSymbol.ToStringTag);
 
+    /// <summary>Only the then of a promise asks for it</summary>
+    [JSExport("species")]
+    public static JSValue Species => JSValue.FromSymbol(JSSymbol.Species);
+
     [JSExport("dispose")]
     public static JSValue Dispose => JSValue.FromSymbol(JSSymbol.Dispose);
 
@@ -69,6 +73,7 @@ public class SymbolConstructor : ICreatePrototype
         ctor.TsClrSet("hasInstance", HasInstance);
         ctor.TsClrSet("toPrimitive", ToPrimitive);
         ctor.TsClrSet("toStringTag", ToStringTag);
+        ctor.TsClrSet("species", Species);
         ctor.TsClrSet("dispose", Dispose);
 
         // Install static methods

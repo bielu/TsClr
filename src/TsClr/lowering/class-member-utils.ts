@@ -8,6 +8,7 @@ import type { IRStatement, IRClassMethod, IRClassProperty, IRFunctionDecl, IRExp
 import type { LoweringContext } from "./lowerer";
 import { DYNAMIC } from "./lowerer";
 import { manglePropertyName } from "./expressions/access";
+import { rewriteStaticInitializer } from "../emit/super-rewriter";
 import { wrapFunctionBody } from "./async-helpers";
 
 export interface LowerClassMembersResult {
@@ -132,6 +133,11 @@ export function lowerClassMembers(
   }
 
   return { superClass, constructor: ctor, methods, properties, staticMethods, staticProperties };
+}
+
+/** Static fields in terms of the class: `this` and `super` mean it and its parent there, as in a static method */
+export function withStaticThis(fields: IRClassProperty[], className: string): IRClassProperty[] {
+  return fields.map(field => field.init ? { ...field, init: rewriteStaticInitializer(field.init, className) } : field);
 }
 
 /**

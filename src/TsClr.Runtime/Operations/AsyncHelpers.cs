@@ -23,10 +23,15 @@ public static class AsyncHelpers
         // Real JSPromise — check if already resolved
         if (value.AsPromise() is { } promise)
         {
+            if (!promise.IsPlain) return AwaitSync(JSValue.FromObject(JSPromise.Resolved(value)));
+
             if (promise.State == JSPromise.PromiseState.Fulfilled)
                 return promise.ResultValue ?? JSValue.Undefined;
             if (promise.State == JSPromise.PromiseState.Rejected)
+            {
+                promise.MarkHandled();
                 throw new JSException(promise.ResultValue ?? JSValue.Undefined);
+            }
 
             // Pending — run event loop microtasks to settle it
             var loop = EventLoop.Current;
