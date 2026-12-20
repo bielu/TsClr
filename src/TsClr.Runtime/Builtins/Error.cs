@@ -19,16 +19,19 @@ public class Error : JSObject
     // name and message also sit on the prototype as writable data properties, so these are not exported
     [JSIgnore] public string Name { get; set; }
     [JSIgnore] public string Message { get; }
-    [JSIgnore] public string Stack { get; }
+    [JSIgnore] public string Stack => _stack ??= DescribeStack();
     [JSIgnore] public JSValue Cause { get; } = JSValue.Undefined;
 
     private readonly bool _hasCause;
+
+    // Most errors are caught without a look at their stack, so it is put into words when something reads it
+    private readonly System.Diagnostics.StackTrace _trace = new(fNeedFileInfo: false);
+    private string? _stack;
 
     public Error(JSValue[] args)
     {
         Name = "Error";
         Message = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
-        Stack = BuildStack(Name, Message);
 
         if (args.Length > 1 && args[1].Type == JSType.Object)
         {
@@ -44,7 +47,6 @@ public class Error : JSObject
     {
         Name = name;
         Message = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
-        Stack = BuildStack(Name, Message);
 
         if (args.Length > 1 && args[1].Type == JSType.Object)
         {
@@ -66,11 +68,12 @@ public class Error : JSObject
         // is an own property only when one was given (§20.5.1.1): without it a class that extends Error can supply a
         // message getter on its prototype, as zod 3's ZodError does
         if (_hasCause) DefineOwnProperty("cause", PropertyDescriptor.Data(Cause, writable: true, enumerable: false, configurable: true));
-        foreach (var (key, value) in new[] { ("name", Name), ("message", Message), ("stack", Stack) })
+        foreach (var (key, value) in new[] { ("name", Name), ("message", Message) })
         {
             if (key == "message" && !hasMessage) continue;
             DefineOwnProperty(key, PropertyDescriptor.Data(JSValue.FromString(value), writable: true, enumerable: false, configurable: true));
         }
+        DefineOwnProperty("stack", PropertyDescriptor.Lazy(this, static error => JSValue.FromString(((Error)error).Stack), writable: true, enumerable: false, configurable: true));
     }
 
     /// <summary>Error.prototype.toString (§20.5.3.4): reads name and message from this, so it works on a subclass instance too</summary>
@@ -99,13 +102,12 @@ public class Error : JSObject
     }
 
     [JSIgnore]
-    private static string BuildStack(string errorName, string message)
+    private string DescribeStack()
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"{errorName}: {message}");
+        sb.AppendLine($"{Name}: {Message}");
 
-        var trace = new System.Diagnostics.StackTrace(true);
-        foreach (var frame in trace.GetFrames())
+        foreach (var frame in _trace.GetFrames())
         {
             var method = frame.GetMethod();
             if (method == null) continue;

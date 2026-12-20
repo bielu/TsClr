@@ -9,7 +9,7 @@ namespace TsClr.Runtime.CilBinding;
 /// </summary>
 public static class SourceMapRegistry
 {
-    private static readonly Dictionary<string, Dictionary<string, string>> _cache = new();
+    private static readonly Dictionary<string, Dictionary<string, string>?> _cache = new();
 
     /// <summary>
     /// Look up a source location for a method in a compiled module.
@@ -27,6 +27,8 @@ public static class SourceMapRegistry
     {
         if (_cache.TryGetValue(moduleClassName, out var cached))
             return cached;
+
+        _cache[moduleClassName] = null; // looking for a module that has no map is not cheaper the next time
 
         // Try to find the $SourceMap field via reflection
         try

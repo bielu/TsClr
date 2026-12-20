@@ -27,25 +27,36 @@ public class JSObject
 
     public bool Extensible { get; set; } = true;
 
-    private Dictionary<string, object>? _internalSlots;
+    /// <summary>One internal slot; an object rarely has more than one, so they form a list</summary>
+    private sealed class InternalSlot(string name, object value, InternalSlot? next)
+    {
+        public readonly string Name = name;
+        public object Value = value;
+        public readonly InternalSlot? Next = next;
+    }
+
+    private InternalSlot? _internalSlots;
+
+    private InternalSlot? FindInternalSlot(string name)
+    {
+        var slot = _internalSlots;
+        while (slot != null && slot.Name != name) slot = slot.Next;
+        return slot;
+    }
 
     // === Internal slots ===
 
     public void SetInternalSlot(string name, object value)
     {
-        _internalSlots ??= new();
-        _internalSlots[name] = value;
+        if (FindInternalSlot(name) is { } slot) slot.Value = value;
+        else _internalSlots = new InternalSlot(name, value, _internalSlots);
     }
 
     public T? GetInternalSlot<T>(string name) where T : class
-    {
-        if (_internalSlots != null && _internalSlots.TryGetValue(name, out var val))
-            return val as T;
-        return null;
-    }
+        => FindInternalSlot(name)?.Value as T;
 
     public bool HasInternalSlot(string name)
-        => _internalSlots != null && _internalSlots.ContainsKey(name);
+        => FindInternalSlot(name) != null;
 
     public virtual string ToStringJS()
     {
@@ -57,8 +68,8 @@ public class JSObject
     public virtual JSValue ToPrimitive(string hint = "default")
     {
         // 0. Check for [[PrimitiveValue]] internal slot (wrapper objects: new Boolean/Number/String)
-        if (_internalSlots != null && _internalSlots.TryGetValue("[[PrimitiveValue]]", out var pv))
-            return (JSValue)pv;
+        if (FindInternalSlot("[[PrimitiveValue]]") is { } primitive)
+            return (JSValue)primitive.Value;
 
         // 1. Check @@toPrimitive first (ES §7.1.1)
         // Use TsClrGet (which invokes accessor getters) rather than

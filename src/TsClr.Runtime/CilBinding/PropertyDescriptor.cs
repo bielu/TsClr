@@ -113,6 +113,19 @@ public sealed class PropertyDescriptor
         bool enumerable = true, bool configurable = true)
         => new() { Value = value, Writable = writable, Enumerable = enumerable, Configurable = configurable };
 
+    /// <summary>The same property for another object; a value that is not made yet is still not made</summary>
+    public PropertyDescriptor Copy()
+    {
+        var lazy = Has(Bits.Lazy);
+        return new()
+        {
+            _value = _value,
+            _first = lazy ? (Func<object, JSValue>)(static source => ((PropertyDescriptor)source).ValueOrUndefined) : _first,
+            _second = lazy ? this : _second,
+            _bits = _bits | Bits.HasWritable | Bits.HasEnumerable | Bits.HasConfigurable
+        };
+    }
+
     public static PropertyDescriptor ReadOnly(JSValue value, bool enumerable = true)
         => new() { Value = value, Writable = false, Enumerable = enumerable, Configurable = false };
 }

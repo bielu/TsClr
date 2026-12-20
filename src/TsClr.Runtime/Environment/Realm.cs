@@ -14,6 +14,8 @@ public class Realm
     public JSObject StringPrototype { get; private set; } = null!;
     public JSObject NumberPrototype { get; private set; } = null!;
     public JSObject? IteratorPrototype { get; internal set; }
+    /// <summary>The prototype of the iterators of arrays, maps, sets and strings</summary>
+    internal JSObject? NativeIteratorPrototype { get; set; }
     public JSObject BigIntPrototype { get; private set; } = null!;
     public JSObject FunctionPrototype { get; private set; } = null!;
     /// <summary>%GeneratorFunction.prototype%, the prototype of every generator function</summary>

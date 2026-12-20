@@ -143,9 +143,10 @@ public static class JSBindingRegistry
                     JSFunction ctor;
                     if (ctorInfo != null)
                     {
+                        var construct = BoundMethod.Constructor(ctorInfo);
                         ctor = new JSFunction(
-                            (_, args) => ConstructInstance(realm, proto, type, ctorInfo, args),
-                            (args, _) => ConstructInstance(realm, proto, type, ctorInfo, args),
+                            (_, args) => ConstructInstance(realm, proto, construct, args),
+                            (args, _) => ConstructInstance(realm, proto, construct, args),
                             jsName, ctorInfo.GetParameters().Length);
                     }
                     else if (typeof(JSObject).IsAssignableFrom(type) && !type.IsAbstract)
@@ -378,9 +379,10 @@ public static class JSBindingRegistry
         JSFunction ctor;
         if (constructorInfo != null)
         {
+            var construct = BoundMethod.Constructor(constructorInfo);
             ctor = new JSFunction(
-                (_, args) => ConstructInstance(realm, proto, type, constructorInfo, args),
-                (args, _) => ConstructInstance(realm, proto, type, constructorInfo, args),
+                (_, args) => ConstructInstance(realm, proto, construct, args),
+                (args, _) => ConstructInstance(realm, proto, construct, args),
                 jsName, constructorInfo.GetParameters().Length);
         }
         else if (typeof(JSObject).IsAssignableFrom(type) && !type.IsAbstract)
@@ -419,6 +421,9 @@ public static class JSBindingRegistry
         realm.GlobalObject.TsClrSet(jsName, JSValue.FromObject(ctor));
     }
 
+    /// <summary>Whether a type has [JSExport]; an object without a prototype asks for it each time it is wrapped</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> IsExported = new();
+
     /// <summary>
     /// Auto-install prototype for [JSExport] JSObject subclasses.
     /// Called from JSValue.FromObject when wrapping C# objects.
@@ -426,7 +431,7 @@ public static class JSBindingRegistry
     public static void TryInstallPrototype(JSObject obj)
     {
         var type = obj.GetType();
-        if (type.GetCustomAttribute<JSExportAttribute>() != null)
+        if (IsExported.GetOrAdd(type, static t => t.GetCustomAttribute<JSExportAttribute>() != null))
             InstallPrototypeForJSObject(obj, type);
     }
 
@@ -502,14 +507,14 @@ public static class JSBindingRegistry
             if (!prop.CanRead) continue;
 
             var jsName = GetJSName(prop);
-            var capturedProp = prop;
+            var read = BoundMethod.Getter(prop);
             proto.DefineOwnProperty(jsName, new PropertyDescriptor
             {
                 Getter = new JSNativeFunction((thisArg, _) =>
                 {
                     if (!thisArg.IsObject) return JSValue.Undefined;
                     var self = thisArg.AsObject();
-                    try { return ConvertToJSValue(capturedProp.GetValue(self)); }
+                    try { return read(self); }
                     catch { return JSValue.Undefined; }
                 }, $"get {jsName}"),
                 Enumerable = true,
@@ -543,17 +548,8 @@ public static class JSBindingRegistry
             return obj.GetInternalSlot<object>("[[Backing]]");
         }
 
-        // Fast path: single JSValue[] param
-        if (parameters.Length == 1 && parameters[0].ParameterType == typeof(JSValue[]))
-        {
-            if (returnType == typeof(JSValue))
-                return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? (JSValue)method.InvokeUnwrapped(t, [args])! : JSValue.Undefined; };
-            if (returnType == typeof(bool))
-                return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? JSValue.FromBool((bool)method.InvokeUnwrapped(t, [args])!) : JSValue.False; };
-            if (returnType == typeof(void))
-                return (thisArg, args) => { var t = ResolveTarget(thisArg); if (t != null) method.InvokeUnwrapped(t, [args]); return JSValue.Undefined; };
-            return (thisArg, args) => { var t = ResolveTarget(thisArg); return t != null ? ConvertToJSValue(method.InvokeUnwrapped(t, [args])) : JSValue.Undefined; };
-        }
+        if (BoundMethod.ForArguments(method) is { } bound)
+            return (thisArg, args) => ResolveTarget(thisArg) is { } target ? bound(target, args) : returnType == typeof(bool) ? JSValue.False : JSValue.Undefined;
 
         // General fallback — convert each parameter
         return (thisArg, args) =>
@@ -606,7 +602,7 @@ public static class JSBindingRegistry
         {
             if (prop.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
             var jsName = GetJSName(prop);
-            var capturedProp = prop;
+            var read = BoundMethod.Getter(prop);
             proto.DefineOwnProperty(jsName, new PropertyDescriptor
             {
                 Getter = new JSFunction((thisArg, _) =>
@@ -614,9 +610,9 @@ public static class JSBindingRegistry
                         if (thisArg.Type != JSType.Object) return JSValue.Undefined;
                         var receiver = thisArg.AsObject();
                         // As for methods: a JSObject subclass is its own target, others are wrapped
-                        var target = capturedProp.DeclaringType!.IsInstanceOfType(receiver)
+                        var target = prop.DeclaringType!.IsInstanceOfType(receiver)
                             ? receiver : receiver.GetInternalSlot<object>("[[Backing]]");
-                        return target != null ? ConvertToJSValue(capturedProp.GetValue(target)) : JSValue.Undefined;
+                        return target != null ? read(target) : JSValue.Undefined;
                     }, $"get {jsName}"),
                 Enumerable = true,
                 Configurable = true
@@ -626,22 +622,13 @@ public static class JSBindingRegistry
         return proto;
     }
 
-    private static JSValue ConstructInstance(Realm realm, JSObject proto, Type type,
-        ConstructorInfo constructorInfo, JSValue[] args)
+    private static JSValue ConstructInstance(Realm realm, JSObject proto, Func<JSValue[], object> construct, JSValue[] args)
     {
-        var parameters = constructorInfo.GetParameters();
-        var nativeArgs = new object?[parameters.Length];
-        for (var i = 0; i < parameters.Length; i++)
-        {
-            var jsArg = i < args.Length ? args[i] : JSValue.Undefined;
-            nativeArgs[i] = ConvertFromJSValue(jsArg, parameters[i].ParameterType, args, i);
-        }
-
         // A constructor that throws a JS error (new URL("bad")) arrives wrapped by reflection; the script has to see the error itself
         object backing;
         try
         {
-            backing = constructorInfo.Invoke(nativeArgs);
+            backing = construct(args);
         }
         catch (System.Reflection.TargetInvocationException e) when (e.InnerException is JSException inner)
         {
@@ -666,40 +653,14 @@ public static class JSBindingRegistry
     /// <summary>
     /// Build an optimized invoker for instance methods.
     /// Returns a Func that takes the backing instance + JS args and returns JSValue.
-    /// Uses expression trees for the most common signatures to avoid method.InvokeUnwrapped().
+    /// Methods that take JSValue[], as most do, are called through a delegate.
     /// </summary>
     private static Func<object, JSValue[], JSValue> BuildInstanceInvoker(MethodInfo method)
     {
         var parameters = method.GetParameters();
         var returnType = method.ReturnType;
-        var declaringType = method.DeclaringType!;
 
-        // Fast path: single JSValue[] param (most common binding signature)
-        if (parameters.Length == 1 && parameters[0].ParameterType == typeof(JSValue[]))
-        {
-            if (returnType == typeof(JSValue))
-            {
-                return (instance, args) =>
-                {
-                    var fn = (Func<JSValue[], JSValue>)Delegate.CreateDelegate(
-                        typeof(Func<JSValue[], JSValue>), instance, method);
-                    return fn(args);
-                };
-                // Note: delegate created per-call but avoids full reflection.
-                // TODO: cache delegates per (type, method) for repeated calls.
-            }
-
-            if (returnType == typeof(bool))
-                return (instance, args) =>
-                    JSValue.FromBool((bool)method.InvokeUnwrapped(instance, [args])!);
-
-            if (returnType == typeof(void))
-                return (instance, args) => { method.InvokeUnwrapped(instance, [args]); return JSValue.Undefined; };
-
-            // Return type is a [JSExport] class (Map.set returns Map, etc.)
-            if (returnType.GetCustomAttribute<JSExportAttribute>() != null)
-                return (instance, args) => Wrap(Realm.Current, method.InvokeUnwrapped(instance, [args])!);
-        }
+        if (BoundMethod.ForArguments(method) is { } bound) return bound;
 
         // Fast path: no params
         if (parameters.Length == 0)
@@ -976,7 +937,7 @@ public static class JSBindingRegistry
     // === Type Conversion ===
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static object? ConvertFromJSValue(JSValue value, Type targetType, JSValue[] allArgs, int index)
+    internal static object? ConvertFromJSValue(JSValue value, Type targetType, JSValue[] allArgs, int index)
     {
         if (targetType == typeof(JSValue)) return value;
         if (targetType == typeof(double)) return value.ToNumber();

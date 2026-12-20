@@ -520,17 +520,7 @@ public static partial class JSRuntime
             && !ReferenceEquals(sourceObj, target))
         {
             foreach (var entry in sourceObj.OwnPropertyEntries())
-            {
-                target.DefineOwnProperty(entry.Key, new PropertyDescriptor
-                {
-                    Value = entry.Value.Value,
-                    Writable = entry.Value.Writable,
-                    Enumerable = entry.Value.Enumerable,
-                    Configurable = entry.Value.Configurable,
-                    Getter = entry.Value.Getter,
-                    Setter = entry.Value.Setter,
-                });
-            }
+                target.DefineOwnProperty(entry.Key, entry.Value.Copy());
         }
     }
 
