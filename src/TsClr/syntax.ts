@@ -73,9 +73,12 @@ export function forEachChild<T>(node: ast.Node, visit: (child: ast.Node) => T | 
 export const isStringLiteralLike = (node: ast.Node): node is ast.StringLiteral | ast.NoSubstitutionTemplateLiteral =>
   node.kind === SyntaxKind.StringLiteral || node.kind === SyntaxKind.NoSubstitutionTemplateLiteral;
 
-/** A hole in an array, or in an array pattern, where it is an element without a name */
-export const isOmittedExpression = (node: ast.Node): node is ast.OmittedExpression =>
-  node.kind === SyntaxKind.OmittedExpression || (node.kind === SyntaxKind.BindingElement && !(node as ast.BindingElement).name);
+/** A hole in an array; in an array pattern it is an element without a name, see bindsName */
+export const isOmittedExpression = (node: ast.Node): node is ast.OmittedExpression => node.kind === SyntaxKind.OmittedExpression;
+
+export type NamedBindingElement = ast.BindingElement & { readonly name: ast.BindingName };
+/** False for a hole in an array pattern */
+export const bindsName = (element: ast.BindingElement): element is NamedBindingElement => element.name !== undefined;
 
 // In JavaScript the tree also has what a documentation comment says (@private, @type); that is not code
 const modifiersOf = (node: ast.Node): readonly ast.ModifierLike[] | undefined =>

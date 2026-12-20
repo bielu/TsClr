@@ -68,7 +68,7 @@ export const templateExpressionLowerer: ExpressionLowerer = {
 };
 
 /** A piece of a template as written in the source, without its delimiters (`, ${ and }), with line ends as LF */
-function rawTemplateText(node: ts.TemplateLiteralLikeNode): string {
+function rawTemplateText(node: ts.TemplateLiteralLikeNode | ts.NoSubstitutionTemplateLiteral): string {
   const written = node.getText().replace(/\r\n?/g, "\n");
   const closed = node.kind === ts.SyntaxKind.NoSubstitutionTemplateLiteral || node.kind === ts.SyntaxKind.TemplateTail;
   return written.slice(1, closed ? -1 : -2);

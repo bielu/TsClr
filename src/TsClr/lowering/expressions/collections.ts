@@ -214,7 +214,8 @@ export const objectLiteralLowerer: ExpressionLowerer = {
           ...(key === "__proto__" && { isPrototype: true }),
         });
       } else if (ts.isShorthandPropertyAssignment(prop)) {
-        properties.push({ key: prop.name.text, value: { kind: "Identifier", name: prop.name.text, binding: "local", strategy: DYNAMIC }, isComputed: false, isSpread: false });
+        const { text } = prop.name as ts.Identifier;
+        properties.push({ key: text, value: { kind: "Identifier", name: text, binding: "local", strategy: DYNAMIC }, isComputed: false, isSpread: false });
       } else if (ts.isMethodDeclaration(prop)) {
         const isComputed = ts.isComputedPropertyName(prop.name);
         const name = prop.name.getText();

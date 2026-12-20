@@ -28,7 +28,7 @@ function lowerNestedObjectDestructuring(
   const tmp = ctx.tmpName("nobj");
   stmts.push({ kind: "VarDecl", name: tmp, declKind, strategy: DYNAMIC, init: source });
   for (const prop of pattern.elements) {
-    if (ts.isOmittedExpression(prop)) continue;
+    if (!ts.bindsName(prop)) continue;
     const key = prop.propertyName ? ((prop.propertyName as ts.Identifier).text ?? prop.propertyName.getText()) : (prop.name as ts.Identifier).text;
     const propAccess: IRExpression = {
       kind: "PropertyAccess", strategy: DYNAMIC,
@@ -87,7 +87,7 @@ export function lowerObjectDestructuringFromIdent(
   const computedKeyTmpMap = new Map<number, string>();
   for (let i = 0; i < pattern.elements.length; i++) {
     const el = pattern.elements[i];
-    if (ts.isOmittedExpression(el)) continue;
+    if (!ts.bindsName(el)) continue;
     if (el.dotDotDotToken) continue;
     const isComputed = el.propertyName && ts.isComputedPropertyName(el.propertyName);
     if (isComputed) {
@@ -106,7 +106,7 @@ export function lowerObjectDestructuringFromIdent(
 
   for (let i = 0; i < pattern.elements.length; i++) {
     const el = pattern.elements[i];
-    if (ts.isOmittedExpression(el)) continue;
+    if (!ts.bindsName(el)) continue;
 
     // Fix 2: Rest in object destructuring
     if (el.dotDotDotToken) {
@@ -216,7 +216,7 @@ export function lowerArrayDestructuringFromIdent(
 
   // Track whether the iterator has been exhausted (done === true)
   const iterDoneName = ctx.tmpName("dstr_iterDone");
-  const hasRest = pattern.elements.some(el => !ts.isOmittedExpression(el) && (el as ts.BindingElement).dotDotDotToken);
+  const hasRest = pattern.elements.some(el => ts.bindsName(el) && el.dotDotDotToken);
   stmts.push({
     kind: "VarDecl", name: iterDoneName, declKind: "let", strategy: DYNAMIC,
     init: { kind: "Literal", value: false, strategy: DYNAMIC },
@@ -224,7 +224,7 @@ export function lowerArrayDestructuringFromIdent(
 
   for (let i = 0; i < pattern.elements.length; i++) {
     const el = pattern.elements[i];
-    const bindEl = ts.isOmittedExpression(el) ? null : el as ts.BindingElement;
+    const bindEl = ts.bindsName(el) ? el : null;
 
     if (bindEl?.dotDotDotToken) {
       // Rest element: collect remaining values into array

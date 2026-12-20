@@ -36,7 +36,7 @@ function hasLoopScopes(sourceFile: ts.SourceFile): boolean {
   let closureInLoop = false;
   const isBlockScoped = (list: ts.Node): boolean => ts.isVariableDeclarationList(list) && (list.flags & ts.NodeFlags.BlockScoped) !== 0;
   const namesOf = (name: ts.BindingName): string[] => ts.isIdentifier(name) ? [name.text]
-    : name.elements.flatMap(e => ts.isOmittedExpression(e) ? [] : namesOf(e.name));
+    : name.elements.flatMap(e => ts.bindsName(e) ? namesOf(e.name) : []);
   const visit = (node: ts.Node, loop: { binds: boolean } | null): void => {
     if (closureInLoop) return;
     if ((ts.isVariableDeclaration(node) || ts.isParameter(node))) {

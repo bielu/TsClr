@@ -39,7 +39,7 @@ export function lowerClassMembers(
   // Heritage clause processing (extends)
   for (const clause of cls.heritageClauses ?? []) {
     if (clause.token === ts.SyntaxKind.ExtendsKeyword && clause.types.length > 0) {
-      superClass = ctx.lowerExpression(clause.types[0].expression);
+      superClass = ctx.lowerExpression((clause.types[0] as ts.ExpressionWithTypeArguments).expression);
     }
   }
 
