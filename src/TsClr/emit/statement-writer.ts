@@ -50,18 +50,10 @@ export class StatementWriter implements StatementHandler {
         this.emitVarDecl(stmt);
         break;
       case "ExpressionStmt":
-        // For assignments in statement position, avoid dup+pop of large JSValue struct
-        if (stmt.expression.kind === "Assignment" && (stmt.expression as any).op === "=") {
-          const assign = stmt.expression as any;
-          // Per spec, LHS reference (base + key) must be evaluated BEFORE RHS value
-          const target = this.s.expressions.preEvaluateAssignmentTarget(assign.target);
-          this.s.expressions.emit(assign.value);
-          this.s.expressions.emitStoreTarget(target);
-        } else if (stmt.expression.kind === "Literal" && (stmt.expression.value === RUNTIME_GENERATOR || stmt.expression.value === RUNTIME_ASYNC_GENERATOR)) {
+        if (stmt.expression.kind === "Literal" && (stmt.expression.value === RUNTIME_GENERATOR || stmt.expression.value === RUNTIME_ASYNC_GENERATOR)) {
           this.emitGeneratorStart();
         } else {
-          this.s.expressions.emit(stmt.expression);
-          this.s.w.emit(`pop`);
+          this.s.expressions.emitDiscarded(stmt.expression);
         }
         break;
       case "Return":
@@ -222,17 +214,7 @@ export class StatementWriter implements StatementHandler {
     const elseLabel = this.s.w.newLabel("IF_ELSE");
     const endLabel = this.s.w.newLabel("IF_END");
 
-    // For conditions where both operands are known float64, use native comparison (no JSValue boxing)
-    const isStaticBool = stmt.condition.kind === "BinaryOp"
-      && this.s.isEffectivelyFloat64((stmt.condition as any).left)
-      && this.s.isEffectivelyFloat64((stmt.condition as any).right)
-      && ["<", ">", "<=", ">=", "===", "!==", "==", "!="].includes((stmt.condition as any).op);
-    if (isStaticBool) {
-      this.s.expressions.emitRaw(stmt.condition); // produces int32 (0 or 1) — works with brfalse/brtrue
-    } else {
-      this.s.expressions.emit(stmt.condition);
-      this.s.emitToBoolean();
-    }
+    this.s.expressions.emitCondition(stmt.condition);
 
     if (stmt.else_) {
       this.s.w.emit(`brfalse ${elseLabel}`);
@@ -263,8 +245,7 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`${bodyLabel}:`);
     this.emit(stmt.body);
     this.s.w.emit(`${condLabel}:`);
-    this.s.expressions.emit(stmt.condition);
-    this.s.emitToBoolean();
+    this.s.expressions.emitCondition(stmt.condition);
     this.s.w.emit(`brtrue ${bodyLabel}`);
     this.s.w.emit(`${endLabel}:`);
 
@@ -289,8 +270,7 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`${bodyLabel}:`);
     this.emit(stmt.body);
     this.s.w.emit(`${condLabel}:`);
-    this.s.expressions.emit(stmt.condition);
-    this.s.emitToBoolean();
+    this.s.expressions.emitCondition(stmt.condition);
     this.s.w.emit(`brtrue ${bodyLabel}`);
     this.s.w.emit(`${endLabel}:`);
 
@@ -368,15 +348,7 @@ export class StatementWriter implements StatementHandler {
         }
       }
 
-      // For assignments in update position, avoid dup+pop of large JSValue struct
-      if (stmt.update.kind === "Assignment" && (stmt.update as any).op === "=") {
-        const assign = stmt.update as any;
-        this.s.expressions.emit(assign.value);
-        this.s.expressions.emitStoreTarget(assign.target);
-      } else {
-        this.s.expressions.emit(stmt.update);
-        this.s.w.emit(`pop`);
-      }
+      this.s.expressions.emitDiscarded(stmt.update);
 
       // Restore capturedVars
       for (const [name, slot] of savedSlots) {
@@ -393,18 +365,7 @@ export class StatementWriter implements StatementHandler {
     }
     this.s.w.emit(`${condLabel}:`);
     if (stmt.condition) {
-      // Use static comparison if both operands are float64 — produces int32 directly
-      const isStaticCond = stmt.condition.kind === "BinaryOp"
-        && this.s.isEffectivelyFloat64((stmt.condition as any).left)
-        && this.s.isEffectivelyFloat64((stmt.condition as any).right)
-        && ["<", ">", "<=", ">=", "===", "!=="].includes((stmt.condition as any).op);
-
-      if (isStaticCond) {
-        this.s.expressions.emitRaw(stmt.condition); // produces int32 (0/1)
-      } else {
-        this.s.expressions.emit(stmt.condition);
-        this.s.emitToBoolean();
-      }
+      this.s.expressions.emitCondition(stmt.condition);
       this.s.w.emit(`brtrue ${bodyLabel}`);
     } else {
       this.s.w.emit(`br ${bodyLabel}`); // infinite loop

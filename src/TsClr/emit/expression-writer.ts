@@ -80,6 +80,10 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
    * This is the safe method to call from statement/call/assignment emitters.
    */
   emit(expr: IRExpression): void {
+    if (expr.kind === "Literal" && typeof expr.value === "number") {
+      this.emitBoxedNumber(expr.value);
+      return;
+    }
     this.emitRaw(expr);
 
     // Auto-box: convert native types to JSValue when needed.
@@ -180,6 +184,56 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     }
   }
 
+  /** Most numbers in code are small integers, which take two bytes as an int32 and nine as a float64 */
+  private emitBoxedNumber(value: number): void {
+    if (value === (value | 0) && !Object.is(value, -0)) {
+      this.s.w.emit(`ldc.i4 ${value}`);
+      this.s.w.emit(`call ${JSV} ${JSV}::FromInt32(int32)`);
+    } else {
+      this.s.w.emit(`ldc.r8 ${formatDoubleForIL(value)}`);
+      this.s.emitBoxDouble();
+    }
+  }
+
+  /** Emit an expression of which only the truth counts: leaves 0 or 1 on the stack, for brtrue and brfalse, and not a JSValue */
+  emitCondition(expr: IRExpression): void {
+    if (expr.kind === "BinaryOp" && this.operators.emitComparison(expr)) return;
+    if (expr.kind === "UnaryOp" && expr.op === "!") {
+      this.emitCondition(expr.operand);
+      this.s.w.emit(`ldc.i4.0`);
+      this.s.w.emit(`ceq`);
+    } else if (expr.kind === "Logical" && expr.op !== "??") {
+      const shortCircuit = this.s.w.newLabel("SHORT");
+      this.emitCondition(expr.left);
+      this.s.w.emit(`dup`);
+      this.s.w.emit(`${expr.op === "&&" ? "brfalse" : "brtrue"} ${shortCircuit}`);
+      this.s.w.emit(`pop`);
+      this.emitCondition(expr.right);
+      this.s.w.emit(`${shortCircuit}:`);
+    } else {
+      this.emit(expr);
+      this.s.emitToBoolean();
+    }
+  }
+
+  /** Emit an expression of which the value is not used; leaves nothing on the stack */
+  emitDiscarded(expr: IRExpression): void {
+    if (expr.kind === "Logical" && expr.op !== "??") {
+      const end = this.s.w.newLabel("SHORT");
+      this.emitCondition(expr.left);
+      this.s.w.emit(`${expr.op === "&&" ? "brfalse" : "brtrue"} ${end}`);
+      this.emitDiscarded(expr.right);
+      this.s.w.emit(`${end}:`);
+    } else if (expr.kind === "Assignment" && expr.op === "=") {
+      const target = this.preEvaluateAssignmentTarget(expr.target);
+      this.emit(expr.value);
+      this.emitStoreTarget(target);
+    } else {
+      this.emit(expr);
+      this.s.w.emit(`pop`);
+    }
+  }
+
   private emitLiteral(lit: { value: string | number | boolean | null | undefined; strategy?: any; __bigint?: boolean }): void {
     // BigInt literal
     if ((lit as any).__bigint && typeof lit.value === "string") {
@@ -200,10 +254,10 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         if (lit.value) { this.s.emitLoadTrue(); } else { this.s.emitLoadFalse(); }
       }
     } else if (typeof lit.value === "number") {
-      this.s.w.emit(`ldc.r8 ${formatDoubleForIL(lit.value)}`);
-      // Only box if dynamic path
-      if (lit.strategy?.mode !== "static") {
-        this.s.emitBoxDouble();
+      if (lit.strategy?.mode === "static") {
+        this.s.w.emit(`ldc.r8 ${formatDoubleForIL(lit.value)}`);
+      } else {
+        this.emitBoxedNumber(lit.value);
       }
     } else if (typeof lit.value === "string") {
       this.s.w.emit(`ldstr "${escapeILString(lit.value)}"`);
@@ -976,8 +1030,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     const altLabel = this.s.w.newLabel("COND_ALT");
     const endLabel = this.s.w.newLabel("COND_END");
 
-    this.emit(expr.condition);
-    this.s.emitToBoolean();
+    this.emitCondition(expr.condition);
     this.s.w.emit(`brfalse ${altLabel}`);
     this.emit(expr.consequent);
     this.s.w.emit(`br ${endLabel}`);

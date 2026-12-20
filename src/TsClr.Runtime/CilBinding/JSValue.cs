@@ -61,6 +61,9 @@ public readonly struct JSValue : IEquatable<JSValue>
         }
     }
 
+    /// <summary>For the integers that are written in the code</summary>
+    public static JSValue FromInt32(int i) => FromDouble(i);
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue FromDouble(double d)
     {

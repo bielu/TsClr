@@ -611,6 +611,8 @@ export interface StatementHandler {
 export interface ExpressionHandler {
   emit(expr: IRExpression): void;
   emitRaw(expr: IRExpression): void;
+  emitCondition(expr: IRExpression): void;
+  emitDiscarded(expr: IRExpression): void;
   emitAsFloat64(expr: IRExpression): void;
   emitAsString(expr: IRExpression): void;
   emitAsJSValue(expr: IRExpression): void;
