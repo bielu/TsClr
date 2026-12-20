@@ -4,9 +4,9 @@
  */
 
 import type { IRModule, IRStatement, IRExpression, IRExport } from "../ir/nodes";
-import { callParts, DYNAMIC } from "../ir/nodes";
-import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, BOOTSTRAPPER, TSCLR_CONFIG, MODULE_RESOLVER } from "./constants";
+import { callParts, CJS_EXPORTS, DYNAMIC } from "../ir/nodes";
+import { ILWriter, emitLinkedImport, emitNativeImport, escapeILString, sanitizeName } from "./il-writer";
+import { JSV, JSOBJ, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, BOOTSTRAPPER, TSCLR_CONFIG } from "./constants";
 import { EmitState, expectedArgumentCount } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
 import { ClassWriter } from "./class-writer";
@@ -22,10 +22,10 @@ const NODE_BUILTINS = new Set([
   "fs/promises",
   "timers/promises",
   "string_decoder",
-  "tls",
+  "tls", "process",
 ]);
 
-function isNodeBuiltin(specifier: string): boolean {
+export function isNodeBuiltin(specifier: string): boolean {
   return NODE_BUILTINS.has(specifier);
 }
 
@@ -58,6 +58,7 @@ export class AssemblyWriter {
     this.s.w.emit(`.assembly extern TsClr.Runtime { }`);
     this.s.w.emit(`.assembly extern TsClr.Node { }`);
     this.s.w.emit(`.assembly extern TsClr.Extensions.PackageShims { }`);
+    if (this.s.linked) this.s.w.emit(`.assembly extern ${sanitizeName(this.s.linked.assemblyName)} { .ver 1:0:0:0 }`);
     this.s.w.emitBlank();
     this.s.w.emit(`.assembly ${sanitizeName(this.s.assemblyName)}`);
     this.s.w.emit(`{`);
@@ -116,7 +117,7 @@ export class AssemblyWriter {
     this.s.currentModuleClass = sanitizeName(className);
 
     this.s.requireTargets = new Map([...(mod.requires ?? [])].map(([specifier, { target, commonJs }]) =>
-      [specifier, { moduleClass: sanitizeName(this.moduleClassName(target)), commonJs }]));
+      [specifier, { moduleClass: this.moduleReference(this.moduleClassName(target)), commonJs }]));
 
     // Build import bindings for this module
     this.s.importBindings = new Map();
@@ -126,12 +127,16 @@ export class AssemblyWriter {
         || isNodeBuiltin(imp.source) || isExternalNpmPackage(imp.source));
       // Resolve to actual class name using parent file context (ESM_RESOLVE)
       const resolved = imp.target ? this.moduleClassName(imp.target) : this.s.resolveModuleClass(imp.source, mod.fileName);
-      const sourceModClass = sanitizeName(resolved ?? this.moduleClassName(imp.source));
+      const sourceModClass = this.moduleReference(resolved ?? this.moduleClassName(imp.source));
 
+      const target = imp.target && this.s.modules.find(m => m.name === imp.target) as IRModule | undefined;
+      const isCommonJs = !!target && target.exports.some(e => e.local === CJS_EXPORTS);
       for (const binding of imp.bindings) {
+        const isMember = isCommonJs && binding.imported !== "default" && binding.imported !== "*";
         this.s.importBindings.set(binding.local, {
           moduleClass: sourceModClass,
-          exportName: binding.imported === "default" ? "default" : binding.imported,
+          exportName: isMember ? "default" : binding.imported,
+          member: isMember ? binding.imported : undefined,
           isNative,
           source: imp.source,
         });
@@ -334,6 +339,15 @@ export class AssemblyWriter {
     this.s.w.emit(`{`);
     this.s.w.indent();
     this.s.w.emit(`.maxstack 4`);
+    if (exports.some(e => e.local === CJS_EXPORTS)) {
+      this.s.w.emit(`call ${JSV} ${sanitizeName(className)}::${sanitizeName("$GetExport$default")}()`);
+      this.s.w.emit(`call ${JSV} ${JSRT}::CommonJsNamespace(${JSV})`);
+      this.s.w.emit(`ret`);
+      this.s.w.dedent();
+      this.s.w.emit(`}`);
+      this.s.w.emitBlank();
+      return;
+    }
     this.s.emitCreateObject();
     this.s.emitWrapObject();
     for (const name of new Set(exports.map(e => e.exported))) {
@@ -354,8 +368,8 @@ export class AssemblyWriter {
     this.s.w.emit(`  ${sanitizeName("$GetExport$" + exp.exported)}() cil managed`);
     this.s.w.emit(`{`);
     this.s.w.indent();
-    this.s.w.emit(`.maxstack 3`);
-    if (exp.local === "$cjs_module_exports") {
+    this.s.w.emit(`.maxstack 4`);
+    if (exp.local === CJS_EXPORTS) {
       // CommonJS: read module.exports at runtime
       this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName("module")}`);
       this.s.w.emit(`ldstr "exports"`);
@@ -365,14 +379,10 @@ export class AssemblyWriter {
       const binding = this.s.importBindings.get(exp.local)!;
       if (binding.isNative) {
         // Native/external module — resolve at runtime
-        this.s.w.emit(`call class ${MODULE_RESOLVER} ${MODULE_RESOLVER}::get_Current()`);
-        this.s.w.emit(`ldstr "${escapeILString(binding.source ?? exp.local)}"`);
-        this.s.w.emit(`ldstr "${escapeILString(binding.exportName)}"`);
-        this.s.w.emit(`ldstr ""`);
-        this.s.w.emit(`callvirt instance ${JSV} ${MODULE_RESOLVER}::ResolveExport(string, string, string)`);
+        emitNativeImport(this.s.w, binding.source ?? exp.local, binding.exportName);
       } else {
         // Internal module — call $GetExport$ on source class
-        this.s.w.emit(`call ${JSV} ${binding.moduleClass}::${sanitizeName("$GetExport$" + binding.exportName)}()`);
+        emitLinkedImport(this.s.w, binding);
       }
     } else {
       // Direct local variable/field
@@ -434,6 +444,7 @@ export class AssemblyWriter {
     // Topological sort: initialize dependencies before dependents
     const initOrder = this.s.keepModuleOrder ? this.s.modules : this.topologicalSort(this.s.modules);
     for (const mod of initOrder) {
+      if (this.s.linked?.modules.has(mod.name)) continue; // its own assembly does
       const className = this.moduleClassName(mod.name);
       this.s.w.emit(`call void ${sanitizeName(className)}::'$Initialize'()`);
     }
@@ -474,6 +485,12 @@ export class AssemblyWriter {
 
     for (const mod of modules) visit(mod);
     return result;
+  }
+
+  /** The class of a module as other modules name it, with the assembly if that is another one */
+  private moduleReference(className: string): string {
+    const { linked } = this.s;
+    return (linked?.modules.has(className) ? `[${sanitizeName(linked.assemblyName)}]` : "") + sanitizeName(className);
   }
 
   moduleClassName(moduleName: string): string {

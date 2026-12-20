@@ -9,6 +9,7 @@ import type {
   IRModule, IRStatement, IRExpression, IRImport, IRExport, IRParam, EmissionStrategy,
   SourceLocation,
 } from "../ir/nodes";
+import { CJS_EXPORTS } from "../ir/nodes";
 import type { StatementLowerer, ExpressionLowerer, LoweringContext } from "./lowerer";
 import { DYNAMIC, hasStrictDirective } from "./lowerer";
 import { TypeAnalyzer, type TypeSource } from "./type-analyzer";
@@ -261,7 +262,7 @@ export class AstToIR implements LoweringContext {
       // and register it as the module's export value.
       exports.push({
         kind: "Export",
-        local: "$cjs_module_exports",
+        local: CJS_EXPORTS,
         exported: "default",
         isDefault: true,
       });

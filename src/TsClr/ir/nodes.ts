@@ -59,6 +59,9 @@ export interface IRImportBinding {
   imported: string; // "*" for namespace, "default" for default
 }
 
+/** The local name behind the default export of a CommonJS module: its module.exports */
+export const CJS_EXPORTS = "$cjs_module_exports";
+
 export interface IRExport {
   kind: "Export";
   local: string;

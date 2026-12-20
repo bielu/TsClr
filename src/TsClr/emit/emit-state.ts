@@ -19,13 +19,16 @@ export class EmitState {
   moduleVarNames = new Set<string>();
   /** Classes declared in the module being emitted; only these have a $new_ method */
   moduleClassNames = new Set<string>();
+  /** Modules that are in another assembly, see CompileOptions.linked */
+  linked: { assemblyName: string; modules: ReadonlySet<string> } | undefined;
   /** Module-level let/const names that need TDZ checks on read */
   moduleTDZVars = new Set<string>();
   /** Names that are function declarations (safe to devirtualize calls to) */
   functionDeclNames = new Set<string>();
   /** Maps method names to "file:line" source locations for runtime stack traces */
   sourceMap = new Map<string, string>();
-  importBindings = new Map<string, { moduleClass: string; exportName: string; isNative?: boolean; source?: string }>();
+  /** member: the export is read from module.exports, since the module is CommonJS */
+  importBindings = new Map<string, { moduleClass: string; exportName: string; member?: string; isNative?: boolean; source?: string }>();
   isInModuleInit = false;
   isModuleStrict = false;
   /** Linked `require()` targets of the module being emitted */

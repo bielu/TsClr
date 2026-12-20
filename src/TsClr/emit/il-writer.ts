@@ -4,6 +4,8 @@
  * Spec reference: 05-code-generation.md
  */
 
+import { JSV, MODULE_RESOLVER } from "./constants";
+
 export class ILWriter {
   private lines: string[] = [];
   private indentLevel = 0;
@@ -104,6 +106,31 @@ const CIL_RESERVED = new Set([
 ]);
 
 /** Sanitize a name for use as a CIL identifier */
+/** Reads an export of a module of the compilation */
+export function emitLinkedImport(writer: ILWriter, binding: { moduleClass: string; exportName: string; member?: string }): void {
+  writer.emit(`call ${JSV} ${binding.moduleClass}::${sanitizeName("$GetExport$" + binding.exportName)}()`);
+  if (binding.member === undefined) return;
+  writer.emit(`ldstr "${escapeILString(binding.member)}"`);
+  writer.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+}
+
+/** Reads an export of a module that the runtime has; `*` is all of them */
+export function emitNativeImport(writer: ILWriter, specifier: string, exportName: string): void {
+  writer.emit(`call class ${MODULE_RESOLVER} ${MODULE_RESOLVER}::get_Current()`);
+  writer.emit(`ldstr "${escapeILString(specifier)}"`);
+  if (exportName !== "*") writer.emit(`ldstr "${escapeILString(exportName)}"`);
+  writer.emit(`ldstr ""`);
+  writer.emit(`callvirt instance ${JSV} ${MODULE_RESOLVER}::${exportName === "*" ? "Resolve(string, string)" : "ResolveExport(string, string, string)"}`);
+}
+
+/**
+ * A name for the method of a JavaScript function, which need not be an identifier: that of a method with a computed key is the
+ * source text of the key, with line ends and of any length, while ilasm takes 1,023 characters on one line. The caller adds a number.
+ */
+export function methodLabel(name: string): string {
+  return name.replace(/[^a-zA-Z0-9_$]/g, "_").slice(0, 100);
+}
+
 export function sanitizeName(name: string): string {
   // Always quote names that are CIL keywords
   if (CIL_RESERVED.has(name)) return `'${name}'`;

@@ -20,5 +20,11 @@ public class NodeInstaller : IModuleProvider
         JSBindingRegistry.Install(realm, typeof(ServerResponse));
         // Auto-discover [JSExport(Module = "...")] classes and register as modules
         JSBindingRegistry.InstallModules(realm, resolver, typeof(NodeInstaller).Assembly);
+        // import process from "node:process" is the global one; what is set on that is seen by import { env } from "node:process"
+        var process = realm.GlobalObject.TsClrGet("process");
+        var processModule = new JSObject();
+        processModule.SetPrototype(process);
+        processModule.TsClrSet("default", process);
+        resolver.RegisterNativeModule("node:process", JSValue.FromObject(processModule));
     }
 }

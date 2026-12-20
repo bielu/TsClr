@@ -7,6 +7,19 @@ namespace TsClr.Runtime.Operations;
 /// </summary>
 public static partial class JSRuntime
 {
+    /// <summary>What import * gives for a CommonJS module: its module.exports as default, and the members of that by name</summary>
+    public static JSValue CommonJsNamespace(JSValue exports)
+    {
+        var names = new JSObject();
+        if (exports.IsObject && exports.AsObject() is { } members)
+        {
+            foreach (var key in members.OwnPropertyKeys())
+                names.TsClrSet(key, exports.TsClrGet(key));
+        }
+        names.TsClrSet("default", exports);
+        return JSValue.FromObject(names);
+    }
+
     // === Spread helpers ===
     public static void SpreadIntoArray(JSArray target, JSValue source)
     {
