@@ -30,8 +30,15 @@ public class FunctionPrototypeSetup : ICreatePrototype
         // args[0] is the 'this' to use, args[1..] are the call arguments
         var fn = thisArg;
         var callThis = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var callArgs = args.Length > 1 ? args[1..] : Array.Empty<JSValue>();
-        return fn.Call(callThis, callArgs);
+        // Compiled async code calls everything this way; for a few arguments this is quicker than args[1..]
+        return args.Length switch
+        {
+            0 or 1 => fn.Call(callThis),
+            2 => fn.Call(callThis, args[1]),
+            3 => fn.Call(callThis, args[1], args[2]),
+            4 => fn.Call(callThis, args[1], args[2], args[3]),
+            _ => fn.Call(callThis, args[1..])
+        };
     }
 
     public static JSValue Apply(JSValue thisArg, JSValue[] args)
@@ -75,8 +82,10 @@ public class FunctionPrototypeSetup : ICreatePrototype
         // args[0] is the 'this' to bind, args[1..] are partial args
         var fn = thisArg;
         var boundThis = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var boundArgs = args.Length > 1 ? args[1..] : Array.Empty<JSValue>();
+        // Nobody else holds the arguments of this call, so without bound ones they can be passed on as they are
+        if (args.Length <= 1) return JSValue.FromObject(new JSNativeFunction((_, callArgs) => fn.Call(boundThis, callArgs)));
 
+        var boundArgs = args[1..];
         return JSValue.FromObject(new JSNativeFunction((_, callArgs) =>
         {
             var allArgs = new JSValue[boundArgs.Length + callArgs.Length];

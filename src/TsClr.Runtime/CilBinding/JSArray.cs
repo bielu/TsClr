@@ -13,6 +13,14 @@ public class JSArray : JSObject
     // but are not own properties, so they are not listed by Object.keys or for-in, and `in` is false
     private HashSet<int>? _holes;
 
+    /// <summary>Whether a key is an array index as it is written: "1", not "01" or "+1". Most keys are names, which end at the first character</summary>
+    private static bool IsIndex(string key, out uint index)
+    {
+        index = 0;
+        return key.Length > 0 && char.IsAsciiDigit(key[0]) && (key[0] != '0' || key.Length == 1)
+            && uint.TryParse(key, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out index);
+    }
+
     private bool IsHole(int index) => _holes != null && _holes.Contains(index);
 
     /// <summary>Set by Object.freeze: the elements and length can no longer be written or deleted.</summary>
@@ -55,7 +63,7 @@ public class JSArray : JSObject
             return JSNumber.Create(_elements.Count);
         }
 
-        if (uint.TryParse(key, out var index) && index < (uint)_elements.Count)
+        if (IsIndex(key, out var index) && index < (uint)_elements.Count)
         {
             return _elements[(int)index];
         }
@@ -93,7 +101,7 @@ public class JSArray : JSObject
 
     private bool SetByKey(string key, JSValue value)
     {
-        if (ElementsFrozen && (key == "length" || uint.TryParse(key, out _))) return false;
+        if (ElementsFrozen && (key == "length" || IsIndex(key, out _))) return false;
 
         if (key == "length")
         {
@@ -103,7 +111,7 @@ public class JSArray : JSObject
             return true;
         }
 
-        if (uint.TryParse(key, out var index))
+        if (IsIndex(key, out var index))
         {
             SetIndex((int)index, value);
             return true;
@@ -142,7 +150,7 @@ public class JSArray : JSObject
     /// <summary>Override to include array indices stored in _elements</summary>
     public override PropertyDescriptor? GetOwnPropertyDescriptor(string key)
     {
-        if (uint.TryParse(key, out var index) && index < (uint)_elements.Count)
+        if (IsIndex(key, out var index) && index < (uint)_elements.Count)
         {
             if (IsHole((int)index)) return null;
             return PropertyDescriptor.Data(_elements[(int)index], writable: !ElementsFrozen, enumerable: true, configurable: !ElementsFrozen);
@@ -200,7 +208,7 @@ public class JSArray : JSObject
     public override bool TsClrDelete(JSValue propertyKey)
     {
         var key = ToPropertyKey(propertyKey);
-        if (uint.TryParse(key, out var index) && index < (uint)_elements.Count)
+        if (IsIndex(key, out var index) && index < (uint)_elements.Count)
         {
             if (ElementsFrozen) return false;
             _elements[(int)index] = JSValue.Undefined;
@@ -214,7 +222,7 @@ public class JSArray : JSObject
 
     public override bool TsClrHas(string key)
     {
-        if (uint.TryParse(key, out var index)) return index < (uint)_elements.Count ? !IsHole((int)index) : base.TsClrHas(key);
+        if (IsIndex(key, out var index)) return index < (uint)_elements.Count ? !IsHole((int)index) : base.TsClrHas(key);
         return key == "length" || base.TsClrHas(key);
     }
 

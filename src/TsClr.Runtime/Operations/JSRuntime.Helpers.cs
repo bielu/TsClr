@@ -30,7 +30,7 @@ public static partial class JSRuntime
         }
 
         // Iterator protocol — try Symbol.iterator first
-        var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
+        var iterKey = CilBinding.JSSymbol.Iterator.PropertyKey;
         var iteratorFn = source.IsObject ? source.TsClrGet(iterKey) : JSValue.Undefined;
         // If Symbol.iterator is not undefined but not callable, throw TypeError
         if (iteratorFn.Type != JSType.Undefined && !iteratorFn.IsCallable)
@@ -138,7 +138,7 @@ public static partial class JSRuntime
         obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
         obj.DefineOwnProperty("callee", PropertyDescriptor.Data(callee, writable: true, enumerable: false, configurable: true));
         // Symbol.iterator — use Array.prototype[Symbol.iterator] per spec
-        var iterKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+        var iterKey = JSSymbol.Iterator.PropertyKey;
         var arrayIterator = realm.ArrayPrototype.GetOwnPropertyDescriptor(iterKey);
         if (arrayIterator?.Value != null)
             obj.DefineOwnProperty(iterKey, PropertyDescriptor.Data(arrayIterator.Value.Value, writable: true, enumerable: false, configurable: true));
@@ -173,7 +173,7 @@ public static partial class JSRuntime
         obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
         obj.DefineOwnProperty("callee", PropertyDescriptor.Data(callee, writable: true, enumerable: false, configurable: true));
         // Symbol.iterator
-        var iterKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+        var iterKey = JSSymbol.Iterator.PropertyKey;
         var arrayIterator = realm.ArrayPrototype.GetOwnPropertyDescriptor(iterKey);
         if (arrayIterator?.Value != null)
             obj.DefineOwnProperty(iterKey, PropertyDescriptor.Data(arrayIterator.Value.Value, writable: true, enumerable: false, configurable: true));
@@ -192,7 +192,7 @@ public static partial class JSRuntime
         var thrower = realm.ThrowTypeError;
         obj.DefineOwnProperty("callee", new CilBinding.PropertyDescriptor { Getter = thrower, Setter = thrower, Enumerable = false, Configurable = false });
         // Symbol.iterator — use Array.prototype[Symbol.iterator] per spec
-        var iterKey = "@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId;
+        var iterKey = CilBinding.JSSymbol.Iterator.PropertyKey;
         var arrayIterator = realm.ArrayPrototype.GetOwnPropertyDescriptor(iterKey);
         if (arrayIterator?.Value != null)
             obj.DefineOwnProperty(iterKey, PropertyDescriptor.Data(arrayIterator.Value.Value, writable: true, enumerable: false, configurable: true));
@@ -232,7 +232,7 @@ public static partial class JSRuntime
                 }
                 foreach (var key in current.OwnPropertyKeys())
                 {
-                    if (key.StartsWith("@@sym:")) continue; // Skip symbol keys
+                    if (CilBinding.JSSymbol.IsSymbolKey(key)) continue; // Skip symbol keys
                     if (!seen.Add(key)) continue; // Skip already-seen keys (shadowed)
                     var desc = current.GetOwnPropertyDescriptor(key);
                     if (desc is { Enumerable: true })
@@ -582,7 +582,7 @@ public static partial class JSRuntime
         // Check @@hasInstance first (ES §7.3.22 step 2-4)
         if (constructor.IsObject)
         {
-            var hasInstanceKey = "@@sym:" + CilBinding.JSSymbol.HasInstance.SymbolId;
+            var hasInstanceKey = CilBinding.JSSymbol.HasInstance.PropertyKey;
             var hasInstanceFn = constructor.TsClrGet(JSValue.FromSymbol(CilBinding.JSSymbol.HasInstance));
             if (!hasInstanceFn.IsNullOrUndefined)
             {

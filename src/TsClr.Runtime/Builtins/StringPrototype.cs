@@ -79,7 +79,7 @@ public class StringPrototype : ICreatePrototype
         // String.prototype.length is handled by GetStringProp, not the prototype
 
         // Symbol.iterator — iterates code points, keeping surrogate pairs together
-        proto.DefineOwnProperty("@@sym:" + JSSymbol.Iterator.SymbolId, PropertyDescriptor.Data(
+        proto.DefineOwnProperty(JSSymbol.Iterator.PropertyKey, PropertyDescriptor.Data(
             new JSNativeFunction((thisArg, _) =>
             {
                 var str = Operations.JSRuntime.RequireObjectCoercible(thisArg).ToStringJS();

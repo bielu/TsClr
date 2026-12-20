@@ -111,7 +111,7 @@ public static class Json
         var stepback = state.Indent;
         state.Indent += state.Gap;
         var keys = state.PropertyList ?? obj.OwnPropertyEntries()
-            .Where(e => e.Value.Enumerable && !e.Key.StartsWith("@@sym:", StringComparison.Ordinal)).Select(e => e.Key).ToList();
+            .Where(e => e.Value.Enumerable && !JSSymbol.IsSymbolKey(e.Key)).Select(e => e.Key).ToList();
         var parts = new List<string>();
         foreach (var key in keys)
         {

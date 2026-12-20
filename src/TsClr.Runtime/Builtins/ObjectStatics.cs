@@ -94,7 +94,7 @@ public class ObjectStatics : ICreatePrototype
         var result = realm.CreateArray();
         foreach (var key in jsObj.OwnPropertyKeys())
         {
-            if (key.StartsWith("@@sym:")) continue; // Symbol keys not included in Object.keys
+            if (JSSymbol.IsSymbolKey(key)) continue; // Symbol keys not included in Object.keys
             var desc = jsObj.GetOwnPropertyDescriptor(key);
             if (desc is { Enumerable: true })
                 result.Push(JSValue.FromString(key));
@@ -117,7 +117,7 @@ public class ObjectStatics : ICreatePrototype
         var result = realm.CreateArray();
         foreach (var entry in jsObj.OwnPropertyEntries())
         {
-            if (entry.Key.StartsWith("@@sym:")) continue;
+            if (JSSymbol.IsSymbolKey(entry.Key)) continue;
             if (entry.Value.Enumerable)
                 result.Push(ValueOf(jsObj, entry));
         }
@@ -135,7 +135,7 @@ public class ObjectStatics : ICreatePrototype
         var result = realm.CreateArray();
         foreach (var entry in jsObj.OwnPropertyEntries())
         {
-            if (entry.Key.StartsWith("@@sym:")) continue;
+            if (JSSymbol.IsSymbolKey(entry.Key)) continue;
             if (entry.Value.Enumerable)
             {
                 var pair = realm.CreateArray();
@@ -292,7 +292,7 @@ public class ObjectStatics : ICreatePrototype
             foreach (var key in jsObj.OwnPropertyKeys())
             {
                 // Exclude symbol keys
-                if (!key.StartsWith("@@sym:"))
+                if (!JSSymbol.IsSymbolKey(key))
                     result.Push(JSValue.FromString(key));
             }
         }
@@ -307,7 +307,7 @@ public class ObjectStatics : ICreatePrototype
         {
             foreach (var key in jsObj.OwnPropertyKeys())
             {
-                if (key.StartsWith("@@sym:"))
+                if (JSSymbol.IsSymbolKey(key))
                 {
                     // Convert back to Symbol JSValue
                     var idStr = key.Substring(6);

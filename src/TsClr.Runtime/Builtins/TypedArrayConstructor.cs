@@ -202,7 +202,7 @@ public class TypedArrayConstructor : ICreatePrototype
         }, 1);
         var values = new JSNativeFunction((thisArg, _) => Iterate(thisArg, GetValue), "values");
         proto.DefineOwnProperty("values", PropertyDescriptor.Data(JSValue.FromObject(values), writable: true, enumerable: false, configurable: true));
-        proto.DefineOwnProperty("@@sym:" + JSSymbol.Iterator.SymbolId, PropertyDescriptor.Data(JSValue.FromObject(values), writable: true, enumerable: false, configurable: true));
+        proto.DefineOwnProperty(JSSymbol.Iterator.PropertyKey, PropertyDescriptor.Data(JSValue.FromObject(values), writable: true, enumerable: false, configurable: true));
         proto.DefineMethod("keys", (thisArg, _) => Iterate(thisArg, (_, i) => JSNumber.Create(i)));
         proto.DefineMethod("entries", (thisArg, _) => Iterate(thisArg, (data, i) =>
             JSValue.FromObject(Environment.Realm.Current.CreateArray([JSNumber.Create(i), GetValue(data, i)]))));

@@ -12,10 +12,18 @@ public class JSObject
 {
     public JSObject? Prototype { get; set; }
 
-    protected readonly OrderedDictionary<string, PropertyDescriptor> Properties;
+    private PropertyMap? _properties;
 
-    public JSObject() { Properties = new(); }
-    public JSObject(int propertyCapacity) { Properties = new(propertyCapacity); }
+    /// <summary>Made when first asked for: many arrays, functions and other built-in objects never have a property of their own</summary>
+    protected PropertyMap Properties => _properties ??= CreateProperties();
+
+    protected virtual PropertyMap CreateProperties() => new();
+
+    /// <summary>The own properties, or null when nothing has asked for them yet (<see cref="CreateProperties"/> may still add some)</summary>
+    internal PropertyMap? PropertiesOrNull => _properties;
+
+    public JSObject() { }
+    public JSObject(int propertyCapacity) { _properties = new(propertyCapacity); }
 
     public bool Extensible { get; set; } = true;
 
@@ -55,7 +63,7 @@ public class JSObject
         // 1. Check @@toPrimitive first (ES §7.1.1)
         // Use TsClrGet (which invokes accessor getters) rather than
         // GetOwnPropertyDescriptor?.Value (which skips them).
-        var toPrimKey = "@@sym:" + JSSymbol.ToPrimitive.SymbolId;
+        var toPrimKey = JSSymbol.ToPrimitive.PropertyKey;
         var exoticToPrim = TsClrGet(toPrimKey);
         if (!exoticToPrim.IsNullOrUndefined)
         {
@@ -89,7 +97,7 @@ public class JSObject
     public static string ToPropertyKey(JSValue propertyKey)
     {
         if (propertyKey.Type == JSType.Symbol)
-            return "@@sym:" + propertyKey.AsSymbol().SymbolId;
+            return propertyKey.AsSymbol().PropertyKey;
         return propertyKey.ToStringJS();
     }
 
@@ -145,9 +153,9 @@ public class JSObject
         var desc = GetOwnPropertyDescriptor(key);
         if (desc != null)
         {
-            if (desc is { IsAccessorDescriptor: true, Getter: not null })
-                return desc.Getter.Call(JSValue.FromObject(receiver), Array.Empty<JSValue>());
-            return desc.Value ?? JSValue.Undefined;
+            return desc.Getter is { } getter
+                ? getter.Call(JSValue.FromObject(receiver), Array.Empty<JSValue>())
+                : desc.ValueOrUndefined;
         }
 
         if (Prototype != null)
@@ -165,7 +173,7 @@ public class JSObject
             if (desc == null) continue;
             if (desc.IsAccessorDescriptor)
                 return desc.Getter != null ? desc.Getter.Call(receiver, Array.Empty<JSValue>()) : JSValue.Undefined;
-            return desc.Value ?? JSValue.Undefined;
+            return desc.ValueOrUndefined;
         }
         return JSValue.Undefined;
     }
@@ -249,7 +257,7 @@ public class JSObject
         }
 
         if (!Extensible) return false;
-        Properties[key] = PropertyDescriptor.Data(value);
+        Properties.Add(key, PropertyDescriptor.Data(value));
         return true;
     }
 
@@ -271,13 +279,9 @@ public class JSObject
     }
 
     // === Own property operations ===
-    internal OrderedDictionary<string, PropertyDescriptor> GetProperties() => Properties;
+    internal PropertyMap GetProperties() => Properties;
 
-    public virtual PropertyDescriptor? GetOwnPropertyDescriptor(string key)
-    {
-        Properties.TryGetValue(key, out var desc);
-        return desc;
-    }
+    public virtual PropertyDescriptor? GetOwnPropertyDescriptor(string key) => _properties?.Get(key);
 
     public virtual bool DefineOwnProperty(string key, PropertyDescriptor desc)
     {
@@ -402,6 +406,15 @@ public class JSObject
 
     public virtual IEnumerable<KeyValuePair<string, PropertyDescriptor>> OwnPropertyEntries()
         => Properties.Entries;
+
+    /// <summary>
+    /// A property of an object literal or a class field (CreateDataProperty): it does not look at the prototype, so a setter
+    /// there is not called, and it replaces an earlier property of the same name.
+    /// </summary>
+    public void CreateDataProperty(string key, JSValue value)
+    {
+        if (Extensible) Properties[key] = PropertyDescriptor.Data(value);
+    }
 
     // === Helper for defining native methods ===
     public void DefineMethod(string name, Func<JSValue, JSValue[], JSValue> implementation, int length = 0)

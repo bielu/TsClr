@@ -1,49 +1,113 @@
+using System.Runtime.CompilerServices;
+
 namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// ES property descriptor (ES §6.2.6).
+/// There is one for every property of every object, so it is kept small: the attributes share one field, and the getter
+/// and setter share theirs with what a lazy value is made from.
 /// </summary>
-public class PropertyDescriptor
+public sealed class PropertyDescriptor
 {
-    private JSValue? _value;
-    private Func<object, JSValue>? _create;
-    private object? _createFor;
+    [Flags]
+    private enum Bits : byte
+    {
+        Writable = 1, Enumerable = 2, Configurable = 4,
+        // Which fields were explicitly set (for merge behavior in DefineOwnProperty)
+        HasWritable = 8, HasEnumerable = 16, HasConfigurable = 32,
+        HasValue = 64,
+        /// <summary>The value is not made yet: _first is the function that makes it, _second its argument</summary>
+        Lazy = 128,
+        Default = Writable | Enumerable | Configurable | HasWritable | HasEnumerable | HasConfigurable,
+    }
+
+    private JSValue _value;
+    private object? _first;
+    private object? _second;
+    private Bits _bits = Bits.Default;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool Has(Bits bit) => (_bits & bit) != 0;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Set(Bits bit, bool on) => _bits = on ? _bits | bit : _bits & ~bit;
+
+    /// <summary>Makes the value of a lazy property</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private JSValue Make()
+    {
+        var create = (Func<object, JSValue>)_first!;
+        var state = _second!;
+        _first = _second = null;
+        _bits = (_bits & ~Bits.Lazy) | Bits.HasValue;
+        return _value = create(state);
+    }
+
+    private void Settle()
+    {
+        if (Has(Bits.Lazy)) Make();
+    }
 
     public JSValue? Value
     {
         get
         {
-            if (_create is not { } create) return _value;
-            _create = null;
-            return _value = create(_createFor!);
+            Settle();
+            return Has(Bits.HasValue) ? _value : default(JSValue?);
         }
         set
         {
-            _create = null;
-            _value = value;
+            if (Has(Bits.Lazy))
+            {
+                _first = _second = null;
+                Set(Bits.Lazy, false);
+            }
+            _value = value ?? JSValue.Undefined;
+            Set(Bits.HasValue, value.HasValue);
         }
+    }
+
+    /// <summary>The value as a read gives it</summary>
+    public JSValue ValueOrUndefined
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Has(Bits.Lazy) ? Make() : _value;
     }
 
     /// <summary>A data property whose value is made when it is first read; most functions are never asked for their prototype</summary>
     public static PropertyDescriptor Lazy(object state, Func<object, JSValue> create, bool writable, bool enumerable, bool configurable)
-        => new() { _createFor = state, _create = create, Writable = writable, Enumerable = enumerable, Configurable = configurable };
+    {
+        var desc = new PropertyDescriptor { _first = create, _second = state, Writable = writable, Enumerable = enumerable, Configurable = configurable };
+        desc.Set(Bits.Lazy, true);
+        return desc;
+    }
 
-    public bool Writable { get; set; } = true;
-    public bool Enumerable { get; set; } = true;
-    public bool Configurable { get; set; } = true;
+    public bool Writable { get => Has(Bits.Writable); set => Set(Bits.Writable, value); }
+    public bool Enumerable { get => Has(Bits.Enumerable); set => Set(Bits.Enumerable, value); }
+    public bool Configurable { get => Has(Bits.Configurable); set => Set(Bits.Configurable, value); }
 
     // Accessor descriptor
-    public JSFunction? Getter { get; set; }
-    public JSFunction? Setter { get; set; }
+    public JSFunction? Getter
+    {
+        get => _first as JSFunction;
+        set { Settle(); _first = value; }
+    }
 
-    // Track which fields were explicitly set (for merge behavior in DefineOwnProperty)
-    public bool HasWritable { get; set; } = true;
-    public bool HasEnumerable { get; set; } = true;
-    public bool HasConfigurable { get; set; } = true;
-    public bool IsPartial => !HasWritable || !HasEnumerable || !HasConfigurable;
+    public JSFunction? Setter
+    {
+        get => Has(Bits.Lazy) ? null : _second as JSFunction;
+        set { Settle(); _second = value; }
+    }
 
-    public bool IsDataDescriptor => Value != null || Getter == null && Setter == null;
-    public bool IsAccessorDescriptor => Getter != null || Setter != null;
+    public bool HasWritable { get => Has(Bits.HasWritable); set => Set(Bits.HasWritable, value); }
+    public bool HasEnumerable { get => Has(Bits.HasEnumerable); set => Set(Bits.HasEnumerable, value); }
+    public bool HasConfigurable { get => Has(Bits.HasConfigurable); set => Set(Bits.HasConfigurable, value); }
+    public bool IsPartial => (_bits & (Bits.HasWritable | Bits.HasEnumerable | Bits.HasConfigurable)) != (Bits.HasWritable | Bits.HasEnumerable | Bits.HasConfigurable);
+
+    public bool IsDataDescriptor => (_bits & (Bits.HasValue | Bits.Lazy)) != 0 || !IsAccessorDescriptor;
+    public bool IsAccessorDescriptor => (_first ?? _second) != null && !Has(Bits.Lazy);
+
+    public static PropertyDescriptor Data(JSValue value) => new() { _value = value, _bits = Bits.Default | Bits.HasValue };
 
     public static PropertyDescriptor Data(JSValue value, bool writable = true,
         bool enumerable = true, bool configurable = true)

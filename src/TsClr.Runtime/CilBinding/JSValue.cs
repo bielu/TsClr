@@ -292,7 +292,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     {
         JSType.Object => ((JSObject)self._ref!).TsClrGet(key),
         JSType.String => GetStringProp((string)self._ref!,
-                key.Type == JSType.Symbol ? "@@sym:" + ((JSSymbol)key._ref!).SymbolId : key.ToStringJS()),
+                key.Type == JSType.Symbol ? ((JSSymbol)key._ref!).PropertyKey : key.ToStringJS()),
         JSType.Number => GetNumberProp((double)self._ref!, key.ToStringJS()),
         JSType.Boolean => GetBooleanProp((double)self._ref!, key.ToStringJS()),
         JSType.BigInt => Environment.Realm.Current.BigIntPrototype.TsClrGet(key),

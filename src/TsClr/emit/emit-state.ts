@@ -246,6 +246,11 @@ export class EmitState {
     this.w.emit(`pop`);
   }
 
+  /** A property of an object literal — stack: [JSObject, name, value] */
+  emitCreateDataProperty(): void {
+    this.w.emit(`callvirt instance void ${JSOBJ}::CreateDataProperty(string, ${JSV})`);
+  }
+
   /** Strict mode SetProp — throws TypeError on failure. Used for user assignment expressions. */
   emitSetPropStrictAndPop(): void {
     this.w.emit(`call bool ${JSV}::SetPropStrict(${JSV}, string, ${JSV})`);
@@ -577,21 +582,27 @@ function exprRefsArgs(node: any): boolean {
 }
 
 const argumentsMentions = new WeakMap<object, boolean>();
+const newTargetMentions = new WeakMap<object, boolean>();
+
+/** Whether a function can read its `new.target`, see mentionsArguments */
+export const mentionsNewTarget = (node: any): boolean => mentions(node, "$newTarget", newTargetMentions);
 
 /**
  * Whether a function can read its `arguments`: the name is in its own code or in an arrow function or class inside it.
  * An ordinary function inside has its own. A class counts as a whole, which at worst creates an object nobody reads.
  */
-export function mentionsArguments(node: any): boolean {
+export const mentionsArguments = (node: any): boolean => mentions(node, "arguments", argumentsMentions);
+
+function mentions(node: any, name: string, mentioned: WeakMap<object, boolean>): boolean {
   if (!node || typeof node !== "object") return false;
-  const known = argumentsMentions.get(node);
+  const known = mentioned.get(node);
   if (known !== undefined) return known;
   let found = false;
-  if (Array.isArray(node)) found = node.some(mentionsArguments);
-  else if (node.kind === "Identifier") found = node.name === "arguments";
+  if (Array.isArray(node)) found = node.some(item => mentions(item, name, mentioned));
+  else if (node.kind === "Identifier") found = node.name === name;
   else if ((node.kind === "Function" || node.kind === "FunctionDecl") && !node.isArrow) found = false;
-  else found = Object.keys(node).some(key => key !== "strategy" && key !== "loc" && mentionsArguments(node[key]));
-  argumentsMentions.set(node, found);
+  else found = Object.keys(node).some(key => key !== "strategy" && key !== "loc" && mentions(node[key], name, mentioned));
+  mentioned.set(node, found);
   return found;
 }
 

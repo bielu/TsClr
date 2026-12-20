@@ -6,7 +6,7 @@
 import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
 import { ILWriter, sanitizeName } from "./il-writer";
 import { JSV, JSRT, JSFN, JSPROMISE, ASYNC_FUNCTION, RUNTIME_ASYNC, RUNTIME_GENERATOR, RUNTIME_ASYNC_GENERATOR, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, CLOSURE_ENV } from "./constants";
-import { EmitState, type FunctionHandler, mentionsArguments, referencesArguments } from "./emit-state";
+import { EmitState, type FunctionHandler, mentionsArguments, mentionsNewTarget, referencesArguments } from "./emit-state";
 import { findCapturedVars, hasNestedFunctions } from "./closure-analysis";
 
 /** What the caller gets from a function that lower-async.ts left to .NET, by the directive it has */
@@ -249,9 +249,9 @@ export class FunctionWriter implements FunctionHandler {
 
     // Initialize $newTarget for non-arrow functions from JSFunction.CurrentNewTarget
     // Arrow functions inherit $newTarget from enclosing scope via closure capture
-    if (!fn.isArrow) {
+    if (!fn.isArrow && (this.s.capturedVars.has("$newTarget") || mentionsNewTarget(fn.params) || mentionsNewTarget(fn.body))) {
       if (!this.s.locals.has("$newTarget")) this.s.addLocal("$newTarget", JSV);
-      this.s.w.emit(`ldsfld ${JSV} ${JSFN}::CurrentNewTarget`);
+      this.s.w.emit(`call ${JSV} ${JSFN}::get_CurrentNewTarget()`);
       this.s.storeLocal("$newTarget");
     }
 

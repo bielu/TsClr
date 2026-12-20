@@ -249,7 +249,7 @@ public class IteratorHelpers : ICreatePrototype
         }
 
         // If it has Symbol.iterator, get the iterator from it
-        var symKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+        var symKey = JSSymbol.Iterator.PropertyKey;
         if (value.Type == JSType.Object && value.AsObject() is JSObject iterableObj)
         {
             var iteratorMethod = iterableObj.TsClrGet(symKey);
@@ -296,7 +296,7 @@ public class IteratorHelpers : ICreatePrototype
         });
         // An iterator is itself iterable, so `for (const x of map.values())` and
         // `it[Symbol.iterator]()` work
-        iter.DefineOwnProperty("@@sym:" + JSSymbol.Iterator.SymbolId, PropertyDescriptor.Data(
+        iter.DefineOwnProperty(JSSymbol.Iterator.PropertyKey, PropertyDescriptor.Data(
             new JSNativeFunction((thisArg, _) => thisArg, "[Symbol.iterator]"),
             writable: true, enumerable: false, configurable: true));
         return iter;
@@ -308,7 +308,7 @@ public class IteratorHelpers : ICreatePrototype
         iter.Prototype = proto;
         iter.DefineMethod("next", (_, __) => nextFn());
         // Make it iterable
-        var symKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+        var symKey = JSSymbol.Iterator.PropertyKey;
         iter.DefineOwnProperty(symKey, PropertyDescriptor.Data(
             new JSNativeFunction((thisArg, _) => thisArg), writable: true, enumerable: false, configurable: true));
         return iter;

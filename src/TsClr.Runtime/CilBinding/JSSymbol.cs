@@ -10,10 +10,19 @@ public class JSSymbol
     public string? Description { get; }
     public long SymbolId { get; }
 
+    /// <summary>What every key made from a symbol starts with</summary>
+    public const string KeyPrefix = "@@sym:";
+
+    public static bool IsSymbolKey(string key) => key.StartsWith(KeyPrefix, StringComparison.Ordinal);
+
+    /// <summary>The key under which an object keeps the property of this symbol</summary>
+    public string PropertyKey { get; }
+
     public JSSymbol(string? description = null)
     {
         SymbolId = Interlocked.Increment(ref _nextId);
         Description = description;
+        PropertyKey = KeyPrefix + SymbolId;
         _allSymbols[SymbolId] = this;
     }
 

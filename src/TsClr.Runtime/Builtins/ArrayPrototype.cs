@@ -20,7 +20,7 @@ public class ArrayPrototype : ICreatePrototype
         JSBindingRegistry.InstallPrototypeMethods(proto, typeof(ArrayPrototype));
 
         // Symbol.iterator — returns an iterator over array elements
-        var symKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+        var symKey = JSSymbol.Iterator.PropertyKey;
         proto.DefineOwnProperty(symKey, PropertyDescriptor.Data(
             new JSNativeFunction((thisArg, _) =>
             {

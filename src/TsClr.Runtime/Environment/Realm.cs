@@ -32,6 +32,7 @@ public class Realm
     internal JSObject? AsyncGeneratorPrototype { get; set; }
 
     private static Realm? _current;
+    internal static Realm? CurrentOrNull => _current;
     public static Realm Current => _current ?? throw new InvalidOperationException("No realm initialized");
 
     private Realm()
@@ -118,7 +119,7 @@ public class Realm
         };
         constructor.DefineOwnProperty("prototype", PropertyDescriptor.Data(JSValue.FromObject(proto), writable: false, enumerable: false, configurable: false));
         proto.DefineOwnProperty("constructor", PropertyDescriptor.Data(JSValue.FromObject(constructor), writable: false, enumerable: false, configurable: true));
-        proto.DefineOwnProperty("@@sym:" + JSSymbol.ToStringTag.SymbolId, PropertyDescriptor.Data(JSValue.FromString(name), writable: false, enumerable: false, configurable: true));
+        proto.DefineOwnProperty(JSSymbol.ToStringTag.PropertyKey, PropertyDescriptor.Data(JSValue.FromString(name), writable: false, enumerable: false, configurable: true));
         return proto;
     }
 
@@ -138,7 +139,7 @@ public class Realm
     {
         var proto = GlobalObject.TsClrGet(constructorName).TsClrGet("prototype").AsObject() as JSObject;
         var method = proto!.TsClrGet(methodName);
-        proto.DefineOwnProperty("@@sym:" + CilBinding.JSSymbol.Iterator.SymbolId,
+        proto.DefineOwnProperty(CilBinding.JSSymbol.Iterator.PropertyKey,
             CilBinding.PropertyDescriptor.Data(method, writable: true, enumerable: false, configurable: true));
     }
 

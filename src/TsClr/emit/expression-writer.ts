@@ -1131,24 +1131,24 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emit(prop.value);
         this.s.storeLocal(tmpVal);
         this.s.w.emit(`dup`);
-        this.s.emitWrapObject();
         if (typeof prop.key === "string") {
           this.emitPropertyNameLoad(prop.key);
           this.s.loadLocal(tmpVal);
-          this.s.emitSetPropAndPop();
+          this.s.emitCreateDataProperty();
         } else {
+          this.s.emitWrapObject();
           this.s.loadLocal(tmpKey!);
           this.s.loadLocal(tmpVal);
           this.s.emitSetPropJSVAndPop();
         }
       } else {
         this.s.w.emit(`dup`);
-        this.s.emitWrapObject();
         if (typeof prop.key === "string") {
           this.emitPropertyNameLoad(prop.key);
           this.emit(prop.value);
-          this.s.emitSetPropAndPop();
+          this.s.emitCreateDataProperty();
         } else {
+          this.s.emitWrapObject();
           this.emit(prop.key);
           this.emit(prop.value);
           this.s.emitSetPropJSVAndPop();

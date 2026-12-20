@@ -50,17 +50,12 @@ public class ClosureEnv
     }
 
     /// <summary>
-    /// Thread-local stack of active closure environments.
-    /// When a function with a closure env is called, its env is pushed here.
-    /// The function body reads it via Current.
+    /// The closure environment of the function that runs on this thread; the body reads it here.
+    /// Set it only around a call, and put the earlier one back afterwards.
     /// </summary>
-    [ThreadStatic]
-    private static Stack<ClosureEnv>? _envStack;
-
-    private static Stack<ClosureEnv> EnvStack => _envStack ??= new Stack<ClosureEnv>();
-
-    public static ClosureEnv? Current => EnvStack.Count > 0 ? EnvStack.Peek() : null;
-
-    public static void Push(ClosureEnv env) => EnvStack.Push(env);
-    public static void Pop() { if (EnvStack.Count > 0) EnvStack.Pop(); }
+    public static ClosureEnv? Current
+    {
+        get => CallState.Current.Env;
+        internal set => CallState.Current.Env = value;
+    }
 }

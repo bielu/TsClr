@@ -104,7 +104,8 @@ public static class GeneratorHelpers
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 // Restore closure environment on this thread
-                if (capturedEnv != null) ClosureEnv.Push(capturedEnv);
+                var ownEnv = ClosureEnv.Current;
+                ClosureEnv.Current = capturedEnv;
                 try
                 {
                     bodyReady.Wait(); // Wait for first .next()
@@ -121,7 +122,7 @@ public static class GeneratorHelpers
                 }
                 finally
                 {
-                    if (capturedEnv != null) ClosureEnv.Pop();
+                    ClosureEnv.Current = ownEnv;
                     if (!isReturnValue) {
                         // Only signal if not already signaled by a return-yield
                         done = true;
@@ -228,7 +229,7 @@ public static class GeneratorHelpers
         if (yieldFn.AsFunction() is { } fn)
         {
             // Try to get Symbol.iterator or use .next() directly
-            var iterKey = "@@sym:" + JSSymbol.Iterator.SymbolId;
+            var iterKey = JSSymbol.Iterator.PropertyKey;
             var iteratorFn = iterable.TsClrGet(iterKey);
             JSValue iterator;
             if (iteratorFn.IsCallable)

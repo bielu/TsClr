@@ -56,7 +56,7 @@ export class ClassWriter {
 
       // new.target: what `new` was applied to (arrows in the constructor capture it from here)
       this.s.addLocal("$newTarget", JSV);
-      this.s.w.emit(`ldsfld ${JSV} ${JSFN}::CurrentNewTarget`);
+      this.s.w.emit(`call ${JSV} ${JSFN}::get_CurrentNewTarget()`);
       this.s.storeLocal("$newTarget");
 
       // Make the class name accessible inside the constructor (named class expression self-reference)
