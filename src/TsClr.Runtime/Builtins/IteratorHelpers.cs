@@ -306,16 +306,23 @@ public class IteratorHelpers : ICreatePrototype
         }
     }
 
+    /// <summary>The next() of the native iterators. A loop that gets this one as the iterator's next takes the values without calling it</summary>
+    private sealed class NativeNext() : JSNativeFunction((self, _) =>
+    {
+        if (self.As<NativeIterator>() is not { } iterator)
+            throw new JSTypeError($"next method called on incompatible receiver {self.ToStringJS()}");
+        var more = iterator.TryNext(out var value);
+        return JSValue.FromObject(new IteratorResult(value, !more));
+    }, "next", 0);
+
+    /// <summary>The iterator, when calling this next on it would do nothing but take its next value</summary>
+    internal static NativeIterator? Direct(JSValue iterator, JSValue next)
+        => next.IsObject && next.AsObject() is NativeNext && iterator.IsObject ? iterator.AsObject() as NativeIterator : null;
+
     private static JSObject CreateNativeIteratorPrototype(Environment.Realm realm)
     {
         var proto = new JSObject { Prototype = realm.IteratorPrototype ?? realm.ObjectPrototype };
-        proto.DefineMethod("next", (self, _) =>
-        {
-            if (self.As<NativeIterator>() is not { } iterator)
-                throw new JSTypeError($"next method called on incompatible receiver {self.ToStringJS()}");
-            var more = iterator.TryNext(out var value);
-            return JSValue.FromObject(new IteratorResult(value, !more));
-        });
+        proto.DefineOwnProperty("next", PropertyDescriptor.Data(new NativeNext(), writable: true, enumerable: false, configurable: true));
         // An iterator is itself iterable, so `for (const x of map.values())` and
         // `it[Symbol.iterator]()` work
         proto.DefineOwnProperty(JSSymbol.Iterator.PropertyKey, PropertyDescriptor.Data(

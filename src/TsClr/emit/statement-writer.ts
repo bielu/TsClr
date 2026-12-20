@@ -468,26 +468,18 @@ export class StatementWriter implements StatementHandler {
     this.s.w.emit(`${condLabel}:`);
     this.s.w.emit(`ldc.i4.0`);
     this.s.storeLocal(openLocal);
-    // result = nextFn.call(iterator) — uses hoisted next function + 0-arg Call overload
-    this.s.loadLocal(nextFnLocal);
+    // next() is called, and done and value are read, unless the runtime knows the iterator and can do without
     this.s.loadLocal(iterLocal);
-    this.s.w.emit(`call ${JSV} ${JSV}::CallFunc0(${JSV}, ${JSV})`);
-    this.s.storeLocal(resultLocal);
-
-    // Check result.done
-    this.s.loadLocal(resultLocal);
-    this.s.w.emit(`ldstr "done"`);
-    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-    this.s.w.emit(`call bool ${JSV}::ToBool(${JSV})`);
+    this.s.loadLocal(nextFnLocal);
+    this.s.w.emit(`ldloca ${this.s.locals.get(resultLocal)}`);
+    this.s.w.emit(`call bool ${JSRT}::IteratorStep(${JSV}, ${JSV}, ${JSV}&)`);
     const moreLabel = this.s.w.newLabel("FOROF_MORE");
-    this.s.w.emit(`brfalse ${moreLabel}`);
+    this.s.w.emit(`brtrue ${moreLabel}`);
     this.s.w.emit(`leave ${endLabel}`);
     this.s.w.emit(`${moreLabel}:`);
 
     // variable = result.value
     this.s.loadLocal(resultLocal);
-    this.s.w.emit(`ldstr "value"`);
-    this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
     // for-await-of: unwrap the Promise value
     if (stmt.isAwait) {
       this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::AwaitSync(${JSV})`);

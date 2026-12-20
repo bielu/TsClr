@@ -25,7 +25,7 @@ export class EmitState {
   functionDeclNames = new Set<string>();
   /** Maps method names to "file:line" source locations for runtime stack traces */
   sourceMap = new Map<string, string>();
-  importBindings = new Map<string, { moduleClass: string; exportName: string; isNative?: boolean; source?: string }>();
+  importBindings = new Map<string, { moduleClass: string; exportName: string; isNative?: boolean; source?: string; /** What the module of `import * as ns` exports */ members?: Set<string> }>();
   isInModuleInit = false;
   isModuleStrict = false;
   /** Linked `require()` targets of the module being emitted */

@@ -68,6 +68,10 @@ export class AssemblyWriter {
     this.s.w.emitBlank();
   }
 
+  private exportedNames(module: string): Set<string> {
+    return new Set((this.s.modules as IRModule[]).find(m => m.name === module)?.exports.map(e => e.exported));
+  }
+
   emitModule(mod: IRModule): void {
     const className = this.moduleClassName(mod.name);
 
@@ -134,6 +138,7 @@ export class AssemblyWriter {
           exportName: binding.imported === "default" ? "default" : binding.imported,
           isNative,
           source: imp.source,
+          members: binding.imported === "*" && imp.target ? this.exportedNames(imp.target) : undefined,
         });
       }
     }
@@ -327,22 +332,40 @@ export class AssemblyWriter {
     this.s.w.emitBlank();
   }
 
-  /** `import * as ns from "./module"` reads an object holding every export */
+  /**
+   * `import * as ns from "./module"` reads an object holding every export. It is made once, when it is first asked for; its
+   * properties read the exports, so they are right also when an export changes later or has no value yet.
+   */
   emitNamespaceGetter(exports: IRExport[], className: string): void {
+    const field = `${JSV} ${sanitizeName(className)}::'$namespace'`;
+    this.s.w.emit(`.field private static ${JSV} '$namespace'`);
+    this.s.w.emit(`.field private static bool '$hasNamespace'`);
     this.s.w.emit(`.method public hidebysig static ${JSV}`);
     this.s.w.emit(`  ${sanitizeName("$GetExport$*")}() cil managed`);
     this.s.w.emit(`{`);
     this.s.w.indent();
-    this.s.w.emit(`.maxstack 4`);
-    this.s.emitCreateObject();
-    this.s.emitWrapObject();
-    for (const name of new Set(exports.map(e => e.exported))) {
+    this.s.w.emit(`.maxstack 5`);
+    const make = this.s.w.newLabel("make");
+    this.s.w.emit(`ldsfld bool ${sanitizeName(className)}::'$hasNamespace'`);
+    this.s.w.emit(`brfalse ${make}`);
+    this.s.w.emit(`ldsfld ${field}`);
+    this.s.w.emit(`ret`);
+    this.s.w.emit(`${make}:`);
+    const names = new Set(exports.map(e => e.exported).sort()); // in the order the language gives them
+    this.s.emitCreateObject(names.size);
+    for (const name of names) {
       this.s.w.emit(`dup`);
       this.s.w.emit(`ldstr "${escapeILString(name)}"`);
-      this.s.w.emit(`call ${JSV} ${sanitizeName(className)}::${sanitizeName("$GetExport$" + name)}()`);
-      this.s.w.emit(`call bool ${JSV}::SetProp(${JSV}, string, ${JSV})`);
-      this.s.w.emit(`pop`);
+      this.s.w.emit(`ldnull`);
+      this.s.w.emit(`ldftn ${JSV} ${sanitizeName(className)}::${sanitizeName("$GetExport$" + name)}()`);
+      this.s.w.emit(`newobj instance void class [System.Runtime]System.Func\`1<${JSV}>::.ctor(object, native int)`);
+      this.s.w.emit(`call void [TsClr.Runtime]TsClr.Runtime.CilBinding.ModuleNamespace::Add(${JSOBJ}, string, class [System.Runtime]System.Func\`1<${JSV}>)`);
     }
+    this.s.emitWrapObject();
+    this.s.w.emit(`stsfld ${field}`);
+    this.s.w.emit(`ldc.i4.1`);
+    this.s.w.emit(`stsfld bool ${sanitizeName(className)}::'$hasNamespace'`);
+    this.s.w.emit(`ldsfld ${field}`);
     this.s.w.emit(`ret`);
     this.s.w.dedent();
     this.s.w.emit(`}`);

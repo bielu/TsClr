@@ -365,6 +365,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       return;
     }
 
+    if (id.name === "undefined") { // a constant of the global object
+      this.s.emitLoadUndefined();
+      return;
+    }
+
     // Resolve from the global object. A name it does not have is a ReferenceError (ES §6.2.4.5 GetValue step 3), but not for typeof
     this.emitPropertyNameLoad(id.name);
     this.emitNewCachedSlot();
@@ -815,7 +820,11 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
 
     // The function goes on the stack first, then the receiver, then the arguments
     const callee = call.callee;
-    if (callee.kind === "PropertyAccess" || callee.kind === "ElementAccess") {
+    const member = callee.kind === "PropertyAccess" && (!call.thisArg || call.thisArg === callee.object) ? this.namespaceMember(callee.object, callee.property) : null;
+    if (member && callee.kind === "PropertyAccess") {
+      this.s.w.emit(`call ${member}`);
+      this.emit(callee.object);
+    } else if (callee.kind === "PropertyAccess" || callee.kind === "ElementAccess") {
       // When thisArg === callee.object (same IR node), it is evaluated once
       const separateThis = call.thisArg && call.thisArg !== callee.object ? call.thisArg : null;
       // An index can hold a call of its own, so only the receiver of a named method can use the local that all calls share
@@ -891,7 +900,22 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.s.w.emit(`call ${JSV} ${JSV}::ConstructFunc(${JSV}, ${JSV}[], ${JSV})`);
   }
 
+  /** For `ns.name` after `import * as ns`: the method that reads the export, so that no object is needed */
+  private namespaceMember(object: IRExpression, property: string): string | null {
+    if (object.kind !== "Identifier") return null;
+    const { name } = object;
+    const binding = this.s.importBindings.get(name);
+    // A parameter or local of the same name is what is read, as in emitIdentifier
+    if (!binding?.members?.has(property) || this.s.readsClosure.includes(name) || this.s.locals.has(name) || this.s.parameterIndices.has(name)) return null;
+    return `${JSV} ${binding.moduleClass}::${sanitizeName("$GetExport$" + property)}()`;
+  }
+
   private emitPropertyAccess(expr: { object: IRExpression; property: string }): void {
+    const member = this.namespaceMember(expr.object, expr.property);
+    if (member) {
+      this.s.w.emit(`call ${member}`);
+      return;
+    }
     this.emit(expr.object);
     this.emitPropertyNameLoad(expr.property);
 

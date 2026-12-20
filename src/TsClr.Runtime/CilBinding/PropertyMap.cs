@@ -151,10 +151,17 @@ public sealed class PropertyMap
         return (uint)index < (uint)entries.Length && ReferenceEquals(entries[index].Key, key) ? entries[index].Value : null;
     }
 
+    /// <summary>
+    /// Finds a property for a name that is a literal in the compiled code, and keeps that string as the name. The names of the
+    /// built-ins are equal strings but other objects, so without this <see cref="GetAt"/> would never find them.
+    /// </summary>
     internal PropertyDescriptor? Get(string key, out int index)
     {
         index = Find(key);
-        return index >= 0 ? _entries[index].Value : null;
+        if (index < 0) return null;
+        ref var entry = ref _entries[index];
+        if (!ReferenceEquals(entry.Key, key)) entry.Key = key;
+        return entry.Value;
     }
 
     public string GetKeyByIndex(int index) => _entries[index].Key;

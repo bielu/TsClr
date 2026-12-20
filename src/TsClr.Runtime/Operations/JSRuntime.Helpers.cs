@@ -41,12 +41,7 @@ public static partial class JSRuntime
             var iter = iteratorFn.Call(source);
             var nextFn = iter.TsClrGet("next");
             if (!nextFn.IsCallable) return;
-            while (true)
-            {
-                var result = nextFn.Call(iter, []);
-                if (JSValue.ToBool(result.TsClrGet("done"))) break;
-                target.Push(result.TsClrGet("value"));
-            }
+            while (IteratorStep(iter, nextFn, out var value)) target.Push(value);
             return;
         }
 
@@ -304,12 +299,7 @@ public static partial class JSRuntime
     {
         var iterator = GetIterator(iterable);
         var next = iterator.TsClrGet("next");
-        while (true)
-        {
-            var step = next.Call(iterator, []);
-            if (JSValue.ToBool(step.TsClrGet("done"))) yield break;
-            yield return step.TsClrGet("value");
-        }
+        while (IteratorStep(iterator, next, out var value)) yield return value;
     }
 
     /// <summary>Gives a function that was a generator before the async lowering the prototype of its kind</summary>
@@ -330,6 +320,17 @@ public static partial class JSRuntime
     }
 
     // === Iterator protocol for for-of ===
+
+    /// <summary>One step of a loop: false at the end, otherwise the value. <paramref name="next"/> was read once, before the loop</summary>
+    public static bool IteratorStep(JSValue iterator, JSValue next, out JSValue value)
+    {
+        if (Builtins.IteratorHelpers.Direct(iterator, next) is { } native) return native.TryNext(out value);
+        var result = JSValue.CallFunc0(next, iterator);
+        var done = JSValue.ToBool(JSValue.GetProp(result, "done"));
+        value = done ? JSValue.Undefined : JSValue.GetProp(result, "value");
+        return !done;
+    }
+
     public static JSValue GetIterator(JSValue iterable)
     {
         // Check for Symbol.iterator method first
