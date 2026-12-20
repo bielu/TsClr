@@ -70,11 +70,12 @@ public static class Process
     [JSExport("chdir")]
     public static void Chdir(string path) => Directory.SetCurrentDirectory(path);
 
+    // A property with a setter can be assigned to in JavaScript, which then keeps the new value itself: programs replace these
     [JSExport("execPath")]
-    public static string ExecPath => Environment.ProcessPath ?? "";
+    public static string ExecPath { get => Environment.ProcessPath ?? ""; set { } }
 
     [JSExport("title")]
-    public static string Title => System.Diagnostics.Process.GetCurrentProcess().ProcessName;
+    public static string Title { get => System.Diagnostics.Process.GetCurrentProcess().ProcessName; set { } }
 
     [JSExport("env")]
     public static JSValue Env
@@ -88,6 +89,7 @@ public static class Process
             }
             return obj;
         }
+        set { }
     }
 
     [JSExport("argv")]
@@ -103,6 +105,7 @@ public static class Process
             }
             return arr;
         }
+        set { }
     }
 
     [JSExport("versions")]

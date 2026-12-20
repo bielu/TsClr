@@ -1,11 +1,12 @@
 using System.Text;
+using TsClr.Runtime.Builtins;
 using TsClr.Runtime.CilBinding;
 using TsClr.Runtime.Environment;
 
 namespace TsClr.Node;
 
 /// <summary>
-/// Node.js Buffer backed by a real byte[].
+/// Node.js Buffer backed by a real byte[]. It is a Uint8Array too: see MakeView, and NodeInstaller for its prototype.
 /// Static methods go on the global "Buffer" constructor.
 /// Instance methods go on the prototype via ICreatePrototype.
 /// </summary>
@@ -22,7 +23,9 @@ public class NodeBuffer : JSObject
         if (!val.IsObject) return null;
         var obj = val.AsObject();
         if (obj is NodeBuffer nb) return nb;
-        return obj.GetInternalSlot<object>("[[Backing]]") as NodeBuffer;
+        if (obj.GetInternalSlot<object>("[[Backing]]") is NodeBuffer backing) return backing;
+        // Node takes any view of bytes where it takes a Buffer
+        return TypedArrayConstructor.TryGetBytes(val, out var bytes) ? new NodeBuffer(bytes.Array!, bytes.Offset, bytes.Count) : null;
     }
     internal readonly int Offset;
     internal readonly int Length;
@@ -33,6 +36,7 @@ public class NodeBuffer : JSObject
         Data = data;
         Offset = offset;
         Length = length;
+        TypedArrayConstructor.MakeView(this, data, offset, length);
     }
 
     // === Indexed access for buf[n] ===
@@ -83,6 +87,16 @@ public class NodeBuffer : JSObject
 
     [JSExport("length")]
     public int BufferLength => Length;
+
+    [JSExport("byteLength")]
+    public int ViewLength => Length;
+
+    [JSExport("byteOffset")]
+    public int ViewOffset => Offset;
+
+    [JSExport("buffer")]
+    public JSObject ArrayBuffer => _arrayBuffer ??= Runtime.Builtins.ArrayBuffer.WrapBuffer(Realm.Current, Data);
+    private JSObject? _arrayBuffer;
 
     [JSExport("toString")]
     public JSValue ToString(JSValue[] args)
@@ -299,7 +313,16 @@ public class NodeBuffer : JSObject
                 bytes[i] = (byte)arr.GetIndex(i).ToNumber();
             return new NodeBuffer(bytes);
         }
-        // Buffer.from(buffer) — copy
+        // Buffer.from(arrayBuffer, offset, length) shares the memory
+        if (first.IsObject && Runtime.Builtins.ArrayBuffer.HasBuffer(first.AsObject()))
+        {
+            var memory = Runtime.Builtins.ArrayBuffer.GetBuffer(first.AsObject());
+            var offset = args.Length > 1 && !args[1].IsUndefined ? (int)args[1].ToNumber() : 0;
+            var length = args.Length > 2 && !args[2].IsUndefined ? (int)args[2].ToNumber() : memory.Length - offset;
+            if (offset < 0 || length < 0 || offset + length > memory.Length) throw new JSRangeError("\"offset\" is outside of buffer bounds");
+            return new NodeBuffer(memory, offset, length);
+        }
+        // Buffer.from(buffer or typed array): a copy
         if (first.IsObject)
         {
             var backing = Extract(first);

@@ -224,6 +224,7 @@ public class HttpServer : EventEmitter
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
     private bool _listening;
+    private readonly HashSet<HttpListenerContext> _open = []; // requests that are not answered yet
 
     internal HttpServer(JSValue handler)
     {
@@ -234,7 +235,8 @@ public class HttpServer : EventEmitter
 
     public JSValue Listen(JSValue[] args)
     {
-        var port = args.Length > 0 ? (int)args[0].ToNumber() : 3000;
+        var port = args.Length > 0 && !args[0].IsCallable ? (int)args[0].ToNumber() : 0;
+        if (port == 0) port = FreePort(); // HttpListener cannot choose one
         var hostname = args.Length > 1 && args[1].IsString ? args[1].ToStringJS() : "0.0.0.0";
         var callback = args.Length > 0 && args[^1].IsCallable ? args[^1] : JSValue.Undefined;
 
@@ -259,10 +261,10 @@ public class HttpServer : EventEmitter
             _listening = true;
             EventLoop.Current?.Ref();
 
-            if (callback.IsCallable)
-                callback.Call(JSValue.Undefined);
-
-            Emit([JSValue.FromString("listening")]);
+            // After listen() has returned: the callback may use what it returned, and once(server, "listening") is called after it
+            if (callback.IsCallable) Once("listening", callback);
+            if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(() => Emit([JSValue.FromString("listening")]));
+            else Emit([JSValue.FromString("listening")]);
 
             // Process requests in background
             _ = ProcessRequestsAsync(_cts.Token);
@@ -273,6 +275,13 @@ public class HttpServer : EventEmitter
         }
 
         return JSValue.FromObject(this);
+    }
+
+    private static int FreePort()
+    {
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
     }
 
     public JSValue Address()
@@ -291,15 +300,32 @@ public class HttpServer : EventEmitter
         return obj;
     }
 
+    /// <summary>Drops the requests that are still being answered</summary>
+    public void CloseAllConnections()
+    {
+        foreach (var request in _open.ToArray()) request.Response.Abort();
+        _open.Clear();
+    }
+
+    /// <summary>HttpListener closes connections without a request itself</summary>
+    public void CloseIdleConnections() { }
+
     public void Close(JSValue[] args)
     {
+        if (!_listening)
+        {
+            if (args.Length > 0 && args[0].IsCallable) args[0].Call(JSValue.Undefined, [Fs.CreateNodeError(new InvalidOperationException("Server is not running."))]);
+            return;
+        }
         _cts?.Cancel();
         _listener?.Stop();
         _listening = false;
         EventLoop.Current?.Unref();
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-        if (callback.IsCallable) callback.Call(JSValue.Undefined);
-        Emit([JSValue.FromString("close")]);
+        if (callback.IsCallable) Once("close", callback);
+        // After close() has returned, for once(server, "close")
+        if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(() => Emit([JSValue.FromString("close")]));
+        else Emit([JSValue.FromString("close")]);
     }
 
     private async Task ProcessRequestsAsync(CancellationToken ct)
@@ -324,6 +350,12 @@ public class HttpServer : EventEmitter
     {
         var req = new IncomingMessage(ctx.Request);
         var res = new ServerResponse(ctx.Response);
+        _open.Add(ctx);
+        res.On("close", JSValue.FromObject(new JSNativeFunction((_, _) =>
+        {
+            _open.Remove(ctx);
+            return JSValue.Undefined;
+        })));
 
         // Call the request handler
         if (_requestHandler.IsCallable)
@@ -331,26 +363,20 @@ public class HttpServer : EventEmitter
             try
             {
                 var result = _requestHandler.Call(JSValue.Undefined, [JSValue.FromObject(req), JSValue.FromObject(res)]);
-                // If handler returns a Promise, wait for it to settle
+                // A handler that returns a promise goes on when its data arrives; only a rejection is seen here
                 if (result.Type == JSType.Object && result.AsObject() is JSPromise promise)
                 {
-                    // Synchronously resolve the promise by pumping microtasks
-                    try
-                    {
-                        Runtime.Operations.AsyncHelpers.AwaitSync(result);
-                    }
-                    catch (Runtime.CilBinding.JSException jsEx)
+                    promise.Then(null, JSValue.FromObject(new JSNativeFunction((_, args) =>
                     {
                         try
                         {
                             ctx.Response.StatusCode = 500;
-                            var errorBytes = System.Text.Encoding.UTF8.GetBytes($"Internal Server Error: {jsEx.ErrorValue.ToStringJS()}");
-                            ctx.Response.OutputStream.Write(errorBytes);
+                            ctx.Response.OutputStream.Write(System.Text.Encoding.UTF8.GetBytes($"Internal Server Error: {(args.Length > 0 ? args[0].ToStringJS() : "")}"));
                             ctx.Response.Close();
                         }
-                        catch { }
-                        return;
-                    }
+                        catch (Exception e) when (e is InvalidOperationException or HttpListenerException or ObjectDisposedException) { } // answered before
+                        return JSValue.Undefined;
+                    })));
                 }
             }
             catch (Exception ex)
@@ -452,6 +478,7 @@ public class ServerResponse : NodeWritable
     private readonly Dictionary<string, string> _headers = new(StringComparer.OrdinalIgnoreCase);
     private int _statusCode = 200;
     private bool _headersSent;
+    private bool _gone; // the client closed the connection, which is seen when something is sent
 
     internal ServerResponse(HttpListenerResponse response)
     {
@@ -549,8 +576,14 @@ public class ServerResponse : NodeWritable
     /// <summary>Write bytes directly to the output stream.</summary>
     private void WriteBytes(byte[] data)
     {
+        if (_gone) return;
         FlushHeaders();
-        _response.OutputStream.Write(data, 0, data.Length);
+        try { _response.OutputStream.Write(data, 0, data.Length); }
+        catch (Exception e) when (e is IOException or HttpListenerException or ObjectDisposedException)
+        {
+            _gone = true;
+            Emit([JSValue.FromString("close")]);
+        }
     }
 
     /// <summary>Extract bytes from a JS chunk (Buffer or string).</summary>
@@ -566,6 +599,15 @@ public class ServerResponse : NodeWritable
         if (chunk is { IsNullOrUndefined: false, IsCallable: false })
             return System.Text.Encoding.UTF8.GetBytes(chunk.ToStringJS());
         return null;
+    }
+
+    /// <summary>Drops the connection instead of finishing the response</summary>
+    public new void Destroy(JSValue[] args)
+    {
+        if (_gone) return;
+        _gone = true;
+        _response.Abort();
+        Emit([JSValue.FromString("close")]);
     }
 
     /// <summary>write(chunk[, encoding][, callback]) — streams directly to output</summary>
@@ -609,8 +651,9 @@ public class ServerResponse : NodeWritable
             FlushHeaders();
         }
 
-        _response.OutputStream.Close();
-        _response.Close();
+        if (_gone) return JSValue.Undefined;
+        try { _response.Close(); }
+        catch (Exception e) when (e is IOException or HttpListenerException or ObjectDisposedException) { _gone = true; }
 
         // Call callback if provided
         if (args.Length > 0 && args[^1].IsCallable)
@@ -618,6 +661,7 @@ public class ServerResponse : NodeWritable
 
         TsClrSet("finished", true);
         Emit([JSValue.FromString("finish")]);
+        Emit([JSValue.FromString("close")]);
         return JSValue.Undefined;
     }
 }

@@ -2,6 +2,7 @@ import * as ts from "../../syntax";
 import type { IRExpression, EmissionStrategy } from "../../ir/nodes";
 import { STATIC_NUMBER, STATIC_STRING, STATIC_BOOL, DYNAMIC } from "../../ir/nodes";
 import type { ExpressionLowerer, LoweringContext } from "../lowerer";
+import { manglePropertyName } from "./access";
 import { deleteInChain, hold } from "./access";
 import { inferClassExpressionName } from "../statements/variables";
 
@@ -201,9 +202,10 @@ function lowerBinaryExpression(node: ts.BinaryExpression, ctx: LoweringContext):
   if (op.kind === ts.SyntaxKind.InstanceOfKeyword)
     return { kind: "InstanceOf", left: ctx.lowerExpression(node.left), right: ctx.lowerExpression(node.right), strategy: DYNAMIC };
 
-  // in
+  // in; `#field in object` asks for the private name
   if (op.kind === ts.SyntaxKind.InKeyword)
-    return { kind: "BinaryOp", op: "in", left: ctx.lowerExpression(node.left), right: ctx.lowerExpression(node.right), strategy: DYNAMIC };
+    return { kind: "BinaryOp", op: "in", left: ts.isPrivateIdentifier(node.left)
+      ? { kind: "Literal", value: manglePropertyName(node.left), strategy: DYNAMIC } : ctx.lowerExpression(node.left), right: ctx.lowerExpression(node.right), strategy: DYNAMIC };
 
   // Comma operator: (a, b, c) → evaluate all, return last
   if (op.kind === ts.SyntaxKind.CommaToken)

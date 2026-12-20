@@ -7,6 +7,19 @@ namespace TsClr.Runtime.Operations;
 /// </summary>
 public static partial class JSRuntime
 {
+    /// <summary>What import * gives for a CommonJS module: its module.exports as default, and the members of that by name</summary>
+    public static JSValue CommonJsNamespace(JSValue exports)
+    {
+        var names = new JSObject();
+        if (exports.IsObject && exports.AsObject() is { } members)
+        {
+            foreach (var key in members.OwnPropertyKeys())
+                names.TsClrSet(key, exports.TsClrGet(key));
+        }
+        names.TsClrSet("default", exports);
+        return JSValue.FromObject(names);
+    }
+
     // === Spread helpers ===
     public static void SpreadIntoArray(JSArray target, JSValue source)
     {
@@ -628,7 +641,7 @@ public static partial class JSRuntime
         {
             var hasInstanceKey = CilBinding.JSSymbol.HasInstance.PropertyKey;
             var hasInstanceFn = constructor.TsClrGet(JSValue.FromSymbol(CilBinding.JSSymbol.HasInstance));
-            if (!hasInstanceFn.IsNullOrUndefined)
+            if (!hasInstanceFn.IsNullOrUndefined && !(hasInstanceFn.IsObject && ReferenceEquals(hasInstanceFn.AsObject(), Environment.Realm.Current.OrdinaryHasInstance)))
             {
                 if (!hasInstanceFn.IsCallable)
                     throw new CilBinding.JSTypeError("Right-hand side of 'instanceof' is not callable");
@@ -640,7 +653,12 @@ public static partial class JSRuntime
         if (!constructor.IsCallable)
             throw new CilBinding.JSTypeError("Right-hand side of 'instanceof' is not callable");
 
-        // OrdinaryHasInstance: Walk prototype chain
+        return OrdinaryHasInstance(obj, constructor);
+    }
+
+    /// <summary>Whether the prototype of a function is in the prototype chain of an object (ES §7.3.23)</summary>
+    internal static bool OrdinaryHasInstance(JSValue obj, JSValue constructor)
+    {
         if (!obj.IsObject) return false;
 
         var proto = constructor.TsClrGet("prototype");

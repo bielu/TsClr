@@ -59,6 +59,11 @@ export interface IRImportBinding {
   imported: string; // "*" for namespace, "default" for default
 }
 
+/** The local name behind the default export of a CommonJS module: its module.exports */
+export const CJS_EXPORTS = "$cjs_module_exports";
+/** Holds `module` in a CommonJS module that declares a variable of that name */
+export const CJS_MODULE = "$cjs_module";
+
 export interface IRExport {
   kind: "Export";
   local: string;
@@ -150,6 +155,8 @@ export interface IRClassProperty {
   init: IRExpression | null;
   isComputed: boolean;
   computedKey?: IRExpression | null;
+  /** A `static { }` block among the static fields: init calls it, and its value is dropped */
+  isBlock?: boolean;
 }
 
 export interface IRExpressionStmt {

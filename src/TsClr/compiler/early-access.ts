@@ -158,7 +158,8 @@ class Analysis {
   private visitFunction(node: any, scope: Scope): void {
     this.memberName(node.name, scope);
     for (const decorator of ts.getDecorators(node) ?? []) this.visit(decorator.expression, scope);
-    if (!node.body) return;
+    const body = ts.bodyOf(node as ts.Node);
+    if (!body) return;
     const own = this.nested(scope, node);
     if (ts.isFunctionExpression(node) && node.name) this.declare(own, node.name.text, "other");
     const parameters = node.parameters ?? [];
@@ -168,8 +169,8 @@ class Analysis {
       this.bindingDefaults(parameter.name, own);
       if (parameter.initializer) this.visit(parameter.initializer, own);
     }
-    if (ts.isBlock(node.body)) this.statements(node.body.statements, this.nested(own));
-    else this.visit(node.body, own);
+    if (ts.isBlock(body)) this.statements(body.statements, this.nested(own));
+    else this.visit(body, own);
   }
 
   private visitClass(node: ts.ClassDeclaration | ts.ClassExpression, scope: Scope): void {

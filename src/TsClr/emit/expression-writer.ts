@@ -5,8 +5,8 @@
 
 import type { IRExpression, IRParam, IRFunctionDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
-import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, LOOP_BODY, GENERATOR_HELPERS, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, AWAIT_AWAITER, MODULE_RESOLVER, INLINE_CACHE } from "./constants";
+import { ILWriter, emitLinkedImport, emitNativeImport, escapeILString, isNodeBuiltin, methodLabel, sanitizeName } from "./il-writer";
+import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, LOOP_BODY, GENERATOR_HELPERS, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, AWAIT_AWAITER, INLINE_CACHE } from "./constants";
 import { EmitState, type ExpressionHandler, expectedArgumentCount } from "./emit-state";
 import type { ExpressionEmitContext } from "./expression-emit-context";
 import { OperatorEmitter } from "./expressions/operator-emitter";
@@ -333,24 +333,10 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     if (this.s.importBindings.has(id.name)) {
       const binding = this.s.importBindings.get(id.name)!;
       if (binding.isNative) {
-        // Native module — resolve at runtime via ModuleResolver
-        if (binding.exportName === "*") {
-          // import * as fs from 'fs' — resolve entire module namespace
-          this.s.w.emit(`call class ${MODULE_RESOLVER} ${MODULE_RESOLVER}::get_Current()`);
-          this.s.w.emit(`ldstr "${escapeILString(binding.source ?? id.name)}"`);
-          this.s.w.emit(`ldstr ""`);
-          this.s.w.emit(`callvirt instance ${JSV} ${MODULE_RESOLVER}::Resolve(string, string)`);
-        } else {
-          // import { readFileSync } from 'fs' — resolve specific export
-          this.s.w.emit(`call class ${MODULE_RESOLVER} ${MODULE_RESOLVER}::get_Current()`);
-          this.s.w.emit(`ldstr "${escapeILString(binding.source ?? id.name)}"`);
-          this.s.w.emit(`ldstr "${escapeILString(binding.exportName)}"`);
-          this.s.w.emit(`ldstr ""`);
-          this.s.w.emit(`callvirt instance ${JSV} ${MODULE_RESOLVER}::ResolveExport(string, string, string)`);
-        }
+        emitNativeImport(this.s.w, binding.source ?? id.name, binding.exportName);
         return;
       }
-      this.s.w.emit(`call ${JSV} ${binding.moduleClass}::${sanitizeName("$GetExport$" + binding.exportName)}()`);
+      emitLinkedImport(this.s.w, binding);
       return;
     }
 
@@ -521,9 +507,12 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     // import("x") of a module that is part of the compilation: run it if it has not run, hand out its namespace in a settled promise
     if (call.callee.kind === "Identifier" && call.callee.name === "$dynamicImport" && first?.kind === "Literal") {
       const linked = this.s.requireTargets.get("\0import:" + String(first.value));
-      if (linked && !linked.commonJs) {
+      if (linked) {
         this.s.w.emit(`call void ${linked.moduleClass}::'$Initialize'()`);
         this.s.w.emit(`call ${JSV} ${linked.moduleClass}::${sanitizeName("$GetExport$*")}()`);
+        this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::ResolvedPromise(${JSV})`);
+      } else if (isNodeBuiltin(String(first.value))) {
+        emitNativeImport(this.s.w, String(first.value), "*");
         this.s.w.emit(`call ${JSV} ${ASYNC_HELPERS}::ResolvedPromise(${JSV})`);
       } else {
         this.emit(call.args[1]); // not part of the compilation: the promise that rejects
@@ -1275,7 +1264,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
   }
 
   private emitFunctionExpression(expr: { name: string | null; params: IRParam[]; body: IRStatement[]; isArrow: boolean; isGenerator?: boolean; isAsync?: boolean; isStrict?: boolean; closureCaptures: string[] }): void {
-    const lambdaName = `$lambda_${expr.name ?? ""}_${this.s.functionCounter++}`;
+    const lambdaName = `$lambda_${methodLabel(expr.name ?? "")}_${this.s.functionCounter++}`;
 
     // Build closure slot map for this lambda
     let lambdaSlotMap: Map<string, number> | undefined;

@@ -9,6 +9,7 @@ import type {
   IRModule, IRStatement, IRExpression, IRImport, IRExport, IRParam, EmissionStrategy,
   SourceLocation,
 } from "../ir/nodes";
+import { CJS_EXPORTS, CJS_MODULE } from "../ir/nodes";
 import type { StatementLowerer, ExpressionLowerer, LoweringContext } from "./lowerer";
 import { DYNAMIC, hasStrictDirective } from "./lowerer";
 import { TypeAnalyzer, type TypeSource } from "./type-analyzer";
@@ -155,6 +156,12 @@ function isTypeOnlyStatement(node: ts.Statement): boolean {
  * Implements LoweringContext so that individual lowerers can call back
  * for recursive lowering.
  */
+/** The names a declaration binds: one, or those in a pattern */
+function boundNames(name: ts.BindingName): string[] {
+  if (ts.isIdentifier(name)) return [name.text];
+  return name.elements.flatMap(element => ts.bindsName(element) ? boundNames(element.name) : []);
+}
+
 export class AstToIR implements LoweringContext {
   private typeAnalyzer: TypeAnalyzer | null;
   private tmpCounter = 0;
@@ -185,7 +192,9 @@ export class AstToIR implements LoweringContext {
     const sourceText = sourceFile.text;
     const isBundled = sourceText.includes("var __modules") && sourceText.includes("function __require");
     const isCJS = !isBundled && (sourceText.includes("module.exports") ||
-      (sourceText.includes("exports.") && !sourceText.includes("export ")));
+      (sourceText.includes("exports.") && !sourceText.includes("export ")) ||
+      // One that only passes exports on
+      (/\.c?js$/.test(sourceFile.fileName) && /\bexports\b/.test(sourceText) && !/^\s*(import|export)\b/m.test(sourceText)));
 
     if (isCJS) {
       // Inject: var module = { exports: {} };
@@ -217,6 +226,11 @@ export class AstToIR implements LoweringContext {
           strategy: DYNAMIC,
         },
         strategy: DYNAMIC,
+      });
+      // A variable named module is the parameter of the function Node wraps the file in, and does not change what is exported
+      if (/\bmodule\s*=[^=]/.test(sourceText)) body.push({
+        kind: "VarDecl", name: CJS_MODULE, declKind: "var", strategy: DYNAMIC,
+        init: { kind: "Identifier", name: "module", binding: "local", strategy: DYNAMIC },
       });
     }
 
@@ -255,13 +269,13 @@ export class AstToIR implements LoweringContext {
     }
 
     // An ES module can mention module.exports, in a bundled CommonJS wrapper for one
-    if (isCJS && !exports.some(e => e.exported === "default")) {
+    if (isCJS && exports.length === 0) {
       // Mark as CJS module — export module.exports as "default"
       // The emitter should read module.exports at the end of initialization
       // and register it as the module's export value.
       exports.push({
         kind: "Export",
-        local: "$cjs_module_exports",
+        local: CJS_EXPORTS,
         exported: "default",
         isDefault: true,
       });
@@ -310,7 +324,7 @@ export class AstToIR implements LoweringContext {
       }
     }
 
-    throw new Error(`Unsupported expression: ${ts.SyntaxKind[node.kind]}`);
+    throw new Error(`Unsupported expression: ${ts.SyntaxKind[node.kind]} in ${node.parent?.getText().slice(0, 200)}`);
   }
 
   // === Shared helpers (available to all lowerers via LoweringContext) ===
@@ -451,9 +465,7 @@ export class AstToIR implements LoweringContext {
 
     if (ts.isVariableStatement(node)) {
       for (const decl of node.declarationList.declarations) {
-        if (ts.isIdentifier(decl.name)) {
-          exports.push({ kind: "Export", local: decl.name.text, exported: isDefault ? "default" : decl.name.text, isDefault });
-        }
+        for (const name of boundNames(decl.name)) exports.push({ kind: "Export", local: name, exported: name, isDefault: false });
       }
     } else if (ts.isFunctionDeclaration(node) && (node.name || isDefault) && node.body) {
       // Overload signatures have no body; only the implementation is exported

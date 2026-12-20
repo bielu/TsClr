@@ -8,7 +8,7 @@
 
 import type { IRExpression, IRStatement, IRFunctionDecl, IRClassDecl } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
-import { escapeILString, sanitizeName } from "./il-writer";
+import { escapeILString, methodLabel, sanitizeName } from "./il-writer";
 import { LocalClassEmitter } from "./local-class-emitter";
 import { JSV, JSSTR, JSRT, JSFN, CLOSURE_ENV, FUNC3, JSEXCEPTION, ASYNC_HELPERS, ASYNC_FUNCTION, AWAIT_AWAITER, GENERATOR_BASE, RUNTIME_GENERATOR, RUNTIME_ASYNC_GENERATOR } from "./constants";
 import { EmitState, type StatementHandler, expectedArgumentCount } from "./emit-state";
@@ -833,7 +833,7 @@ export class StatementWriter implements StatementHandler {
 
   private emitLocalFunctionDecl(fn: IRFunctionDecl): void {
     // Create a JSFunction from the module-level static method
-    const lambdaName = `$lambda_${fn.name}_${this.s.functionCounter++}`;
+    const lambdaName = `$lambda_${methodLabel(fn.name)}_${this.s.functionCounter++}`;
 
     // Build closure slot map for captures
     let lambdaSlotMap: Map<string, number> | undefined;

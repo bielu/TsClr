@@ -13,8 +13,10 @@ export const functionDeclarationLowerer: StatementLowerer = {
     const isAsync = !!fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
     const isGenerator = !!fn.asteriskToken;
 
+    const block = ts.bodyOf(fn);
+
     // Detect strict mode BEFORE lowering body so inner functions inherit it
-    const hasOwnStrict = fn.body ? hasStrictDirective(fn.body.statements) : false;
+    const hasOwnStrict = block ? hasStrictDirective(block.statements) : false;
     const isStrict = ctx.isStrictContext || hasOwnStrict;
 
     // Temporarily set strict/generator context for body lowering
@@ -23,7 +25,7 @@ export const functionDeclarationLowerer: StatementLowerer = {
     if (isStrict) ctx.isStrictContext = true;
     ctx.isGeneratorContext = isGenerator; // Reset for non-generators
 
-    let body = fn.body ? ctx.lowerStatements(fn.body.statements) : [];
+    let body = block ? ctx.lowerStatements(block.statements) : [];
 
     ctx.isStrictContext = prevStrict;
     ctx.isGeneratorContext = prevGenerator;

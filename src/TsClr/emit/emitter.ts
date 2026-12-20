@@ -24,10 +24,11 @@ export class CILEmitter {
   private s: EmitState;
   private assemblyWriter: AssemblyWriter;
 
-  constructor(assemblyName: string, modules: IRModule[], keepModuleOrder = false) {
+  constructor(assemblyName: string, modules: IRModule[], keepModuleOrder = false, linked?: { assemblyName: string; files: ReadonlySet<string> }) {
     this.s = new EmitState(assemblyName);
     this.s.keepModuleOrder = keepModuleOrder;
     this.s.modules = modules;
+    if (linked) this.s.linked = { assemblyName: linked.assemblyName, modules: new Set(modules.filter(m => linked.files.has(m.fileName)).map(m => m.name)) };
 
     // Create handler instances
     const statementWriter = new StatementWriter(this.s);
@@ -63,6 +64,7 @@ export class CILEmitter {
     }
 
     for (const mod of this.s.modules) {
+      if (this.s.linked?.modules.has(mod.name)) continue;
       this.assemblyWriter.emitModule(mod);
     }
 

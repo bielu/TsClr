@@ -24,7 +24,7 @@ export const {
   isNamespaceImport, isNewExpression, isNoSubstitutionTemplateLiteral, isNonNullExpression, isNumericLiteral,
   isObjectBindingPattern, isObjectLiteralExpression, isOptionalChain, isParenthesizedExpression,
   isPostfixUnaryExpression, isPrefixUnaryExpression, isPrivateIdentifier, isPropertyAccessExpression,
-  isPropertyAssignment, isPropertyDeclaration, isRegularExpressionLiteral, isReturnStatement, isSatisfiesExpression,
+  isClassStaticBlockDeclaration, isPropertyAssignment, isPropertyDeclaration, isRegularExpressionLiteral, isReturnStatement, isSatisfiesExpression,
   isSetAccessorDeclaration, isShorthandPropertyAssignment, isSpreadAssignment, isSpreadElement, isStringLiteral,
   isSwitchStatement, isTaggedTemplateExpression, isTemplateExpression, isThrowStatement, isTryStatement,
   isTypeAliasDeclaration, isTypeOfExpression, isVariableDeclaration, isVariableDeclarationList, isVariableStatement,
@@ -72,6 +72,16 @@ export function forEachChild<T>(node: ast.Node, visit: (child: ast.Node) => T | 
 
 export const isStringLiteralLike = (node: ast.Node): node is ast.StringLiteral | ast.NoSubstitutionTemplateLiteral =>
   node.kind === SyntaxKind.StringLiteral || node.kind === SyntaxKind.NoSubstitutionTemplateLiteral;
+
+/**
+ * The body of a function. For a function, a method or an arrow function with `@type` in its documentation comment TypeScript 7.1.2 answers
+ * `body` with that type, or for an arrow function with the arrow, which its table of children leaves out, although the body is there too.
+ */
+export function bodyOf<T extends ast.Node>(fn: T): T extends { body?: infer B } ? B : ast.Node | undefined {
+  let { body } = fn as { body?: ast.Node };
+  if (body && (isTypeNode(body) || body.kind === SyntaxKind.EqualsGreaterThanToken)) fn.forEachChild(child => { body = child; }); // the last child
+  return body as any;
+}
 
 /** A hole in an array; in an array pattern it is an element without a name, see bindsName */
 export const isOmittedExpression = (node: ast.Node): node is ast.OmittedExpression => node.kind === SyntaxKind.OmittedExpression;

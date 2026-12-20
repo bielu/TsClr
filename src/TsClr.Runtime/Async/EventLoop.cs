@@ -120,12 +120,32 @@ public class EventLoop
     private void Schedule(TimerEntry entry, long fireAt) => _macrotasks.Enqueue(entry, (fireAt, _nextOrder++));
 
     /// <summary>Whether something is left to wait for: cleared timers and those that do not keep the loop alive do not count</summary>
-    private bool HasPendingWork => _activeHandles > 0 || _activeIntervals.Count > 0 || _activeTimers.Count > _unrefTimers.Count || !_microtasks.IsEmpty;
+    private bool HasPendingWork => _activeHandles > 0 || _activeIntervals.Count + _activeTimers.Count > _unrefTimers.Count || !_microtasks.IsEmpty;
 
     /// <summary>
     /// Cancel a setInterval.
     /// </summary>
-    public void ClearInterval(int id) => _activeIntervals.Remove(id);
+    public void ClearInterval(int id)
+    {
+        _activeIntervals.Remove(id);
+        _unrefTimers.Remove(id);
+    }
+
+    /// <summary>Cancel a timer of either kind.</summary>
+    public void Clear(int id)
+    {
+        ClearTimeout(id);
+        ClearInterval(id);
+    }
+
+    /// <summary>Whether a timer that is still to fire keeps the loop alive</summary>
+    internal bool KeepsAlive(int id) => !_unrefTimers.Contains(id);
+
+    internal void SetKeepsAlive(int id, bool keepsAlive)
+    {
+        if (keepsAlive) _unrefTimers.Remove(id);
+        else if (_activeTimers.Contains(id) || _activeIntervals.Contains(id)) _unrefTimers.Add(id);
+    }
 
     /// <summary>
     /// Run the event loop until all work is complete.

@@ -499,7 +499,7 @@ public static class JSBindingRegistry
             if (type == typeof(Builtins.Error)) proto.DefineMethod("toString", Builtins.Error.ToStringOf, 0);
         }
 
-        // Install property getters
+        // Install property getters, and the setters of those that are text (the parts of a URL)
         foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
             if (prop.GetCustomAttribute<JSIgnoreAttribute>() != null) continue;
@@ -517,6 +517,12 @@ public static class JSBindingRegistry
                     try { return read(self); }
                     catch { return JSValue.Undefined; }
                 }, $"get {jsName}"),
+                Setter = prop.PropertyType != typeof(string) || prop.GetSetMethod() is not { } set ? null : new JSNativeFunction((thisArg, args) =>
+                {
+                    if (!thisArg.IsObject || !type.IsInstanceOfType(thisArg.AsObject())) throw new JSTypeError("Illegal invocation");
+                    set.CreateDelegate<Action<string>>(thisArg.AsObject())(args.Length > 0 ? args[0].ToStringJS() : "undefined");
+                    return JSValue.Undefined;
+                }, $"set {jsName}", 1),
                 Enumerable = true,
                 Configurable = true,
             });

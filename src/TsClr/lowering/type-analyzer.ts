@@ -77,16 +77,17 @@ export class TypeAnalyzer {
     }
     if (ts.isCallExpression(node)) {
       const declaration = this.types.calledFunction(node);
-      if (!declaration || !ts.isFunctionLike(declaration) || declaration.type || !("body" in declaration) || !declaration.body) return false;
-      const { body } = declaration as ts.FunctionLikeDeclaration;
-      if (!ts.isBlock(body!)) return this.mayBeBigInt(body!);
+      if (!declaration || !ts.isFunctionLike(declaration) || declaration.type) return false;
+      const body = ts.bodyOf(declaration);
+      if (!body) return false;
+      if (!ts.isBlock(body)) return this.mayBeBigInt(body as ts.Expression);
       let found = false;
       const visit = (child: ts.Node): void => {
         if (found || ts.isFunctionLike(child)) return;
         if (ts.isReturnStatement(child) && child.expression) found = this.mayBeBigInt(child.expression);
         else ts.forEachChild(child, visit);
       };
-      visit(body!);
+      visit(body);
       return found;
     }
     return false;

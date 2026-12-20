@@ -130,25 +130,9 @@ public static class ChildProcess
             ? Enumerable.Range(0, argsArr.ArrayLength).Select(i => argsArr.GetIndex(i).ToStringJS()).ToArray()
             : Array.Empty<string>();
 
-        var options = args.Length > 2 && args[2].IsObject ? args[2].AsObject() : null;
-        var cwd = options?.TsClrGet("cwd");
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = command,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var arg in spawnArgs) psi.ArgumentList.Add(arg);
-        if (cwd is { IsNullOrUndefined: false })
-            psi.WorkingDirectory = cwd.Value.ToStringJS();
-
-        var childProc = System.Diagnostics.Process.Start(psi)!;
-        var child = new SpawnedProcess(childProc);
-        return JSValue.FromObject(child);
+        // spawn(command, options) leaves the arguments out
+        var last = args.Length > 1 ? args[^1] : JSValue.Undefined;
+        return JSValue.FromObject(new SpawnedProcess(command, spawnArgs, last.IsObject && last.AsArray() == null ? last.AsObject() : null));
     }
 
     public static JSValue SpawnSync(JSValue[] args)
@@ -191,62 +175,5 @@ public static class ChildProcess
             result.TsClrSet("stderr", "");
             return result;
         }
-    }
-}
-
-[JSExport]
-public class SpawnedProcess : EventEmitter
-{
-    private readonly System.Diagnostics.Process _process;
-
-    internal SpawnedProcess(System.Diagnostics.Process process)
-    {
-        _process = process;
-        var loop = EventLoop.Current;
-
-        // Read stdout asynchronously
-        Task.Run(async () =>
-        {
-            var buffer = new char[4096];
-            int read;
-            while ((read = await _process.StandardOutput.ReadAsync(buffer)) > 0)
-            {
-                var data = new string(buffer, 0, read);
-                loop?.EnqueueMicrotask(() =>
-                    Emit([JSValue.FromString("stdout"), JSValue.FromString(data)]));
-            }
-        });
-
-        // Read stderr asynchronously
-        Task.Run(async () =>
-        {
-            var buffer = new char[4096];
-            int read;
-            while ((read = await _process.StandardError.ReadAsync(buffer)) > 0)
-            {
-                var data = new string(buffer, 0, read);
-                loop?.EnqueueMicrotask(() =>
-                    Emit([JSValue.FromString("stderr"), JSValue.FromString(data)]));
-            }
-        });
-
-        // Wait for exit
-        Task.Run(async () =>
-        {
-            await _process.WaitForExitAsync();
-            loop?.EnqueueMicrotask(() =>
-            {
-                Emit([JSValue.FromString("close"), JSValue.FromDouble(_process.ExitCode)]);
-                Emit([JSValue.FromString("exit"), JSValue.FromDouble(_process.ExitCode)]);
-            });
-        });
-    }
-
-    public double Pid => _process.Id;
-
-    public void Kill(JSValue[] args)
-    {
-        try { _process.Kill(); }
-        catch { }
     }
 }

@@ -6,7 +6,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as ts from "../syntax";
-import type { IRImport, IRModule } from "../ir/nodes";
+import { CJS_EXPORTS, type IRImport, type IRModule } from "../ir/nodes";
 
 /** Returns the file an import loads, or undefined to leave it to the runtime */
 export type ImportResolver = (specifier: string, importer: string, kind: "import" | "require" | "dynamic") => string | undefined;
@@ -54,6 +54,9 @@ function resolveRelative(specifier: string, importer: string): string | undefine
     .find(file => fs.existsSync(file) && fs.statSync(file).isFile());
 }
 
+/** What a CommonJS module exports is known when it has run, so any name may be imported from it */
+const isCommonJs = (mod: IRModule): boolean => mod.exports.some(e => e.local === CJS_EXPORTS);
+
 export function linkModules(modules: IRModule[], resolve?: ImportResolver): string[] {
   const byFile = new Map(modules.map(m => [path.resolve(m.fileName), m]));
   const byName = new Map(modules.map(m => [m.name, m]));
@@ -68,8 +71,7 @@ export function linkModules(modules: IRModule[], resolve?: ImportResolver): stri
       const file = resolve?.(specifier, mod.fileName, "require") ?? resolveRelative(specifier, mod.fileName);
       const target = file === undefined ? undefined : byFile.get(path.resolve(file));
       if (!target) continue;
-      const commonJs = target.exports.some(e => e.local === "$cjs_module_exports");
-      (mod.requires ??= new Map()).set(specifier, { target: target.name, commonJs });
+      (mod.requires ??= new Map()).set(specifier, { target: target.name, commonJs: isCommonJs(target) });
     }
   }
 
@@ -78,7 +80,7 @@ export function linkModules(modules: IRModule[], resolve?: ImportResolver): stri
     for (const specifier of dynamicSpecifiers(mod.fileName)) {
       const file = resolve?.(specifier, mod.fileName, "dynamic") ?? resolveRelative(specifier, mod.fileName);
       const target = file === undefined ? undefined : byFile.get(path.resolve(file));
-      if (target) (mod.requires ??= new Map()).set("\0import:" + specifier, { target: target.name, commonJs: target.exports.some(e => e.local === "$cjs_module_exports") });
+      if (target) (mod.requires ??= new Map()).set("\0import:" + specifier, { target: target.name, commonJs: isCommonJs(target) });
     }
   }
 
@@ -113,6 +115,7 @@ export function linkModules(modules: IRModule[], resolve?: ImportResolver): stri
       return key;
     }
     if (name === "default") return undefined;
+    if (isCommonJs(mod)) return key;
     const found = new Set(stars(mod).map(i => origin(byName.get(i.target!)!, name, new Set(seen))).filter(Boolean));
     return found.size === 1 ? [...found][0] : undefined;
   }

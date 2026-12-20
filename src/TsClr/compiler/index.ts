@@ -9,6 +9,7 @@ import * as path from "path";
 import { AstToIR } from "../lowering/ast-to-ir";
 import { analyzeClosures } from "../lowering/closure-analyzer";
 import { CILEmitter, type EmitResult } from "../emit/emitter";
+import { isNodeBuiltin } from "../emit/il-writer";
 import type { IRModule } from "../ir/nodes";
 import { checkEarlyAccess } from "./early-access";
 import { lowerAll } from "./lower-all";
@@ -42,6 +43,11 @@ export interface CompileOptions {
   lowerAsync?: boolean;
   /** inputFiles are already in evaluation order; do not re-sort module initialisation */
   keepModuleOrder?: boolean;
+  /**
+   * Input files that another assembly already has: they are read to link against, and not compiled again. That assembly must be
+   * made from the same files, first in inputFiles and in the same order, with the same packageName, since those name its modules.
+   */
+  linked?: { assemblyName: string; files: ReadonlySet<string> };
   /**
    * Do not type-check the whole program to collect TypeScript's diagnostics, which are only reported as warnings.
    * It saves about a seventh of the time of a large compile; the checker still answers the lowering's own queries.
@@ -173,7 +179,7 @@ function lowerAndEmit(options: CompileOptions, types: NativeProgram, diagnostics
   diagnostics.push(...timed("5 link modules", () => linkModules(modules, options.resolveImport)));
 
   // Phase 3: Emit CIL
-  const emitter = new CILEmitter(options.assemblyName, modules, options.keepModuleOrder);
+  const emitter = new CILEmitter(options.assemblyName, modules, options.keepModuleOrder, options.linked);
   const result = timed("6 emit IL", () => emitter.emit());
 
   // Phase 4: Generate import map (tsclr.imports.json)
@@ -249,19 +255,4 @@ function generateImportsConfig(
     entryModule,
     modules: moduleInfos,
   };
-}
-
-const NODE_BUILTINS = new Set([
-  "fs", "path", "os", "http", "http2", "https", "net", "url", "crypto",
-  "stream", "buffer", "events", "child_process", "worker_threads", "async_hooks",
-  "util", "assert", "querystring", "zlib", "timers", "tty",
-  "readline", "dns", "cluster", "dgram", "v8", "vm", "perf_hooks",
-  "fs/promises",
-  "timers/promises",
-  "string_decoder",
-  "tls",
-]);
-
-function isNodeBuiltin(specifier: string): boolean {
-  return NODE_BUILTINS.has(specifier);
 }

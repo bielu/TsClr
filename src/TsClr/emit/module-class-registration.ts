@@ -8,7 +8,7 @@
 import type { IRIdentifier, IRClassDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { inDefaults, rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
-import { escapeILString, sanitizeName } from "./il-writer";
+import { escapeILString, methodLabel, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, REALM, FUNC3 } from "./constants";
 import { EmitState, expectedArgumentCount } from "./emit-state";
 
@@ -30,7 +30,7 @@ export class ModuleClassRegistration {
     for (const prop of stmt.properties) {
       if (prop.isComputed && prop.computedKey) {
         const keyFieldName = `$cpk_${stmt.name}_${this.s.functionCounter++}`;
-        this.s.w.emit(`// pre-compute field key for ${prop.name}`);
+        this.s.w.emit(`// pre-compute field key for ${methodLabel(prop.name)}`);
         this.s.expressions.emit(prop.computedKey);
         this.s.w.emit(`call string [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject::ToPropertyKey(${JSV})`);
         this.s.w.emit(`call ${JSV} ${JSV}::FromString(string)`);
@@ -76,7 +76,7 @@ export class ModuleClassRegistration {
     const { normalMethods, accessors } = this.separateAccessors(stmt.staticMethods);
 
     for (const sm of normalMethods) {
-      const safeName = sm.name.replace(/[^a-zA-Z0-9_]/g, '_');
+      const safeName = methodLabel(sm.name);
       const smLambda = `$static_${stmt.name}_${safeName}_${this.s.functionCounter++}`;
       // Always apply super static rewriting — super in static methods resolves via
       // Object.getPrototypeOf(ClassName) at runtime (works even without explicit extends)
@@ -126,7 +126,7 @@ export class ModuleClassRegistration {
       for (const type of ["getter", "setter"] as const) {
         const accMethod = acc[type];
         if (accMethod) {
-          const lambdaName = `$static_${stmt.name}_${type === "getter" ? "get" : "set"}_${name}_${this.s.functionCounter++}`;
+          const lambdaName = `$static_${stmt.name}_${type === "getter" ? "get" : "set"}_${methodLabel(name)}_${this.s.functionCounter++}`;
           const accBody = rewriteSuperStaticAccess(accMethod.body, stmt.name);
           this.s.pendingFunctions.push({
             name: lambdaName,
@@ -193,6 +193,11 @@ export class ModuleClassRegistration {
   private emitStaticProperties(stmt: IRClassDecl, className: string): void {
     if (!stmt.staticProperties || stmt.staticProperties.length === 0) return;
     for (const sp of stmt.staticProperties) {
+      if (sp.isBlock) {
+        this.s.expressions.emit(sp.init!);
+        this.s.w.emit(`pop`);
+        continue;
+      }
       this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
       if (sp.isComputed && sp.computedKey) {
         this.s.expressions.emit(sp.computedKey);
@@ -236,7 +241,7 @@ export class ModuleClassRegistration {
     const { normalMethods: protoNormal, accessors: protoAccessors } = this.separateAccessors(stmt.methods);
 
     for (const method of protoNormal) {
-      const safeName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
+      const safeName = methodLabel(method.name);
       const protoLambda = `$proto_${stmt.name}_${safeName}_${this.s.functionCounter++}`;
       const superName = stmt.superClass?.kind === "Identifier" ? stmt.superClass.name : null;
       const onParent = (body: IRStatement[]) => superName ? rewriteSuperCalls(body, superName) : body;
@@ -287,7 +292,7 @@ export class ModuleClassRegistration {
       for (const type of ["getter", "setter"] as const) {
         const accMethod = acc[type];
         if (accMethod) {
-          const lambdaName = `$proto_${stmt.name}_${type === "getter" ? "get" : "set"}_${name.replace(/[^a-zA-Z0-9_]/g, '_')}_${this.s.functionCounter++}`;
+          const lambdaName = `$proto_${stmt.name}_${type === "getter" ? "get" : "set"}_${methodLabel(name)}_${this.s.functionCounter++}`;
           this.s.pendingFunctions.push({
             name: lambdaName,
             decl: {
