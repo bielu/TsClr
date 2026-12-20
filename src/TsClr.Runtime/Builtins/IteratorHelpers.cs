@@ -155,7 +155,7 @@ public class IteratorHelpers : ICreatePrototype
             if (IsDone(result)) return result;
             var value = GetValue(result);
             var mapped = mapFn.Call(JSValue.Undefined, [value]);
-            return MakeResult(realm, mapped, false);
+            return MakeResult(mapped, false);
         });
     }
 
@@ -170,7 +170,7 @@ public class IteratorHelpers : ICreatePrototype
                 if (IsDone(result)) return result;
                 var value = GetValue(result);
                 if (predicate.Call(JSValue.Undefined, [value]).ToBoolean())
-                    return MakeResult(realm, value, false);
+                    return MakeResult(value, false);
             }
         });
     }
@@ -181,7 +181,7 @@ public class IteratorHelpers : ICreatePrototype
         var remaining = limit;
         return CreateLazyIterator(realm, iteratorProto, () =>
         {
-            if (remaining <= 0) return MakeResult(realm, JSValue.Undefined, true);
+            if (remaining <= 0) return MakeResult(JSValue.Undefined, true);
             remaining--;
             return CallNext(thisArg);
         });
@@ -227,7 +227,7 @@ public class IteratorHelpers : ICreatePrototype
                     innerIterator = mapped;
                     continue;
                 }
-                return MakeResult(realm, mapped, false);
+                return MakeResult(mapped, false);
             }
         });
     }
@@ -277,19 +277,33 @@ public class IteratorHelpers : ICreatePrototype
     /// </summary>
     public static JSObject CreateIterator<T>(Environment.Realm realm, List<T> items, Func<T, JSValue> transform)
     {
-        var index = 0;
-        return CreateIterator(realm, () => index < items.Count ? transform(items[index++]) : (JSValue?)null);
+        return CreateIterator(realm, new ListIterator<T>(items, transform));
     }
 
-    /// <summary>An iterator over what <paramref name="next"/> gives, until that is null</summary>
-    public static JSObject CreateIterator(Environment.Realm realm, Func<JSValue?> next)
+    /// <summary>Gives a native iterator the prototype that has its next()</summary>
+    public static JSObject CreateIterator(Environment.Realm realm, NativeIterator iterator)
     {
-        return new NativeIterator(next) { Prototype = realm.NativeIteratorPrototype ??= CreateNativeIteratorPrototype(realm) };
+        iterator.Prototype = realm.NativeIteratorPrototype ??= CreateNativeIteratorPrototype(realm);
+        return iterator;
     }
 
-    private sealed class NativeIterator(Func<JSValue?> next) : JSObject
+    /// <summary>The iterator object itself holds where it is, so that a loop does not make a closure and a delegate too</summary>
+    public abstract class NativeIterator : JSObject
     {
-        public readonly Func<JSValue?> Next = next;
+        /// <summary>The next value, or false when there are no more</summary>
+        public abstract bool TryNext(out JSValue value);
+    }
+
+    private sealed class ListIterator<T>(List<T> items, Func<T, JSValue> transform) : NativeIterator
+    {
+        private int _index;
+
+        public override bool TryNext(out JSValue value)
+        {
+            var more = _index < items.Count;
+            value = more ? transform(items[_index++]) : JSValue.Undefined;
+            return more;
+        }
     }
 
     private static JSObject CreateNativeIteratorPrototype(Environment.Realm realm)
@@ -299,8 +313,8 @@ public class IteratorHelpers : ICreatePrototype
         {
             if (self.As<NativeIterator>() is not { } iterator)
                 throw new JSTypeError($"next method called on incompatible receiver {self.ToStringJS()}");
-            var value = iterator.Next();
-            return MakeResult(Environment.Realm.Current, value ?? JSValue.Undefined, value == null);
+            var more = iterator.TryNext(out var value);
+            return JSValue.FromObject(new IteratorResult(value, !more));
         });
         // An iterator is itself iterable, so `for (const x of map.values())` and
         // `it[Symbol.iterator]()` work
@@ -338,11 +352,5 @@ public class IteratorHelpers : ICreatePrototype
         return result.TsClrGet("value");
     }
 
-    private static JSObject MakeResult(Environment.Realm realm, JSValue value, bool done)
-    {
-        var result = realm.CreateObject(2);
-        result.CreateDataProperty("value", value);
-        result.CreateDataProperty("done", JSValue.FromBool(done));
-        return result;
-    }
+    private static JSValue MakeResult(JSValue value, bool done) => JSValue.FromObject(new IteratorResult(value, done));
 }

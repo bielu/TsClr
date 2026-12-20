@@ -17,6 +17,30 @@ public static class CryptoBindings
     public static CryptoSubtle Subtle => new();
     public static string RandomUUID() => Guid.NewGuid().ToString();
 
+    // Asking the system for 16 bytes, as a uuid does, costs about as much as asking for a few thousand
+    private const int RandomPoolSize = 4096;
+    [ThreadStatic] private static byte[]? _randomPool;
+    [ThreadStatic] private static int _randomLeft;
+
+    private static void FillRandom(Span<byte> target)
+    {
+        if (target.Length > RandomPoolSize / 8)
+        {
+            RandomNumberGenerator.Fill(target);
+            return;
+        }
+        var pool = _randomPool ??= new byte[RandomPoolSize];
+        if (_randomLeft < target.Length)
+        {
+            RandomNumberGenerator.Fill(pool);
+            _randomLeft = pool.Length;
+        }
+        _randomLeft -= target.Length;
+        var taken = pool.AsSpan(_randomLeft, target.Length);
+        taken.CopyTo(target);
+        taken.Clear(); // what was given out does not stay in memory here
+    }
+
     public static JSValue GetRandomValues(JSValue[] args)
     {
         if (args.Length == 0) return JSValue.Undefined;
@@ -29,8 +53,7 @@ public static class CryptoBindings
         var data = TypedArrayConstructor.GetData(obj);
         if (data != null)
         {
-            var randomBytes = RandomNumberGenerator.GetBytes(data.Length * data.BytesPerElement);
-            Array.Copy(randomBytes, 0, data.Buffer, data.ByteOffset, randomBytes.Length);
+            FillRandom(data.Buffer.AsSpan(data.ByteOffset, data.Length * data.BytesPerElement));
             return arg;
         }
 

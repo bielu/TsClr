@@ -229,7 +229,7 @@ public class StringPrototype : ICreatePrototype
             : args[0].ToStringJS() is { Length: > 0 } separator ? s.Split(separator)
             : s.Select(c => c.ToString()).ToArray();
         var realm = Environment.Realm.Current;
-        var arr = realm.CreateArray();
+        var arr = new JSArray(parts.Length) { Prototype = realm.ArrayPrototype };
         foreach (var part in parts)
             arr.Push(new JSString(part));
         return arr;

@@ -138,7 +138,7 @@ public class ObjectStatics : ICreatePrototype
             if (JSSymbol.IsSymbolKey(entry.Key)) continue;
             if (entry.Value.Enumerable)
             {
-                var pair = realm.CreateArray();
+                var pair = new JSArray(2) { Prototype = realm.ArrayPrototype };
                 pair.Push(JSValue.FromString(entry.Key));
                 pair.Push(ValueOf(jsObj, entry));
                 result.Push(pair);

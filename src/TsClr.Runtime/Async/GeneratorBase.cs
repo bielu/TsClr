@@ -105,13 +105,7 @@ public abstract class GeneratorBase : JSObject, ICriticalNotifyCompletion
         if (!result.IsObject) throw new JSTypeError($"Iterator result {result.ToStringJS()} is not an object");
     }
 
-    internal static JSValue Result(JSValue value, bool done)
-    {
-        var result = Realm.Current.CreateObject();
-        result.TsClrSet("value", value);
-        result.TsClrSet("done", JSValue.FromBool(done));
-        return JSValue.FromObject(result);
-    }
+    internal static JSValue Result(JSValue value, bool done) => JSValue.FromObject(new IteratorResult(value, done));
 
     protected static JSValue Argument(JSValue[] args) => args.Length > 0 ? args[0] : JSValue.Undefined;
 

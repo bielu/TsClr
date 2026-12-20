@@ -532,13 +532,24 @@ public class ArrayPrototype : ICreatePrototype
             var length = thisArg.TsClrGet("length").ToNumber();
             for (var i = 0; i < length; i++) arr.Push(thisArg.TsClrGet(i.ToString()));
         }
-        var index = 0;
-        return IteratorHelpers.CreateIterator(Realm.Current, () =>
+        return IteratorHelpers.CreateIterator(Realm.Current, new ArrayIterator(arr, item));
+    }
+
+    private sealed class ArrayIterator(JSArray array, Func<JSArray, int, JSValue> item) : IteratorHelpers.NativeIterator
+    {
+        private int _index;
+
+        public override bool TryNext(out JSValue value)
         {
-            if (index >= 0 && index < arr.ArrayLength) return item(arr, index++);
-            index = -1; // once at the end, it stays there
-            return null;
-        });
+            if (_index >= 0 && _index < array.ArrayLength)
+            {
+                value = item(array, _index++);
+                return true;
+            }
+            _index = -1; // once at the end, it stays there
+            value = JSValue.Undefined;
+            return false;
+        }
     }
 
     [JSExport(ExpectedArgsLength =2)]

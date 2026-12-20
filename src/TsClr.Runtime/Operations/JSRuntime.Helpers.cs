@@ -468,6 +468,7 @@ public static partial class JSRuntime
     {
         if (source.Type == JSType.Object && source.AsObject() is JSObject sourceObj)
         {
+            if (sourceObj.GetType() == typeof(JSObject) && target.GetType() == typeof(JSObject) && CopyPlain(target, sourceObj)) return;
             // Use OwnPropertyKeys() to get ES spec [[OwnPropertyKeys]] order:
             // integer indices (ascending), then string keys (insertion order), then symbols
             foreach (var key in sourceObj.OwnPropertyKeys())
@@ -482,6 +483,29 @@ public static partial class JSRuntime
                 target.DefineOwnProperty(key, PropertyDescriptor.Data(value, writable: true, enumerable: desc.Enumerable, configurable: true));
             }
         }
+    }
+
+    /// <summary>Copies from an object with nothing but names and values, where no code can run and no order can differ; false, with nothing done, for another</summary>
+    private static bool CopyPlain(JSObject target, JSObject source)
+    {
+        var from = source.GetProperties();
+        var to = target.GetProperties();
+        if (!target.Extensible || ReferenceEquals(from, to)) return false;
+        var count = from.Count;
+        for (var i = 0; i < count; i++)
+        {
+            var key = from.GetKeyByIndex(i);
+            if (from.GetByIndex(i).IsAccessorDescriptor || (key.Length > 0 && char.IsAsciiDigit(key[0]))) return false;
+        }
+        for (var i = 0; i < to.Count; i++)
+            if (to.GetByIndex(i) is { Configurable: false } or { IsAccessorDescriptor: true }) return false;
+        if (to.Count == 0) to.EnsureCapacity(count);
+        for (var i = 0; i < count; i++)
+        {
+            var property = from.GetByIndex(i);
+            if (property.Enumerable) to[from.GetKeyByIndex(i)] = PropertyDescriptor.Data(property.ValueOrUndefined);
+        }
+        return true;
     }
 
     /// <summary>Copy ALL own properties (including non-enumerable) for class inheritance</summary>

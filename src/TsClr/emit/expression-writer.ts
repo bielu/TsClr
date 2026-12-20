@@ -6,7 +6,7 @@
 import type { IRExpression, IRParam, IRFunctionDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, LOOP_BODY, GENERATOR_HELPERS, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, AWAIT_AWAITER, MODULE_RESOLVER } from "./constants";
+import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, LOOP_BODY, GENERATOR_HELPERS, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, AWAIT_AWAITER, MODULE_RESOLVER, INLINE_CACHE } from "./constants";
 import { EmitState, type ExpressionHandler, expectedArgumentCount } from "./emit-state";
 import type { ExpressionEmitContext } from "./expression-emit-context";
 import { OperatorEmitter } from "./expressions/operator-emitter";
@@ -832,7 +832,12 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       }
       if (callee.kind === "PropertyAccess") {
         this.emitPropertyNameLoad(callee.property);
-        this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+        if (separateThis) {
+          this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+        } else {
+          this.emitNewCachedSlot();
+          this.s.w.emit(`call ${JSV} ${INLINE_CACHE}::GetMethod(${JSV}, string, int32&)`);
+        }
       } else {
         this.emit(callee.index);
         this.s.w.emit(`call ${JSV} ${JSV}::GetPropJSV(${JSV}, ${JSV})`);
