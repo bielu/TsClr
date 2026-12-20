@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "build": "npx tsc",
+    "build": "node node_modules/typescript/bin/tsc",
     "tsclr": "npx ts-node src/TsClr/cli.ts",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
@@ -45,6 +45,7 @@
     "commander": "^14.0.3",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3",
+    "typescript-native": "npm:typescript@7.1.2",
     "vitest": "^4.1.0"
   }
 }

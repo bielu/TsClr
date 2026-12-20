@@ -41,8 +41,7 @@ export interface LoweringContext {
   lowerParams(params: ts.NodeArray<ts.ParameterDeclaration>): IRParam[];
   injectParamDestructuring(params: ts.NodeArray<ts.ParameterDeclaration>, body: IRStatement[]): IRStatement[];
   tmpName(prefix: string): string;
-  checker: ts.TypeChecker | null;
-  /** Get the emission strategy for a TS AST node (uses TypeChecker) */
+  /** Get the emission strategy for a TS AST node (uses its type) */
   getStrategy(node: ts.Node): EmissionStrategy;
   /** Whether the current context is strict mode */
   isStrictContext: boolean;

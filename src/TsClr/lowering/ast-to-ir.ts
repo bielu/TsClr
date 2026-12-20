@@ -11,7 +11,7 @@ import type {
 } from "../ir/nodes";
 import type { StatementLowerer, ExpressionLowerer, LoweringContext } from "./lowerer";
 import { DYNAMIC, hasStrictDirective } from "./lowerer";
-import { TypeAnalyzer } from "./type-analyzer";
+import { TypeAnalyzer, type TypeSource } from "./type-analyzer";
 import { lowerObjectDestructuringFromIdent, lowerArrayDestructuringFromIdent } from "./expressions/destructuring";
 
 // Statement lowerers
@@ -157,20 +157,18 @@ function isTypeOnlyStatement(node: ts.Statement): boolean {
  * for recursive lowering.
  */
 export class AstToIR implements LoweringContext {
-  checker: ts.TypeChecker | null;
   private typeAnalyzer: TypeAnalyzer | null;
   private tmpCounter = 0;
   isStrictContext = false;
   isGeneratorContext = false;
   pendingStatements: any[] = [];
 
-  constructor(checker: ts.TypeChecker | null = null) {
-    this.checker = checker;
-    this.typeAnalyzer = checker ? new TypeAnalyzer(checker) : null;
+  constructor(types: TypeSource | null = null) {
+    this.typeAnalyzer = types ? new TypeAnalyzer(types) : null;
   }
 
   getStrategy(node: ts.Node): EmissionStrategy {
-    return this.typeAnalyzer?.getStrategy(node) ?? DYNAMIC;
+    return this.typeAnalyzer?.strategyOf(node) ?? DYNAMIC;
   }
 
   tmpName(prefix: string): string {

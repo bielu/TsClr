@@ -11,6 +11,7 @@ import { analyzeClosures } from "../lowering/closure-analyzer";
 import { CILEmitter, type EmitResult } from "../emit/emitter";
 import type { IRModule } from "../ir/nodes";
 import { lowerAsync } from "./lower-async";
+import { NativeTypes } from "./native-types";
 import { linkModules, type ImportResolver } from "./link-modules";
 
 function findCommonRoot(files: string[]): string {
@@ -106,64 +107,41 @@ export function compile(options: CompileOptions): CompileResult {
   const diagnostics: string[] = [];
   const compileStart = performance.now();
 
-  // Phase 1: Parse and type-check via TypeScript Compiler API
-  const hasJsFiles = options.inputFiles.some(f => f.endsWith(".js"));
-  const compilerOptions: ts.CompilerOptions = {
-    target: ts.ScriptTarget.Latest,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    strict: !hasJsFiles, // Relax strict mode for JS files
-    // Without it TypeScript collapses number | null to number, and a nullable value is then emitted as a double (null read as 0)
-    strictNullChecks: true,
-    noUncheckedIndexedAccess: true, // past the end of an array is undefined, not a number
-    noEmit: true,
-    skipLibCheck: true,
-    allowJs: true,
-  };
-
-  // Rewrite sources as the program reads them, keeping their file names so that
-  // module resolution is unaffected.
-  const host = ts.createCompilerHost(compilerOptions);
-  if (options.lowerAsync) {
-    const inputs = new Set(options.inputFiles.map(f => path.resolve(f)));
-    const readSource = host.getSourceFile.bind(host);
-    host.getSourceFile = (fileName, languageVersion, ...rest) => {
-      const original = inputs.has(path.resolve(fileName)) ? host.readFile(fileName) : undefined;
-      if (original !== undefined) {
-        try {
-          const lowered = timed("  babel lowerAsync (inside createProgram)", () => lowerAsync(fileName, original));
-          if (lowered !== original) return ts.createSourceFile(fileName, lowered, languageVersion, true);
-        } catch (err: any) {
-          // Without the rewrite an await would block the thread, so there is no output worth having
-          throw new Error(`${fileName}: async lowering failed: ${err.message}`, { cause: err });
-        }
-      }
-      return readSource(fileName, languageVersion, ...rest);
-    };
-  }
-
-  const program = timed("1 createProgram: read, parse, babel", () => ts.createProgram(options.inputFiles, compilerOptions, host));
-
-  const checker = program.getTypeChecker();
-
-  // Collect TS diagnostics (warnings only — don't fail on type errors for MVP)
-  // Wrapped in try/catch because TS checker can crash on certain JS patterns
-  // (e.g., x[Symbol.iterator] = function() {} in .js files)
-  try {
-    for (const diag of options.skipTypeDiagnostics ? [] : timed("2 type-check for diagnostics (getPreEmitDiagnostics)", () => ts.getPreEmitDiagnostics(program))) {
-      if (diag.file && diag.start !== undefined) {
-        const { line } = diag.file.getLineAndCharacterOfPosition(diag.start);
-        diagnostics.push(
-          `${diag.file.fileName}:${line + 1}: ${ts.flattenDiagnosticMessageText(diag.messageText, "\n")}`
-        );
+  // Phase 1: Parse, and ask TypeScript 7 for the types
+  const sourceFiles = new Map<string, ts.SourceFile>();
+  for (const inputFile of options.inputFiles) {
+    let text = ts.sys.readFile(inputFile);
+    if (text === undefined) continue; // reported below
+    if (options.lowerAsync) {
+      const original = text;
+      try {
+        text = timed("1 lowerAsync: rewrite async functions (Babel)", () => lowerAsync(inputFile, original));
+      } catch (err: any) {
+        // Without the rewrite an await would block the thread, so there is no output worth having
+        throw new Error(`${inputFile}: async lowering failed: ${err.message}`, { cause: err });
       }
     }
-  } catch {
-    // TypeScript checker crash — skip diagnostics and continue compilation
+    sourceFiles.set(inputFile, timed("1 parse", () => ts.createSourceFile(inputFile, text, ts.ScriptTarget.Latest, true)));
   }
 
+  const hasJsFiles = options.inputFiles.some(f => f.endsWith(".js"));
+  // Relax strict mode for JS files
+  const types = timed("2 types: load the program", () => new NativeTypes([...sourceFiles.values()], { strict: !hasJsFiles }));
+  try {
+    timed("2 types: ask", () => types.collect());
+
+    // Collect TS diagnostics (warnings only — don't fail on type errors for MVP)
+    if (!options.skipTypeDiagnostics) diagnostics.push(...timed("2 types: diagnostics", () => types.diagnostics()));
+
+    return lowerAndEmit(options, sourceFiles, types, diagnostics, compileStart);
+  } finally {
+    types.dispose();
+  }
+}
+
+function lowerAndEmit(options: CompileOptions, sourceFiles: Map<string, ts.SourceFile>, types: NativeTypes, diagnostics: string[], compileStart: number): CompileResult {
   // Phase 2: Lower each source file to IR
-  const lowerer = new AstToIR(checker);
+  const lowerer = new AstToIR(types);
   const modules: IRModule[] = [];
 
   // Compute common root for unique module names (avoids collisions in multi-file packages)
@@ -176,7 +154,7 @@ export function compile(options: CompileOptions): CompileResult {
 
   const usedModuleNames = new Set<string>();
   for (const inputFile of options.inputFiles) {
-    const sourceFile = program.getSourceFile(inputFile);
+    const sourceFile = sourceFiles.get(inputFile);
     if (!sourceFile) {
       diagnostics.push(`Cannot find source file: ${inputFile}`);
       continue;
@@ -194,7 +172,7 @@ export function compile(options: CompileOptions): CompileResult {
     let moduleName = wanted;
     for (let n = 2; usedModuleNames.has(moduleName); n++) moduleName = `${wanted}_${n}`;
     usedModuleNames.add(moduleName);
-    const irModule = timed("3 lower to IR (AstToIR, incl. type queries)", () => lowerer.lowerSourceFile(sourceFile, moduleName));
+    const irModule = timed("3 lower to IR (AstToIR)", () => lowerer.lowerSourceFile(sourceFile, moduleName));
     timed("4 closure analysis", () => analyzeClosures(irModule));
     modules.push(irModule);
   }

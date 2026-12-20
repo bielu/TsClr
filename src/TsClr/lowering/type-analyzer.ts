@@ -1,5 +1,5 @@
 /**
- * Type analyzer: uses the TypeScript TypeChecker to determine emission strategies.
+ * Type analyzer: uses TypeScript's types to determine emission strategies.
  * When TS types prove a value is `number`, `string`, or `boolean`, the expression
  * gets a static emission strategy — enabling native CIL operations.
  *
@@ -8,24 +8,37 @@
 
 import * as ts from "typescript";
 import type { EmissionStrategy } from "../ir/nodes";
-import { DYNAMIC, STATIC_NUMBER, STATIC_STRING, STATIC_BOOL } from "../ir/nodes";
+import { DYNAMIC, STATIC_NUMBER } from "../ir/nodes";
+
+/** What the analyzer needs to know about the type of a node */
+export interface TypeFacts {
+  /** Static when every value of the type is the same primitive */
+  strategy: EmissionStrategy;
+  isNumber: boolean;
+  /** any, unknown or bigint */
+  unknown: boolean;
+}
+
+/** Answers questions about types (see compiler/native-types.ts) */
+export interface TypeSource {
+  typeFacts(node: ts.Node): TypeFacts;
+  /** The declaration a name refers to, if it is in a compiled file */
+  variableDeclaration(node: ts.Identifier): ts.Node | undefined;
+  /** The function a call runs, if it is in a compiled file */
+  calledFunction(node: ts.CallExpression): ts.Node | undefined;
+}
 
 export class TypeAnalyzer {
-  constructor(private checker: ts.TypeChecker) {}
+  constructor(private types: TypeSource) {}
 
   /**
    * Determine the emission strategy for a TS expression node.
    * Returns STATIC_NUMBER/STATIC_STRING/STATIC_BOOL when the type is provably primitive,
    * DYNAMIC otherwise.
    */
-  getStrategy(node: ts.Node): EmissionStrategy {
-    try {
-      const type = this.checker.getTypeAtLocation(node);
-      const strategy = this.typeToStrategy(type);
-      return strategy === STATIC_NUMBER && this.mayBeBigInt(node) ? DYNAMIC : strategy;
-    } catch {
-      return DYNAMIC;
-    }
+  strategyOf(node: ts.Node): EmissionStrategy {
+    const { strategy } = this.types.typeFacts(node);
+    return strategy === STATIC_NUMBER && this.mayBeBigInt(node) ? DYNAMIC : strategy;
   }
 
   private readonly bigIntCandidates = new Map<ts.Node, boolean>();
@@ -44,9 +57,9 @@ export class TypeAnalyzer {
   }
 
   private computeMayBeBigInt(node: ts.Node): boolean {
-    const flags = this.checker.getTypeAtLocation(node).getFlags();
-    if (flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.BigIntLike)) return true;
-    if (!(flags & ts.TypeFlags.NumberLike)) return false;
+    const { isNumber, unknown } = this.types.typeFacts(node);
+    if (unknown) return true;
+    if (!isNumber) return false;
     if (ts.isParenthesizedExpression(node)) return this.mayBeBigInt(node.expression);
     if (ts.isConditionalExpression(node)) return this.mayBeBigInt(node.whenTrue) || this.mayBeBigInt(node.whenFalse);
     if (ts.isPostfixUnaryExpression(node)) return this.mayBeBigInt(node.operand);
@@ -58,12 +71,12 @@ export class TypeAnalyzer {
       return this.mayBeBigInt(node.left) && this.mayBeBigInt(node.right);
     }
     if (ts.isIdentifier(node)) {
-      const declaration = this.checker.getSymbolAtLocation(node)?.valueDeclaration;
+      const declaration = this.types.variableDeclaration(node);
       return !!declaration && ts.isVariableDeclaration(declaration) && !declaration.type && !!declaration.initializer
         && this.mayBeBigInt(declaration.initializer);
     }
     if (ts.isCallExpression(node)) {
-      const declaration = this.checker.getResolvedSignature(node)?.declaration;
+      const declaration = this.types.calledFunction(node);
       if (!declaration || !ts.isFunctionLike(declaration) || declaration.type || !("body" in declaration) || !declaration.body) return false;
       const { body } = declaration as ts.FunctionLikeDeclaration;
       if (!ts.isBlock(body!)) return this.mayBeBigInt(body!);
@@ -77,30 +90,5 @@ export class TypeAnalyzer {
       return found;
     }
     return false;
-  }
-
-  private typeToStrategy(type: ts.Type): EmissionStrategy {
-    const flags = type.getFlags();
-
-    // Number literal or number type
-    if (flags & ts.TypeFlags.NumberLike) return STATIC_NUMBER;
-
-    // String literal or string type
-    if (flags & ts.TypeFlags.StringLike) return STATIC_STRING;
-
-    // Boolean literal or boolean type
-    if (flags & ts.TypeFlags.BooleanLike) return STATIC_BOOL;
-
-    // Union types: only static if ALL members are the same primitive
-    if (type.isUnion()) {
-      const strategies = type.types.map(t => this.typeToStrategy(t));
-      if (strategies.length > 0 && strategies.every(s => s === strategies[0])) {
-        return strategies[0];
-      }
-      return DYNAMIC;
-    }
-
-    // Everything else (object, any, unknown, void, etc.) is dynamic
-    return DYNAMIC;
   }
 }
