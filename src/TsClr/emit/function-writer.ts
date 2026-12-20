@@ -8,6 +8,7 @@ import { ILWriter, sanitizeName } from "./il-writer";
 import { JSV, JSRT, JSFN, JSPROMISE, ASYNC_FUNCTION, RUNTIME_ASYNC, RUNTIME_GENERATOR, RUNTIME_ASYNC_GENERATOR, GENERATOR_BASE, GENERATOR, ASYNC_GENERATOR, CLOSURE_ENV } from "./constants";
 import { EmitState, type FunctionHandler, mentionsArguments, mentionsNewTarget, referencesArguments } from "./emit-state";
 import { findCapturedVars, hasNestedFunctions } from "./closure-analysis";
+import { defaultsAndBody } from "../lowering/scopes";
 
 /** What the caller gets from a function that lower-async.ts left to .NET, by the directive it has */
 const RESULT_CLASS: Record<string, string> = { [RUNTIME_ASYNC]: JSPROMISE, [RUNTIME_GENERATOR]: GENERATOR, [RUNTIME_ASYNC_GENERATOR]: ASYNC_GENERATOR };
@@ -56,9 +57,9 @@ export class FunctionWriter implements FunctionHandler {
       if (resultClass) this.openRuntimeAsyncBody();
       const { hasAnyDefault, needsMappedArgs } = this.setupFunctionLocals(fn);
 
+      this.emitClosureSync(fn);
       this.emitParamExtraction(fn, hasAnyDefault, needsMappedArgs);
       this.emitArgumentsObject(fn, hasAnyDefault, needsMappedArgs);
-      this.emitClosureSync(fn);
       this.emitFunctionBody(fn);
     });
 
@@ -87,7 +88,7 @@ export class FunctionWriter implements FunctionHandler {
     }
 
     // === Generate $typed variant (typed params, normal body) ===
-    const bodyHasInnerFunctions = fn.body.some(s => hasNestedFunctions(s));
+    const bodyHasInnerFunctions = defaultsAndBody(fn).some(s => hasNestedFunctions(s));
     const hasTypedParams = !allParamsNumber  // don't duplicate if $fast exists
       && fn.params.length > 0
       && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
@@ -193,7 +194,7 @@ export class FunctionWriter implements FunctionHandler {
 
     // Determine which of this function's variables are captured by inner functions
     this.s.capturedVars = new Map();
-    findCapturedVars(fn.body, this.s.capturedVars);
+    findCapturedVars(defaultsAndBody(fn), this.s.capturedVars);
 
     // Determine which variables this function captures from its outer scope
     this.s.readsClosure = fn.closureCaptures || [];
@@ -321,8 +322,7 @@ export class FunctionWriter implements FunctionHandler {
         }
         this.s.storeLocal(p.name);
       }
-      // A later default reads a captured parameter from the closure environment
-      if (hasAnyDefault && this.s.capturedVars.has(p.name) && this.s.locals.has("$env")) {
+      if (this.s.capturedVars.has(p.name) && this.s.locals.has("$env")) {
         this.s.syncVarToEnv(p.name);
       }
       // Remove from TDZ after extraction (param is now initialized)
@@ -373,10 +373,11 @@ export class FunctionWriter implements FunctionHandler {
         this.s.w.emit(`call ${JSV} ${JSRT}::CreateArgumentsObject(${JSV}[])`);
       }
       this.s.storeLocal("arguments");
+      if (this.s.capturedVars.has("arguments")) this.s.syncVarToEnv("arguments");
     }
   }
 
-  /** Sync captured variables to/from the closure environment */
+  /** Before the parameters, because the closures in a default value can run there: share what the function has by then with its closures */
   private emitClosureSync(fn: IRFunctionDecl): void {
     if (this.s.capturedVars.size > 0 && this.s.locals.has("$env")) {
       // Sync 'this' to env if captured by inner arrows
@@ -396,11 +397,6 @@ export class FunctionWriter implements FunctionHandler {
       // Sync '$newTarget' to env if captured by inner arrows
       if (this.s.capturedVars.has("$newTarget") && this.s.locals.has("$newTarget")) {
         this.s.syncVarToEnv("$newTarget");
-      }
-      for (const p of fn.params) {
-        if (this.s.capturedVars.has(p.name)) {
-          this.s.syncVarToEnv(p.name);
-        }
       }
 
       for (const name of this.s.readsClosure) {
@@ -441,7 +437,7 @@ export class FunctionWriter implements FunctionHandler {
     const hasTypedNumberParams = fn.params.length > 0
       && fn.params.every(p => p.strategy?.mode === "static" && p.strategy?.clrType === "float64" && !p.isRest)
       && fn.closureCaptures.length === 0
-      && !fn.body.some(s => hasNestedFunctions(s))
+      && !defaultsAndBody(fn).some(s => hasNestedFunctions(s))
       && this.s.moduleVarNames.has(fn.name)
       && !fn.name.startsWith("$")
       && !fn.isAsync && !fn.isGenerator && !suspendedResultClass(fn);

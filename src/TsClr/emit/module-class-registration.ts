@@ -5,9 +5,9 @@
  * for classes declared at the module level.
  */
 
-import type { IRIdentifier, IRClassDecl } from "../ir/nodes";
+import type { IRIdentifier, IRClassDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
-import { rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
+import { inDefaults, rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, REALM, FUNC3 } from "./constants";
 import { EmitState, expectedArgumentCount } from "./emit-state";
@@ -80,11 +80,11 @@ export class ModuleClassRegistration {
       const smLambda = `$static_${stmt.name}_${safeName}_${this.s.functionCounter++}`;
       // Always apply super static rewriting — super in static methods resolves via
       // Object.getPrototypeOf(ClassName) at runtime (works even without explicit extends)
-      const smBody = rewriteSuperStaticAccess(sm.body, stmt.name);
+      const onParent = (body: IRStatement[]) => rewriteSuperStaticAccess(body, stmt.name);
       this.s.pendingFunctions.push({
         name: smLambda,
         decl: {
-          kind: "FunctionDecl", name: smLambda, params: sm.params, body: smBody,
+          kind: "FunctionDecl", name: smLambda, params: inDefaults(sm.params, onParent), body: onParent(sm.body),
           isArrow: false, isGenerator: sm.isGenerator ?? false, isAsync: sm.isAsync ?? false,
           closureCaptures: [], strategy: DYNAMIC,
         }
@@ -238,12 +238,12 @@ export class ModuleClassRegistration {
     for (const method of protoNormal) {
       const safeName = method.name.replace(/[^a-zA-Z0-9_]/g, '_');
       const protoLambda = `$proto_${stmt.name}_${safeName}_${this.s.functionCounter++}`;
-      const methodBody = stmt.superClass && stmt.superClass.kind === "Identifier"
-        ? rewriteSuperCalls(method.body, stmt.superClass.name) : method.body;
+      const superName = stmt.superClass?.kind === "Identifier" ? stmt.superClass.name : null;
+      const onParent = (body: IRStatement[]) => superName ? rewriteSuperCalls(body, superName) : body;
       this.s.pendingFunctions.push({
         name: protoLambda,
         decl: {
-          kind: "FunctionDecl", name: protoLambda, params: method.params, body: methodBody,
+          kind: "FunctionDecl", name: protoLambda, params: inDefaults(method.params, onParent), body: onParent(method.body),
           isArrow: false, isGenerator: method.isGenerator ?? false, isAsync: method.isAsync ?? false,
           closureCaptures: [], strategy: DYNAMIC,
         }

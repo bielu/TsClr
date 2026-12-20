@@ -11,7 +11,7 @@ import { EmitState, expectedArgumentCount } from "./emit-state";
 import { FunctionWriter } from "./function-writer";
 import { ClassWriter } from "./class-writer";
 import { findCapturedVars } from "./closure-analysis";
-import { collectDeclarations } from "../lowering/closure-analyzer";
+import { collectDeclarations, defaultsAndBody, moduleVariables } from "../lowering/scopes";
 import { ModuleClassRegistration } from "./module-class-registration";
 
 const NODE_BUILTINS = new Set([
@@ -79,9 +79,10 @@ export class AssemblyWriter {
     this.s.w.emit(`.custom instance void [TsClr.Runtime]TsClr.Runtime.CompiledModuleAttribute::.ctor() = (01 00 00 00)`);
 
     // Static fields for module-level variables
-    const moduleVars = this.collectModuleVars(mod.body);
+    const variables = moduleVariables(mod.body);
+    const moduleVars = variables.map(v => v.name);
     // Track let/const vars that need TDZ initialization
-    const tdzVars = this.collectTDZVars(mod.body);
+    const tdzVars = variables.filter(v => v.isLexical).map(v => v.name);
     this.s.moduleTDZVars = new Set(tdzVars);
     for (const stmt of mod.body) {
       if (stmt.kind === "FunctionDecl" && !moduleVars.includes(stmt.name)) {
@@ -483,44 +484,6 @@ export class AssemblyWriter {
     return `TsClr.Modules.${moduleName.replace(/[\/\\]/g, "_")}`;
   }
 
-  collectModuleVars(body: IRStatement[]): string[] {
-    const vars: string[] = [];
-    const seen = new Set<string>();
-    const addVar = (name: string) => { if (!seen.has(name)) { seen.add(name); vars.push(name); } };
-    for (const stmt of body) {
-      if (stmt.kind === "VarDecl") {
-        addVar(stmt.name);
-      } else if (stmt.kind === "Block") {
-        // Only collect VarDecls from the immediate children of a Block
-        // (these come from the VarDecl lowerer wrapping multi-declarations).
-        // Do NOT recurse deeper — nested Blocks represent bare { } blocks
-        // where let/const should be block-scoped.
-        for (const s of stmt.body) {
-          if (s.kind === "VarDecl") addVar(s.name);
-        }
-      }
-    }
-    return vars;
-  }
-
-  /** Collect let/const module-level variable names that need TDZ initialization */
-  collectTDZVars(body: IRStatement[]): string[] {
-    const vars: string[] = [];
-    const seen = new Set<string>();
-    for (const stmt of body) {
-      if (stmt.kind === "VarDecl" && (stmt.declKind === "let" || stmt.declKind === "const")) {
-        if (!seen.has(stmt.name)) { seen.add(stmt.name); vars.push(stmt.name); }
-      } else if (stmt.kind === "Block") {
-        for (const s of stmt.body) {
-          if (s.kind === "VarDecl" && (s.declKind === "let" || s.declKind === "const")) {
-            if (!seen.has(s.name)) { seen.add(s.name); vars.push(s.name); }
-          }
-        }
-      }
-    }
-    return vars;
-  }
-
   /** Find all variable names that are captured by any closure in the module body */
   findAllCapturedVarsInModule(body: IRStatement[]): Set<string> {
     const captured = new Set<string>();
@@ -579,7 +542,7 @@ export class AssemblyWriter {
       for (const c of expr.closureCaptures) captured.add(c);
       // Captures further in that name a parameter or local of this function are not captures of ours
       const nested = new Set<string>();
-      for (const s of expr.body) this.walkForCaptures(s as any, nested);
+      for (const s of defaultsAndBody(expr)) this.walkForCaptures(s, nested);
       const own = new Set(expr.params.map(p => p.name));
       for (const s of expr.body) collectDeclarations(s, own);
       for (const c of nested) if (!own.has(c)) captured.add(c);

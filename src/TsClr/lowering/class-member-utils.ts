@@ -48,7 +48,6 @@ export function lowerClassMembers(
 
     if (ts.isConstructorDeclaration(member)) {
       let body = member.body ? ctx.lowerStatements(member.body.statements) : [];
-      body = ctx.injectParamDestructuring(member.parameters, body);
       // Inject parameter property assignments: constructor(public x) → this.x = x
       const paramPropAssignments: IRStatement[] = [];
       for (const param of member.parameters) {
@@ -71,7 +70,7 @@ export function lowerClassMembers(
           });
         }
       }
-      body = [...paramPropAssignments, ...body];
+      body = ctx.injectParamDestructuring(member.parameters, [...paramPropAssignments, ...body]);
       ctor = {
         kind: "FunctionDecl", name: "constructor",
         params: ctx.lowerParams(member.parameters),

@@ -331,9 +331,13 @@ export class AstToIR implements LoweringContext {
   }
 
   lowerParams(params: ts.NodeArray<ts.ParameterDeclaration>): IRParam[] {
-    return params.map((p, i) => {
+    const pattern = params.findIndex(isPattern);
+    return params.map((p, i): IRParam => {
+      if (p.initializer && pattern >= 0 && i > pattern) {
+        return { name: isPattern(p) ? `$p${i}` : (p.name as ts.Identifier).text, defaultValue: null, hasDefaultInBody: true, isRest: false };
+      }
       if (ts.isObjectBindingPattern(p.name) || ts.isArrayBindingPattern(p.name)) {
-        return { name: `$p${i}`, defaultValue: p.initializer ? this.lowerExpression(p.initializer) : null, isRest: false };
+        return { name: `$p${i}`, defaultValue: p.initializer ? this.lowerExpression(p.initializer) : null, isRest: !!p.dotDotDotToken };
       }
       return {
         name: ts.isIdentifier(p.name) ? p.name.text : (p.name as ts.Identifier).text,
@@ -349,12 +353,22 @@ export class AstToIR implements LoweringContext {
     body: IRStatement[],
   ): IRStatement[] {
     const injected: IRStatement[] = [];
+    const pattern = params.findIndex(isPattern);
     for (let i = 0; i < params.length; i++) {
       const p = params[i];
+      // A default value can use what the patterns before it declare
+      if (p.initializer && pattern >= 0 && i > pattern) {
+        const parameter = (): IRExpression => ({ kind: "Identifier", name: isPattern(p) ? `$p${i}` : (p.name as ts.Identifier).text, binding: "local", strategy: DYNAMIC });
+        injected.push({
+          kind: "If", else_: null,
+          condition: { kind: "BinaryOp", op: "===", left: parameter(), right: { kind: "Literal", value: undefined, strategy: DYNAMIC }, strategy: DYNAMIC },
+          then: { kind: "ExpressionStmt", expression: { kind: "Assignment", op: "=", target: parameter(), value: this.lowerExpression(p.initializer), strategy: DYNAMIC } },
+        });
+      }
       if (ts.isObjectBindingPattern(p.name)) {
-        lowerObjectDestructuringFromIdent(p.name, `$p${i}`, "const", injected, this);
+        lowerObjectDestructuringFromIdent(p.name, `$p${i}`, "let", injected, this);
       } else if (ts.isArrayBindingPattern(p.name)) {
-        lowerArrayDestructuringFromIdent(p.name, `$p${i}`, "const", injected, this);
+        lowerArrayDestructuringFromIdent(p.name, `$p${i}`, "let", injected, this);
       }
     }
     if (injected.length === 0) return body;
@@ -450,4 +464,9 @@ export class AstToIR implements LoweringContext {
       exports.push({ kind: "Export", local, exported: isDefault ? "default" : local, isDefault });
     }
   }
+}
+
+/** Whether a parameter is taken apart: `({ a })`, `([a])` */
+function isPattern(p: ts.ParameterDeclaration): boolean {
+  return ts.isObjectBindingPattern(p.name) || ts.isArrayBindingPattern(p.name);
 }

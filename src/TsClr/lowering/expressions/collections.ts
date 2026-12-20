@@ -245,7 +245,8 @@ export const objectLiteralLowerer: ExpressionLowerer = {
           ? ((prop.name as ts.ComputedPropertyName).expression.getText() || "<computed>")
           : (ts.isStringLiteral(prop.name) ? prop.name.text : prop.name.getText());
         const prefix = isGetter ? "$getter$" : "$setter$";
-        const body = prop.body ? ctx.lowerStatements(prop.body.statements) : [];
+        const statements = prop.body ? ctx.lowerStatements(prop.body.statements) : [];
+        const body = isGetter ? statements : ctx.injectParamDestructuring(prop.parameters, statements);
         const computedKeyExpr = isCompAcc
           ? ctx.lowerExpression((prop.name as ts.ComputedPropertyName).expression)
           : null;

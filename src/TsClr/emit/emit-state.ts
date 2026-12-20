@@ -493,7 +493,7 @@ export class EmitState {
         if (stmt.catchBlock) this.prescanLocals(stmt.catchBlock);
         if (stmt.finallyBlock) this.prescanLocals(stmt.finallyBlock);
       } else if (stmt.kind === "ForOf" && stmt.variable) {
-        if (!this.locals.has(stmt.variable)) this.addLocal(stmt.variable, JSV);
+        if (!this.locals.has(stmt.variable) && !(this.moduleVarNames.has(stmt.variable) && this.isInModuleInit)) this.addLocal(stmt.variable, JSV);
         if (stmt.body) this.prescanLocals([stmt.body]);
       } else if (stmt.kind === "FunctionDecl") {
         if (!this.locals.has(stmt.name)) this.addLocal(stmt.name, JSV);
@@ -545,10 +545,10 @@ export class EmitState {
 
 /** Check if a function body references the 'arguments' identifier (non-recursively into nested functions) */
 /** ES §9.2.4: ExpectedArgumentCount — params before first with default/rest */
-export function expectedArgumentCount(params: { defaultValue: any; isRest: boolean }[]): number {
+export function expectedArgumentCount(params: { defaultValue: any; isRest: boolean; hasDefaultInBody?: boolean }[]): number {
   let count = 0;
   for (const p of params) {
-    if (p.isRest || p.defaultValue) break;
+    if (p.isRest || p.defaultValue || p.hasDefaultInBody) break;
     count++;
   }
   return count;

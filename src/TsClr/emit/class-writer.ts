@@ -9,6 +9,7 @@ import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSOBJ, JSRT, JSFN, FUNC3, CLOSURE_ENV } from "./constants";
 import { EmitState, expectedArgumentCount, referencesArguments } from "./emit-state";
 import { findCapturedVars } from "./closure-analysis";
+import { defaultsAndBody } from "../lowering/scopes";
 import { rewriteSuperCalls, rewriteSuperPropertyAccess, bodyHasSuperInArrows } from "./super-rewriter";
 
 function isSuperCallStatement(stmt: any): boolean {
@@ -64,22 +65,12 @@ export class ClassWriter {
       this.s.w.emit(`ldsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(cls.name)}`);
       this.s.storeLocal(cls.name);
 
-      for (let i = 0; i < ctorParams.length; i++) {
-        this.s.addLocal(ctorParams[i].name, JSV);
-        if (ctorParams[i].isRest) {
-          this.s.w.emit(`ldarg.1`);
-          this.s.w.emit(`ldc.i4 ${i}`);
-          this.s.w.emit(`call ${JSV} ${JSRT}::CreateRestArray(${JSV}[], int32)`);
-        } else {
-          this.s.emitExtractParam(i, ctorParams[i].defaultValue ?? undefined, this.s.expressions);
-        }
-        this.s.storeLocal(ctorParams[i].name);
-      }
+      for (const p of ctorParams) this.s.addLocal(p.name, JSV);
 
       // Track whether super() has been called (for double-call guard)
       const hasSuperClass = cls.superClass && cls.superClass.kind === "Identifier";
       const needsSuperCalledCapture = hasSuperClass && cls.constructor
-        && bodyHasSuperInArrows(cls.constructor.body);
+        && bodyHasSuperInArrows(defaultsAndBody(cls.constructor));
       if (hasSuperClass) {
         this.s.addLocal("$superCalled", JSV);
         this.s.w.emit(`ldc.i4.0`);
@@ -91,7 +82,7 @@ export class ClassWriter {
       const parentCaptured = this.s.capturedVars;
       {
         this.s.capturedVars = new Map();
-        if (cls.constructor) findCapturedVars(cls.constructor.body, this.s.capturedVars);
+        if (cls.constructor) findCapturedVars(defaultsAndBody(cls.constructor), this.s.capturedVars);
         // Property initializers with arrow functions may capture 'this' and other variables
         for (const prop of cls.properties) {
           if (prop.init) findCapturedVars([{ kind: "ExpressionStmt", expression: prop.init } as any], this.s.capturedVars);
@@ -99,7 +90,7 @@ export class ClassWriter {
         // An arrow that reads new.target takes it from the constructor's (the capture analysis does not know the name)
         const mentionsNewTarget = (nodes: unknown) => JSON.stringify(nodes).includes('"$newTarget"');
         if (!this.s.capturedVars.has("$newTarget")
-            && (mentionsNewTarget(cls.constructor?.body ?? []) || cls.properties.some(p => p.init && mentionsNewTarget(p.init)))) {
+            && (mentionsNewTarget(cls.constructor ? defaultsAndBody(cls.constructor) : []) || cls.properties.some(p => p.init && mentionsNewTarget(p.init)))) {
           this.s.capturedVars.set("$newTarget", this.s.capturedVars.size);
         }
         // If arrows capture super(), also capture $superCalled for the double-call guard
@@ -109,7 +100,7 @@ export class ClassWriter {
 
         // Class bodies are strict, so `arguments` is a copy of what was passed
         const usesArguments = cls.constructor
-          && (referencesArguments(cls.constructor.body) || this.s.capturedVars.has("arguments"));
+          && (referencesArguments(defaultsAndBody(cls.constructor)) || this.s.capturedVars.has("arguments"));
         if (usesArguments) {
           if (!this.s.locals.has("arguments")) this.s.addLocal("arguments", JSV);
           this.s.w.emit(`ldarg.1`);
@@ -131,12 +122,6 @@ export class ClassWriter {
           if (usesArguments && this.s.capturedVars.has("arguments")) {
             this.s.syncVarToEnv("arguments");
           }
-          // Sync constructor params to env if captured
-          for (const p of ctorParams) {
-            if (this.s.capturedVars.has(p.name)) {
-              this.s.syncVarToEnv(p.name);
-            }
-          }
           // Sync $newTarget to env if an arrow in the constructor uses new.target
           if (this.s.capturedVars.has("$newTarget")) {
             this.s.syncVarToEnv("$newTarget");
@@ -146,6 +131,19 @@ export class ClassWriter {
             this.s.syncVarToEnv("$superCalled");
           }
         }
+      }
+
+      // After the closure environment, because a default value can make closures and call them
+      for (let i = 0; i < ctorParams.length; i++) {
+        if (ctorParams[i].isRest) {
+          this.s.w.emit(`ldarg.1`);
+          this.s.w.emit(`ldc.i4 ${i}`);
+          this.s.w.emit(`call ${JSV} ${JSRT}::CreateRestArray(${JSV}[], int32)`);
+        } else {
+          this.s.emitExtractParam(i, ctorParams[i].defaultValue ?? undefined, this.s.expressions);
+        }
+        this.s.storeLocal(ctorParams[i].name);
+        if (this.s.capturedVars.has(ctorParams[i].name)) this.s.syncVarToEnv(ctorParams[i].name);
       }
 
       const emitFields = () => {

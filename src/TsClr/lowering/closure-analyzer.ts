@@ -13,6 +13,7 @@
 
 import type { IRStatement, IRExpression, IRClassDecl, IRFunctionDecl, IRModule, IRObjectProperty, IRParam } from "../ir/nodes";
 import { callParts, fieldValues } from "../ir/nodes";
+import { collectDeclarations, defaultsAndBody, moduleVariables, renameLocals } from "./scopes";
 
 export interface ClosureInfo {
   /** Variables captured by this function from outer scopes */
@@ -37,21 +38,11 @@ export function analyzeClosures(mod: IRModule): void {
   }
 
   // What a module-level class extends is read from a static field, so it is not a variable to capture
-  for (const name of [...moduleScope]) if (name.startsWith("$super_")) moduleScope.delete(name);
+  for (const stmt of mod.body) if (stmt?.kind === "ClassDecl") moduleScope.delete(`$super_${stmt.name}`);
 
-  // Module-level function and class declarations are always accessible via static fields.
-  // They should NOT be treated as closure captures — add them to global names.
-  const moduleLevelDecls = new Set<string>();
-  function collectModuleLevelDecls(stmts: IRStatement[]) {
-    for (const stmt of stmts) {
-      if (!stmt) continue;
-      if (stmt.kind === "FunctionDecl") moduleLevelDecls.add(stmt.name);
-      if (stmt.kind === "ClassDecl") moduleLevelDecls.add(stmt.name);
-      if (stmt.kind === "VarDecl") moduleLevelDecls.add(stmt.name);
-      if (stmt.kind === "Block") collectModuleLevelDecls(stmt.body);
-    }
-  }
-  collectModuleLevelDecls(mod.body);
+  // Static fields are always accessible, so they are not closure captures
+  const moduleLevelDecls = new Set(moduleVariables(mod.body).map(v => v.name));
+  for (const stmt of mod.body) if (stmt?.kind === "FunctionDecl" || stmt?.kind === "ClassDecl") moduleLevelDecls.add(stmt.name);
 
   // Analyze each function in the module body
   for (const stmt of mod.body) {
@@ -62,6 +53,7 @@ export function analyzeClosures(mod: IRModule): void {
   // Also walk top-level expressions for inline functions. This walks the whole body, so it is done once:
   // inside the loop it ran once per top-level statement, which is quadratic in the size of a module.
   walkStatementsForFunctions(mod.body, moduleScope, moduleLevelDecls);
+  mod.body.forEach(captureInBlocks);
 }
 
 /**
@@ -70,6 +62,20 @@ export function analyzeClosures(mod: IRModule): void {
  */
 let superCaptureName: string | null = null;
 
+/** A default value does not see what the body declares. A variable there with the name of one that a default value reads gets another name. */
+function separateDefaults(fn: { params: IRParam[]; body: IRStatement[] }): void {
+  if (!fn.params.some(p => p.defaultValue)) return;
+  const own = new Set<string>();
+  for (const s of fn.body) collectDeclarations(s, own);
+  // What a pattern declares is in the body too, but the later default values that can see it are as well
+  for (const p of fn.params) own.delete(p.name);
+  if (own.size === 0) return;
+  const read = new Set<string>();
+  for (const s of defaultsAndBody({ params: fn.params, body: [] })) collectReferences(s, read);
+  const renames = new Map([...own].filter(name => read.has(name)).map(name => [name, `${name}$body`]));
+  for (const s of fn.body) renameLocals(s, renames);
+}
+
 /**
  * Flags calls whose name is a parameter or local of an enclosing function, so that
  * they are not taken for calls of a module function with the same name.
@@ -77,6 +83,7 @@ let superCaptureName: string | null = null;
 function markShadowedCalls(node: any, shadowed: Set<string>): void {
   if (!node || typeof node !== "object") return;
   if (Array.isArray(node.params) && Array.isArray(node.body)) {
+    separateDefaults(node);
     shadowed = new Set([...shadowed, ...node.params.map((p: IRParam) => p.name)]);
     for (const stmt of node.body) collectDeclarations(stmt, shadowed);
   }
@@ -111,13 +118,7 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
 
   // Find references to outer variables
   const referenced = new Set<string>();
-  for (const stmt of fn.body) {
-    collectReferences(stmt, referenced);
-  }
-  // A default value is evaluated inside the function, so it reads outer variables too
-  for (const p of fn.params) {
-    if (p.defaultValue) collectExprRefs(p.defaultValue, referenced);
-  }
+  for (const stmt of defaultsAndBody(fn)) collectReferences(stmt, referenced);
 
   // Captures = referenced AND declared in outer scope AND not locally declared AND not global
   const captures: string[] = [];
@@ -141,16 +142,13 @@ function analyzeFunctionClosures(fn: IRFunctionDecl, outerScope: Set<string>, mo
     for (const stmt of fn.body) collectDeclarations(stmt, declared);
     if (!declared.has(fn.name)) myLocals.delete(fn.name);
   }
-  walkStatementsForFunctions(fn.body, combinedScope, moduleLevelDecls, myLocals);
-  for (const p of fn.params) {
-    if (p.defaultValue) walkExpressionForFunctions(p.defaultValue, combinedScope, moduleLevelDecls, myLocals);
-  }
+  walkStatementsForFunctions(defaultsAndBody(fn), combinedScope, moduleLevelDecls, myLocals);
 
   captureSiblingFunctions(fn.body);
 
   // Propagate: if any nested function captures a variable from an ancestor scope
   // (not our local scope), we must also capture it to relay it
-  const nestedCaptures = collectNestedCaptures(fn.body);
+  const nestedCaptures = collectNestedCaptures(defaultsAndBody(fn));
   for (const name of nestedCaptures) {
     if (localScope.has(name) || fn.closureCaptures.includes(name) || isGlobalName(name)) continue;
     if (!outerScope.has(name)) continue;
@@ -179,42 +177,26 @@ function separateFieldScope(cls: IRClassDecl): void {
   for (const s of ctor.body) renameLocals(s, renames);
 }
 
-/** Renames variables of a function where they are declared and used, except in nested functions that declare the name themselves */
-function renameLocals(node: any, renames: Map<string, string>): void {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node.params) && Array.isArray(node.body)) {
-    const own = new Set<string>(node.params.map((p: IRParam) => p.name));
-    for (const s of node.body) collectDeclarations(s, own);
-    renames = new Map([...renames].filter(([name]) => !own.has(name)));
+/** A function declared in a function, or in a block of it, captures itself and the functions declared next to it */
+function captureSiblingFunctions(body: IRStatement[]): void {
+  const declared = body.filter(stmt => stmt?.kind === "FunctionDecl");
+  const names = new Set(declared.map(fn => fn.name));
+  for (const fn of declared) {
+    const refs = new Set<string>();
+    for (const s of defaultsAndBody(fn)) collectReferences(s, refs);
+    // A parameter or local of the same name shadows the function
+    const own = new Set(fn.params.map(p => p.name));
+    for (const s of fn.body) collectDeclarations(s, own);
+    for (const name of refs) if (names.has(name) && !own.has(name) && !fn.closureCaptures.includes(name)) fn.closureCaptures.push(name);
   }
-  if (node.kind === "Identifier" || node.kind === "VarDecl" || node.kind === "FunctionDecl" || node.kind === "ClassDecl") {
-    node.name = renames.get(node.name) ?? node.name;
-  }
-  if (node.kind === "ForOf") node.variable = renames.get(node.variable) ?? node.variable;
-  if (node.kind === "TryCatchFinally" && node.catchParam) node.catchParam = renames.get(node.catchParam) ?? node.catchParam;
-  for (const child of fieldValues(node)) renameLocals(child, renames);
+  for (const stmt of body) if (stmt) captureInBlocks(stmt);
 }
 
-/** Add sibling and self FunctionDecl references to each declaration's closureCaptures */
-function captureSiblingFunctions(body: IRStatement[]): void {
-  const siblingFuncNames = new Set<string>();
-  for (const stmt of body) {
-    if (stmt.kind === "FunctionDecl") siblingFuncNames.add(stmt.name);
-  }
-
-  for (const stmt of body) {
-    if (stmt.kind !== "FunctionDecl") continue;
-    const fnRefs = new Set<string>();
-    for (const s of stmt.body) collectReferences(s, fnRefs);
-    // A parameter or local of the same name shadows the sibling function.
-    const ownNames = new Set(stmt.params.map(p => p.name));
-    for (const s of stmt.body) collectDeclarations(s, ownNames);
-    for (const name of fnRefs) {
-      if (siblingFuncNames.has(name) && !ownNames.has(name) && !stmt.closureCaptures.includes(name)) {
-        stmt.closureCaptures.push(name);
-      }
-    }
-  }
+function captureInBlocks(stmt: IRStatement): void {
+  if (stmt.kind === "FunctionDecl" || stmt.kind === "ClassDecl") return;
+  if (stmt.kind === "Block") return captureSiblingFunctions(stmt.body);
+  if (stmt.kind === "TryCatchFinally") return [stmt.tryBlock, stmt.catchBlock, stmt.finallyBlock].forEach(block => captureSiblingFunctions(block ?? []));
+  forEachChild(stmt, captureInBlocks, () => {});
 }
 
 /** The names a function declares itself (parameters and body declarations) added to those of its enclosing functions. */
@@ -268,13 +250,13 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           const ctorScope = new Set([...classScope, "arguments", "$newTarget", ...stmt.constructor.params.map(p => p.name)]);
           for (const s of stmt.constructor.body) collectDeclarations(s, ctorScope);
           // The constructor's own parameters and locals shadow module names for the closures inside it
-          walkStatementsForFunctions(stmt.constructor.body, ctorScope, mld, withOwnLocals(pp, stmt.constructor.params, stmt.constructor.body));
+          walkStatementsForFunctions(defaultsAndBody(stmt.constructor), ctorScope, mld, withOwnLocals(pp, stmt.constructor.params, stmt.constructor.body));
           captureSiblingFunctions(stmt.constructor.body);
 
           // Detect constructor references to outer-scope variables (e.g., class self-name).
           // The constructor is emitted as a separate lambda, so it needs closure captures.
           const ctorRefs = new Set<string>();
-          for (const s of stmt.constructor.body) collectReferences(s, ctorRefs);
+          for (const s of defaultsAndBody(stmt.constructor)) collectReferences(s, ctorRefs);
           const ctorLocalNames = new Set<string>(stmt.constructor.params.map((p: any) => p.name));
           // A constructor has its own arguments and new.target; taken from outside they would be those of the function around a class expression
           for (const own of ["this", "arguments", "$newTarget"]) ctorLocalNames.add(own);
@@ -293,7 +275,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
         for (const method of stmt.methods) {
           const methodScope = new Set([...classScope, ...method.params.map(p => p.name)]);
           for (const s of method.body) collectDeclarations(s, methodScope);
-          walkStatementsForFunctions(method.body, methodScope, mld, withOwnLocals(pp, method.params, method.body));
+          walkStatementsForFunctions(defaultsAndBody(method), methodScope, mld, withOwnLocals(pp, method.params, method.body));
           captureSiblingFunctions(method.body);
 
           // Detect method references to outer-scope variables.
@@ -307,7 +289,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
           // - NOT a module-level declaration
           // - In the outer scope (accessible to the class)
           const methodRefs = new Set<string>();
-          for (const s of method.body) collectReferences(s, methodRefs);
+          for (const s of defaultsAndBody(method)) collectReferences(s, methodRefs);
           // Build the set of names LOCAL to the method (params + body declarations)
           const methodLocalNames = new Set<string>(method.params.map((p: any) => p.name));
           methodLocalNames.add("this");
@@ -325,15 +307,17 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
             }
           }
         }
-        // Also analyze static methods — same as instance methods
+        // Also analyze static methods, whose `super` is what the class itself inherits from
+        const instanceSuper = superCaptureName;
+        if (instanceSuper) superCaptureName = stmt.name;
         for (const method of stmt.staticMethods ?? []) {
           const methodScope = new Set([...classScope, ...method.params.map((p: any) => p.name)]);
           for (const s of method.body) collectDeclarations(s, methodScope);
-          walkStatementsForFunctions(method.body, methodScope, mld, withOwnLocals(pp, method.params, method.body));
+          walkStatementsForFunctions(defaultsAndBody(method), methodScope, mld, withOwnLocals(pp, method.params, method.body));
           captureSiblingFunctions(method.body);
 
           const methodRefs = new Set<string>();
-          for (const s of method.body) collectReferences(s, methodRefs);
+          for (const s of defaultsAndBody(method)) collectReferences(s, methodRefs);
           const methodLocalNames = new Set<string>(method.params.map((p: any) => p.name));
           methodLocalNames.add("this");
           for (const s of method.body) collectDeclarations(s, methodLocalNames);
@@ -349,6 +333,7 @@ function walkStatementForFunctions(stmt: IRStatement, outerScope: Set<string>, m
             }
           }
         }
+        superCaptureName = instanceSuper;
         // Property initializers (class fields) can contain arrow functions that capture 'this'
         for (const prop of stmt.properties ?? []) {
           if (prop.init) walkExpressionForFunctions(prop.init, classScope, mld, pp);
@@ -451,47 +436,6 @@ export function propertyExpressions(p: IRObjectProperty): IRExpression[] {
   return [typeof p.key === "string" ? null : p.key, p.computedKey, p.value].filter((e): e is IRExpression => !!e);
 }
 
-export function collectDeclarations(stmt: IRStatement, scope: Set<string>): void {
-  if (!stmt) return;
-  switch (stmt.kind) {
-    case "VarDecl":
-      scope.add(stmt.name);
-      break;
-    case "FunctionDecl":
-      scope.add(stmt.name);
-      break;
-    case "ClassDecl":
-      scope.add(stmt.name);
-      if (stmt.superClass) scope.add(`$super_${stmt.name}`);
-      break;
-    case "Block":
-      for (const s of stmt.body) collectDeclarations(s, scope);
-      break;
-    case "If":
-      collectDeclarations(stmt.then, scope);
-      if (stmt.else_) collectDeclarations(stmt.else_, scope);
-      break;
-    case "While":
-    case "DoWhile":
-      collectDeclarations(stmt.body, scope);
-      break;
-    case "For":
-      if (stmt.init) collectDeclarations(stmt.init, scope);
-      collectDeclarations(stmt.body, scope);
-      break;
-    case "ForOf":
-      scope.add(stmt.variable);
-      collectDeclarations(stmt.body, scope);
-      break;
-    case "TryCatchFinally":
-      for (const s of stmt.tryBlock) collectDeclarations(s, scope);
-      if (stmt.catchParam) scope.add(stmt.catchParam);
-      if (stmt.catchBlock) for (const s of stmt.catchBlock) collectDeclarations(s, scope);
-      if (stmt.finallyBlock) for (const s of stmt.finallyBlock) collectDeclarations(s, scope);
-      break;
-  }
-}
-
 function collectReferences(stmt: IRStatement, refs: Set<string>): void {
   if (!stmt) return;
   switch (stmt.kind) {
@@ -584,7 +528,7 @@ function collectExprRefs(expr: IRExpression, refs: Set<string>): void {
       for (const e of expr.expressions) collectExprRefs(e, refs);
       break;
     case "Function":
-      for (const s of expr.body) collectReferences(s, refs);
+      for (const s of defaultsAndBody(expr)) collectReferences(s, refs);
       break;
     case "New":
       collectExprRefs(expr.callee, refs);

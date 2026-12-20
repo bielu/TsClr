@@ -4,7 +4,7 @@
  * block statements, return, throw, break, continue, labeled statements.
  *
  * Try/catch is in ./try-catch.ts
- * Block-scope utilities are in ./block-scope-utils.ts
+ * Names of variables in blocks are in ../scopes.ts
  */
 
 import * as ts from "../../syntax";
@@ -13,7 +13,7 @@ import type { IRStatement, IRExpression } from "../../ir/nodes";
 import type { StatementLowerer, LoweringContext } from "../lowerer";
 import { DYNAMIC } from "../lowerer";
 import { lowerObjectDestructuringFromIdent, lowerArrayDestructuringFromIdent } from "../expressions/destructuring";
-import { markBlockScoped, renameRefsInStmt, renameRefsInExpr } from "./block-scope-utils";
+import { renameLocals, separateBlock } from "../scopes";
 
 // Re-export try-catch lowerer so existing imports from control-flow still work
 export { tryStatementLowerer } from "./try-catch";
@@ -60,46 +60,15 @@ export const forStatementLowerer: StatementLowerer = {
         init = { kind: "ExpressionStmt", expression: ctx.lowerExpression(s.initializer) };
       }
     }
-    const forStmt: IRStatement = {
+    const forStmt: Extract<IRStatement, { kind: "For" }> = {
       kind: "For", init,
       condition: s.condition ? ctx.lowerExpression(s.condition) : null,
       update: s.incrementor ? ctx.lowerExpression(s.incrementor) : null,
       body: ctx.lowerStatement(s.statement)!,
     };
 
-    // Rename let/const for-loop variables to avoid leaking to outer scope
-    if (s.initializer && ts.isVariableDeclarationList(s.initializer)
-        && (s.initializer.flags & ts.NodeFlags.Let || s.initializer.flags & ts.NodeFlags.Const)) {
-      const renames = new Map<string, string>();
-      for (const decl of s.initializer.declarations) {
-        if (ts.isIdentifier(decl.name)) {
-          renames.set(decl.name.text, ctx.tmpName("for_" + decl.name.text));
-        }
-      }
-      if (renames.size > 0) {
-        // Rename in init VarDecl
-        if (init && init.kind === "VarDecl" && renames.has(init.name)) {
-          (init as any).name = renames.get(init.name)!;
-        } else if (init && init.kind === "Block") {
-          for (const s of init.body) {
-            if (s && s.kind === "VarDecl" && renames.has(s.name)) {
-              (s as any).name = renames.get(s.name)!;
-            }
-          }
-        }
-        // Rename in condition, update, body
-        if ((forStmt as any).condition) renameRefsInExpr((forStmt as any).condition, renames);
-        if ((forStmt as any).update) renameRefsInExpr((forStmt as any).update, renames);
-        renameRefsInStmt((forStmt as any).body, renames);
-        // Also rename in init expressions (the VarDecl init)
-        if (init && init.kind === "VarDecl" && init.init) renameRefsInExpr(init.init, renames);
-        if (init && init.kind === "Block") {
-          for (const s of init.body) {
-            if (s && s.kind === "VarDecl" && s.init) renameRefsInExpr(s.init, renames);
-          }
-        }
-      }
-    }
+    // The variables of the loop are not those around it
+    separateBlock([init], name => ctx.tmpName("for_" + name), [forStmt.condition, forStmt.update, forStmt.body]);
 
     return forStmt;
   },
@@ -128,6 +97,8 @@ export const forOfStatementLowerer: StatementLowerer = {
           lowerObjectDestructuringFromIdent(decl.name, tmpVar, declKind, destructStmts, ctx);
         }
 
+        separateBlock(destructStmts, name => ctx.tmpName("for_" + name), [body]);
+
         // Wrap: { destructure from tmpVar; original body }
         const wrappedBody: IRStatement = {
           kind: "Block",
@@ -144,10 +115,13 @@ export const forOfStatementLowerer: StatementLowerer = {
 
       // Simple identifier case
       if (ts.isIdentifier(decl.name)) {
+        const body = ctx.lowerStatement(s.statement)!;
+        const variable = declKind === "var" ? decl.name.text : ctx.tmpName("for_" + decl.name.text);
+        renameLocals(body, new Map([[decl.name.text, variable]]));
         return {
-          kind: "ForOf", variable: decl.name.text,
+          kind: "ForOf", variable,
           iterable: ctx.lowerExpression(s.expression),
-          body: ctx.lowerStatement(s.statement)!,
+          body,
           isAwait: !!s.awaitModifier,
         };
       }
@@ -194,6 +168,9 @@ export const switchStatementLowerer: StatementLowerer = {
         hasBreak,
       });
     }
+
+    // The clauses are one scope
+    separateBlock(rawCases.flatMap(c => c.body), name => ctx.tmpName("switch_" + name), rawCases.map(c => c.test));
 
     // Build effective bodies with fall-through support.
     // Work backwards: if a case has no break, its effective body = own body + next case's effective body.
@@ -259,6 +236,11 @@ export const forInStatementLowerer: StatementLowerer = {
     const iTmp = ctx.tmpName("fi");
     const objExpr = ctx.lowerExpression(s.expression);
     const body = ctx.lowerStatement(s.statement);
+    if (declKind !== "var") {
+      const variable = ctx.tmpName("for_" + varName);
+      renameLocals(body, new Map([[varName, variable]]));
+      varName = variable;
+    }
 
     return {
       kind: "Block",
@@ -307,16 +289,16 @@ export const blockStatementLowerer: StatementLowerer = {
   lower: (node, ctx) => {
     const block = node as ts.Block;
     const result = lowerBlockWithUsing(block.statements, ctx);
-    // Mark let/const VarDecls inside bare blocks as block-scoped
-    markBlockScoped(result);
+    const scope = ctx.tmpName("b");
+    for (const declaration of separateBlock(result.body, name => name + scope)) declaration.blockScoped = true;
+    // A function can be called before its declaration
+    result.body.sort((a, b) => Number(b.kind === "FunctionDecl") - Number(a.kind === "FunctionDecl"));
     return result;
   },
 };
 
-// Block scope utilities imported from ./block-scope-utils.ts
-
 /** Lower a block of statements, handling `using` declarations by wrapping in try/finally */
-function lowerBlockWithUsing(statements: ts.NodeArray<ts.Statement> | readonly ts.Statement[], ctx: LoweringContext): IRStatement {
+function lowerBlockWithUsing(statements: ts.NodeArray<ts.Statement> | readonly ts.Statement[], ctx: LoweringContext): Extract<IRStatement, { kind: "Block" }> {
   // Find the first `using` declaration
   let usingIndex = -1;
   for (let i = 0; i < statements.length; i++) {
@@ -388,7 +370,7 @@ function lowerBlockWithUsing(statements: ts.NodeArray<ts.Statement> | readonly t
 
   stmts.push({
     kind: "TryCatchFinally",
-    tryBlock: tryBody.kind === "Block" ? (tryBody as any).body : [tryBody],
+    tryBlock: tryBody.body,
     catchParam: null,
     catchBlock: null,
     finallyBlock: finallyStmts,

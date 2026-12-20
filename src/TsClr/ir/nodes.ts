@@ -114,6 +114,8 @@ export interface IRParam {
   name: string;
   defaultValue: IRExpression | null;
   isRest: boolean;
+  /** Its default value is worked out in the body, after the parameters before it are taken apart */
+  hasDefaultInBody?: boolean;
   strategy?: EmissionStrategy;
 }
 

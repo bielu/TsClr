@@ -6,11 +6,11 @@
 
 import type { IRStatement, IRFunctionDecl, IRClassDecl, IRClassProperty, IRExpression } from "../ir/nodes";
 import { DYNAMIC, fieldValues } from "../ir/nodes";
-import { rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
+import { inDefaults, rewriteSuperCalls, rewriteSuperStaticAccess } from "./super-rewriter";
 import { escapeILString, sanitizeName } from "./il-writer";
 import { JSV, JSRT } from "./constants";
 import { EmitState } from "./emit-state";
-import { collectDeclarations } from "../lowering/closure-analyzer";
+import { collectDeclarations } from "../lowering/scopes";
 
 /** Collect all Identifier names referenced in an IR tree */
 function collectRefs(stmts: any[]): Set<string> {
@@ -52,7 +52,7 @@ export class LocalClassEmitter {
     // In a function that closures share a frame with, the value lives in that frame, one per evaluation of the class;
     // otherwise in a static field, one per class in the source
     const envName = `$super_${cls.name}`;
-    const superInEnv = hasSuperClass && this.s.capturedVars.has(envName) && this.s.locals.has("$env") && !this.s.isInModuleInit;
+    const superInEnv = hasSuperClass && this.s.capturedVars.has(envName) && this.s.locals.has("$env");
     const superVarName = superInEnv ? envName : `$super_${cls.name}_${this.s.functionCounter++}`;
     if (superInEnv) this.envLocals.add(superVarName);
 
@@ -74,7 +74,7 @@ export class LocalClassEmitter {
     for (const [index, p] of cls.properties.entries()) {
       if (p.isComputed && p.computedKey) {
         const envKey = `$cpk_${cls.name}_${index}`;
-        const keyInEnv = this.s.capturedVars.has(envKey) && this.s.locals.has("$env") && !this.s.isInModuleInit;
+        const keyInEnv = this.s.capturedVars.has(envKey) && this.s.locals.has("$env");
         const keyLocal = keyInEnv ? envKey : `$cpk_${cls.name}_${this.s.functionCounter++}`;
         if (keyInEnv) { this.envLocals.add(keyLocal); keyNames.push(keyLocal); }
         if (!this.s.locals.has(keyLocal)) this.s.addLocal(keyLocal, JSV);
@@ -218,7 +218,7 @@ export class LocalClassEmitter {
 
   private buildLocalCaptures(hasSuperClass: boolean, superVarName: string): string[] {
     const allLocalCaptures: string[] = hasSuperClass ? [superVarName] : [];
-    if (this.s.locals.has("$env") && !this.s.isInModuleInit) {
+    if (this.s.locals.has("$env")) {
       for (const [name] of this.s.capturedVars) {
         if (name === "this" || name === "arguments") continue;
         if (this.s.locals.has(name)) {
@@ -261,13 +261,15 @@ export class LocalClassEmitter {
 
     for (const method of normalMethods) {
       this.s.w.emit(`dup`);
-      const methodBody = hasSuperClass ? rewriteSuperCalls(method.body, superVarName) : method.body;
-      const methodRefs = allLocalCaptures.length > 0 ? outerRefs(method.params, methodBody) : new Set<string>();
+      const onParent = (body: IRStatement[]) => hasSuperClass ? rewriteSuperCalls(body, superVarName) : body;
+      const methodBody = onParent(method.body);
+      const methodParams = inDefaults(method.params, onParent);
+      const methodRefs = allLocalCaptures.length > 0 ? outerRefs(methodParams, methodBody) : new Set<string>();
       const methodCaptures = allLocalCaptures.filter(n => methodRefs.has(n) && (n !== superVarName || this.envLocals.has(n)));
       if (method.isComputed && method.computedKey) {
         this.s.expressions.emit(method.computedKey);
         this.s.expressions.emit({
-          kind: "Function", name: method.name, params: method.params,
+          kind: "Function", name: method.name, params: methodParams,
           body: methodBody, isArrow: false, isGenerator: method.isGenerator ?? false,
           isAsync: method.isAsync ?? false, closureCaptures: methodCaptures, strategy: DYNAMIC,
         });
@@ -275,7 +277,7 @@ export class LocalClassEmitter {
       } else {
         this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
         this.s.expressions.emit({
-          kind: "Function", name: method.name, params: method.params,
+          kind: "Function", name: method.name, params: methodParams,
           body: methodBody, isArrow: false, isGenerator: method.isGenerator ?? false,
           isAsync: method.isAsync ?? false, closureCaptures: methodCaptures, strategy: DYNAMIC,
         });
@@ -356,11 +358,13 @@ export class LocalClassEmitter {
         } else {
           this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
         }
-        const smBody = cls.superClass ? rewriteSuperStaticAccess(sm.body, cls.name) : sm.body;
+        const onParent = (body: IRStatement[]) => cls.superClass ? rewriteSuperStaticAccess(body, cls.name) : body;
+        const smBody = onParent(sm.body);
+        const smParams = inDefaults(sm.params, onParent);
         this.s.expressions.emit({
-          kind: "Function", name: sm.name, params: sm.params, body: smBody,
+          kind: "Function", name: sm.name, params: smParams, body: smBody,
           isArrow: false, isGenerator: sm.isGenerator ?? false,
-          isAsync: sm.isAsync ?? false, closureCaptures: capturesOf(sm.params, smBody), strategy: DYNAMIC,
+          isAsync: sm.isAsync ?? false, closureCaptures: capturesOf(smParams, smBody), strategy: DYNAMIC,
         });
         if (sm.isComputed && sm.computedKey) {
           this.s.emitSetPropNonEnumJSV();

@@ -7,6 +7,7 @@
 import type { IRExpression, IRStatement } from "../ir/nodes";
 import { callParts } from "../ir/nodes";
 import { propertyExpressions } from "../lowering/closure-analyzer";
+import { defaultsAndBody } from "../lowering/scopes";
 
 /**
  * Find variables in a function body that are captured by inner closures.
@@ -83,7 +84,7 @@ function findCapturesInStatement(stmt: IRStatement, addCapture: (name: string) =
       ((stmt as any).properties ?? []).forEach((p: any, i: number) => { if (p.isComputed && p.computedKey) addCapture(`$cpk_${stmt.name}_${i}`); });
       // Class constructor, methods, and property initializers can reference outer variables
       if (stmt.constructor) {
-        for (const s of stmt.constructor.body) findCapturesInStatement(s, addCapture);
+        for (const s of defaultsAndBody(stmt.constructor)) findCapturesInStatement(s, addCapture);
         // Propagate constructor's own closure captures (e.g., class self-name reference)
         for (const cap of stmt.constructor.closureCaptures ?? []) addCapture(cap);
       }

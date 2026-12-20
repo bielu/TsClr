@@ -416,6 +416,8 @@ export class StatementWriter implements StatementHandler {
 
   private emitForOf(stmt: { variable: string; iterable: IRExpression; body: IRStatement; label?: string; isAwait?: boolean }): void {
     // Iterator protocol: get iterator, call .next() in a loop, check .done
+    const field = this.s.isInModuleInit && this.s.moduleVarNames.has(stmt.variable) ? stmt.variable : null;
+    if (field) stmt = { ...stmt, variable: "$item_" + this.s.w.newLabel("") };
     if (!this.s.locals.has(stmt.variable)) {
       this.s.addLocal(stmt.variable, JSV);
     }
@@ -499,6 +501,11 @@ export class StatementWriter implements StatementHandler {
       this.s.w.emit(`ldc.i4 ${slot}`);
       this.s.loadLocal(stmt.variable);
       this.s.w.emit(`callvirt instance void ${CLOSURE_ENV}::Set(int32, ${JSV})`);
+    }
+
+    if (field) {
+      this.s.loadLocal(stmt.variable);
+      this.s.w.emit(`stsfld ${JSV} ${this.s.currentModuleClass}::${sanitizeName(field)}`);
     }
 
     this.s.w.emit(`ldc.i4.1`);

@@ -4,7 +4,7 @@
  * the stored superclass variable reference.
  */
 
-import type { IRExpression, IRStatement } from "../ir/nodes";
+import type { IRExpression, IRParam, IRStatement } from "../ir/nodes";
 import { DYNAMIC, mapCall } from "../ir/nodes";
 
 /**
@@ -44,6 +44,15 @@ function superGet(home: IRExpression, key: IRExpression): IRExpression {
 /** A write to a property of the parent: a setter there runs with this as the receiver */
 function superSet(home: IRExpression, key: IRExpression, value: IRExpression): IRExpression {
   return { kind: "Call", strategy: DYNAMIC, callee: reflectMember("set"), thisArg: null, args: [home, key, value, thisRef()] };
+}
+
+/** The same rewrite for the default values of parameters */
+export function inDefaults(params: IRParam[], rewrite: (stmts: IRStatement[]) => IRStatement[]): IRParam[] {
+  return params.map(p => {
+    if (!p.defaultValue) return p;
+    const [statement] = rewrite([{ kind: "ExpressionStmt", expression: p.defaultValue }]);
+    return { ...p, defaultValue: (statement as Extract<IRStatement, { kind: "ExpressionStmt" }>).expression };
+  });
 }
 
 /** Rewrite super(args) calls to $superVar.call(this, ...args) and
