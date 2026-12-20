@@ -52,6 +52,9 @@ const GLOBAL_NAMES = new Set([
   "Promise", "Symbol", "Proxy", "Reflect", "WeakRef",
 ]);
 
+/** The local that holds the receiver of a method call while the method is read; no variable can have this name */
+const SHARED_RECEIVER = "(receiver)";
+
 export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContext {
   private operators: OperatorEmitter;
   private _skipStrictUndeclaredCheck = false;
@@ -738,88 +741,52 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       return;
     }
 
-    // Push thisArg and callee
+    // The function goes on the stack first, then the receiver, then the arguments
     const callee = call.callee;
     if (callee.kind === "PropertyAccess" || callee.kind === "ElementAccess") {
-      // Method call: obj.method(args) or obj[key](args) — obj is the thisArg
-      // Stack result: [thisArg, func] (swapped later by the fast-path caller)
-      const loadMember = () => {
-        if (callee.kind === "PropertyAccess") {
-          this.emitPropertyNameLoad(callee.property);
-          this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
-        } else {
-          this.emit(callee.index);
-          this.s.w.emit(`call ${JSV} ${JSV}::GetPropJSV(${JSV}, ${JSV})`);
-        }
-      };
-      // When thisArg === callee.object (same IR node), emit once into temp to avoid double evaluation
-      if (call.thisArg && call.thisArg !== callee.object) {
-        this.emit(call.thisArg);
+      // When thisArg === callee.object (same IR node), it is evaluated once
+      const separateThis = call.thisArg && call.thisArg !== callee.object ? call.thisArg : null;
+      // An index can hold a call of its own, so only the receiver of a named method can use the local that all calls share
+      const receiver = separateThis || callee.kind === "ElementAccess" ? "$receiver_" + this.s.w.newLabel("") : SHARED_RECEIVER;
+      if (!this.s.locals.has(receiver)) this.s.addLocal(receiver, JSV);
+      if (separateThis) {
+        this.emit(separateThis);
+        this.s.storeLocal(receiver);
         this.emit(callee.object);
-        loadMember();
       } else {
-        // Emit object ONCE into temp, use for both thisArg and method lookup
-        const tmpObj = "$mobj_" + this.s.w.newLabel("");
-        if (!this.s.locals.has(tmpObj)) this.s.addLocal(tmpObj, JSV);
         this.emit(callee.object);
-        this.s.storeLocal(tmpObj);
-        this.s.loadLocal(tmpObj); // push as thisArg
-        this.s.loadLocal(tmpObj); // push to get method from
-        loadMember();
+        this.s.w.emit(`dup`);
+        this.s.storeLocal(receiver);
       }
+      if (callee.kind === "PropertyAccess") {
+        this.emitPropertyNameLoad(callee.property);
+        this.s.w.emit(`call ${JSV} ${JSV}::GetProp(${JSV}, string)`);
+      } else {
+        this.emit(callee.index);
+        this.s.w.emit(`call ${JSV} ${JSV}::GetPropJSV(${JSV}, ${JSV})`);
+      }
+      this.s.loadLocal(receiver);
+    } else if (call.thisArg) {
+      const receiver = "$receiver_" + this.s.w.newLabel("");
+      this.s.addLocal(receiver, JSV);
+      this.emit(call.thisArg);
+      this.s.storeLocal(receiver);
+      this.emit(callee);
+      this.s.loadLocal(receiver);
     } else {
-      // Regular call: func(args) — no receiver
-      if (call.thisArg) {
-        this.emit(call.thisArg);
-      } else {
-        this.s.emitLoadUndefined();
-      }
-      this.emit(call.callee);
+      this.emit(callee);
+      this.s.emitLoadUndefined();
     }
 
-    // Build args and invoke
-    const hasSpread = call.args.some(a => a.kind === "Spread");
-
-    // Arity-specific fast path: 0-6 args without spread
-    if (!hasSpread && call.args.length <= 6) {
-      // Stack currently: [thisArg, func]
-      // We need: [func, thisArg, arg0, arg1, ...] for static call
-      const tmpFunc = "$call_func_" + this.s.w.newLabel("");
-      const tmpThis = "$call_this_" + this.s.w.newLabel("");
-      if (!this.s.locals.has(tmpFunc)) this.s.addLocal(tmpFunc, JSV);
-      if (!this.s.locals.has(tmpThis)) this.s.addLocal(tmpThis, JSV);
-
-      this.s.storeLocal(tmpFunc);
-      this.s.storeLocal(tmpThis);
-
-      this.s.loadLocal(tmpFunc);
-      this.s.loadLocal(tmpThis);
+    if (call.args.length <= 6 && !call.args.some(a => a.kind === "Spread")) {
       for (const arg of call.args) {
         this.emit(arg);
       }
-
       this.emitCallFuncN(call.args.length);
       return;
     }
 
     this.emitJSValueArray(call.args);
-
-    // Stack: [thisArg, func, argsArray]
-    const tmpArgs = "$call_args_" + this.s.w.newLabel("");
-    const tmpFunc = "$call_func_" + this.s.w.newLabel("");
-    const tmpThis = "$call_this_" + this.s.w.newLabel("");
-
-    if (!this.s.locals.has(tmpArgs)) this.s.addLocal(tmpArgs, `${JSV}[]`);
-    if (!this.s.locals.has(tmpFunc)) this.s.addLocal(tmpFunc, JSV);
-    if (!this.s.locals.has(tmpThis)) this.s.addLocal(tmpThis, JSV);
-
-    this.s.storeLocal(tmpArgs);
-    this.s.storeLocal(tmpFunc);
-    this.s.storeLocal(tmpThis);
-
-    this.s.loadLocal(tmpFunc);
-    this.s.loadLocal(tmpThis);
-    this.s.loadLocal(tmpArgs);
     this.s.w.emit(`call ${JSV} ${JSV}::CallFunc(${JSV}, ${JSV}, ${JSV}[])`);
   }
 
