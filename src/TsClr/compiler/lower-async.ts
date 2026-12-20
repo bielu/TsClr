@@ -11,6 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as ts from "typescript";
 import { cached } from "./text-cache";
+import { RUNTIME_ASYNC } from "../emit/constants";
 
 function hasAsyncOrGenerator(sourceFile: ts.SourceFile): boolean {
   const visit = (node: ts.Node): boolean => {
@@ -228,6 +229,48 @@ function runtimeHelpers({ types: t }: any): any {
   };
 }
 
+/**
+ * Leaves an async function to .NET, which suspends a method by itself (runtime async): it becomes a plain function with a
+ * directive that the emitter knows, and its awaits become calls. .NET cannot suspend inside a catch or finally block, and
+ * has nothing for generators, so functions with an await there, and `for await`, stay for Babel.
+ */
+function leaveToRuntime({ types: t }: any): any {
+  const canSuspend = (path: any): boolean => {
+    let possible = true;
+    path.get("body").traverse({
+      Function(inner: any) { inner.skip(); },
+      ForOfStatement(loop: any) { if (loop.node.await) { possible = false; loop.stop(); } },
+      AwaitExpression(awaiting: any) {
+        for (let p = awaiting; p !== path; p = p.parentPath) {
+          if (p.isCatchClause() || (p.key === "finalizer" && p.parentPath.isTryStatement())) { possible = false; awaiting.stop(); return; }
+        }
+      },
+    });
+    return possible;
+  };
+  return {
+    visitor: {
+      Program: {
+        // After block scoping, which makes functions of loop bodies and has to see what is async
+        exit(program: any) {
+          const functions: any[] = [];
+          program.traverse({ Function(path: any) { if (path.node.async && !path.node.generator && canSuspend(path)) functions.push(path); } });
+          for (const path of functions) {
+            path.traverse({
+              Function(inner: any) { inner.skip(); },
+              AwaitExpression: { exit(awaiting: any) { awaiting.replaceWith(t.callExpression(t.identifier("$runtime_await"), [awaiting.node.argument])); } },
+            });
+            path.node.async = false;
+            if (!t.isBlockStatement(path.node.body)) path.node.body = t.blockStatement([t.returnStatement(path.node.body)]);
+            path.node.expression = false;
+            path.node.body.directives.push(t.directive(t.directiveLiteral(RUNTIME_ASYNC)));
+          }
+        },
+      },
+    },
+  };
+}
+
 /** Return the rewritten source, or the original when nothing needs rewriting. */
 export function lowerAsync(fileName: string, source: string): string {
   if (/\.d\.[cm]?ts$/.test(fileName)) return source;
@@ -250,16 +293,17 @@ function rewriteVersion(): string {
 function rewrite(fileName: string, source: string, lowersFunctions: boolean): string {
   // Loaded lazily: Babel is only needed when the option is on.
   const babel = require("@babel/core");
-  const result = babel.transformSync(source, {
-    filename: fileName,
-    babelrc: false,
-    configFile: false,
-    sourceType: "unambiguous",
+  const common = { filename: fileName, babelrc: false, configFile: false, sourceType: "unambiguous" };
+  const { code } = babel.transformSync(source, {
+    ...common,
     presets: [[require.resolve("@babel/preset-typescript"), { allowDeclareFields: true }]],
-    plugins: !lowersFunctions ? [require.resolve("@babel/plugin-transform-block-scoping")] : [
-      hoistClasses,
-      tagGenerators,
-      require.resolve("@babel/plugin-transform-block-scoping"),
+    plugins: [...(lowersFunctions ? [hoistClasses, tagGenerators, leaveToRuntime] : []), require.resolve("@babel/plugin-transform-block-scoping")],
+  });
+  // What .NET cannot suspend, Babel turns into a state machine
+  if (!lowersFunctions || !hasAsyncOrGenerator(ts.createSourceFile("lowered.js", code, ts.ScriptTarget.Latest, false))) return code;
+  return babel.transformSync(code, {
+    ...common,
+    plugins: [
       // regenerator cannot rewrite these when they appear in a generator body
       require.resolve("@babel/plugin-transform-optional-chaining"),
       require.resolve("@babel/plugin-transform-nullish-coalescing-operator"),
@@ -275,6 +319,5 @@ function rewrite(fileName: string, source: string, lowersFunctions: boolean): st
       regeneratorOutsideMethods,
       runtimeHelpers,
     ],
-  });
-  return result.code;
+  }).code;
 }

@@ -6,7 +6,7 @@ namespace TsClr.Runtime.Async;
 /// Real Promise implementation backed by TaskCompletionSource.
 /// Callbacks run as microtasks on the EventLoop.
 /// </summary>
-public class JSPromise : JSObject
+public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNotifyCompletion
 {
     /// <summary>Cache the Promise prototype so Resolved/Rejected can use it.</summary>
     internal static JSObject? CachedPrototype { get; set; }
@@ -157,6 +157,10 @@ public class JSPromise : JSObject
         FlushReactions();
         Tcs.TrySetException(new JSException(reason));
     }
+
+    /// <summary>How .NET waits for this promise when a compiled async function awaits it</summary>
+    public void UnsafeOnCompleted(Action continuation) => OnSettled(continuation);
+    public void OnCompleted(Action continuation) => OnSettled(continuation);
 
     /// <summary>Queues a continuation as a microtask once this promise has settled: what await needs, without the promise then returns</summary>
     public void OnSettled(Action continuation)

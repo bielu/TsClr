@@ -31,6 +31,11 @@ export const SYS_MATH = "[System.Runtime]System.Math";
 export const SYS_STRING = "[System.Runtime]System.String";
 
 // Runtime operation helpers
+export const ASYNC_FUNCTION = "[TsClr.Runtime]TsClr.Runtime.Async.AsyncFunction";
+export const JSPROMISE = "[TsClr.Runtime]TsClr.Runtime.Async.JSPromise";
+
+/** The directive that marks a function whose body becomes a runtime async method; its awaits are calls of $runtime_await */
+export const RUNTIME_ASYNC = "$runtime async";
 export const ASYNC_HELPERS = "[TsClr.Runtime]TsClr.Runtime.Operations.AsyncHelpers";
 export const GENERATOR_HELPERS = "[TsClr.Runtime]TsClr.Runtime.Operations.GeneratorHelpers";
 export const MODULE_RESOLVER = "[TsClr.Runtime]TsClr.Runtime.ModuleResolver";

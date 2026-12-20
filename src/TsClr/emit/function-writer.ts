@@ -5,9 +5,17 @@
 
 import type { IRExpression, IRStatement, IRFunctionDecl } from "../ir/nodes";
 import { ILWriter, sanitizeName } from "./il-writer";
-import { JSV, JSRT, JSFN, CLOSURE_ENV } from "./constants";
+import { JSV, JSRT, JSFN, JSPROMISE, ASYNC_FUNCTION, RUNTIME_ASYNC, CLOSURE_ENV } from "./constants";
 import { EmitState, type FunctionHandler, mentionsArguments, referencesArguments } from "./emit-state";
 import { findCapturedVars, hasNestedFunctions } from "./closure-analysis";
+
+/** Whether lower-async.ts left this function to .NET: the directive is its first statement, or follows only "use strict" */
+function hasRuntimeAsyncDirective(fn: IRFunctionDecl): boolean {
+  return fn.body.slice(0, 3).some((s: any) => s.kind === "ExpressionStmt" && s.expression?.kind === "Literal" && s.expression.value === RUNTIME_ASYNC);
+}
+
+const TASK = "class [System.Runtime]System.Threading.Tasks.Task";
+const EXCEPTION = "class [System.Runtime]System.Exception";
 
 /** Saved parent state that must be restored after emitting a function */
 interface SavedParentState {
@@ -32,10 +40,14 @@ export class FunctionWriter implements FunctionHandler {
       this.s.sourceMap.set(fn.name, `${fn.loc.file}:${fn.loc.line}`);
     }
 
+    const isRuntimeAsync = hasRuntimeAsyncDirective(fn);
+    const wasRuntimeAsync = this.s.inRuntimeAsync;
+    this.s.inRuntimeAsync = isRuntimeAsync;
     const saved = this.saveParentState(fn);
 
     // Deferred locals: emit body first, then write header with all locals
     const { bodyLines } = this.s.emitWithDeferredBody(() => {
+      if (isRuntimeAsync) this.openRuntimeAsyncBody();
       const { hasAnyDefault, needsMappedArgs } = this.setupFunctionLocals(fn);
 
       this.emitParamExtraction(fn, hasAnyDefault, needsMappedArgs);
@@ -45,6 +57,12 @@ export class FunctionWriter implements FunctionHandler {
     });
 
     this.restoreParentState(saved);
+    this.s.inRuntimeAsync = wasRuntimeAsync;
+
+    if (isRuntimeAsync) {
+      this.emitRuntimeAsyncMethods(fn.name, bodyLines);
+      return;
+    }
 
     // Write the method with header
     const sig = `.method public hidebysig static ${JSV}\n  ${sanitizeName(fn.name)}(${JSV} 'thisArg', ${JSV}[] 'args') cil managed`;
@@ -76,6 +94,55 @@ export class FunctionWriter implements FunctionHandler {
     if (hasTypedParams) {
       this.emitTypedVariant(fn);
     }
+  }
+
+  /**
+   * An async function is two methods: the body, which .NET suspends and resumes (`cil managed async`, .NET 11) and which
+   * settles the promise at its end, and the function itself, which returns that promise at the first await. The body gets
+   * the promise and does not return its value as a task, because .NET resumes a method that awaits a task through the
+   * synchronization context, which can take a tick more than JavaScript does.
+   */
+  private emitRuntimeAsyncMethods(name: string, bodyLines: string[]): void {
+    const body = sanitizeName(name + "$body");
+    const parameters = `${JSV} 'thisArg', ${JSV}[] 'args'`;
+    this.s.emitMethodWithBody(`.method public hidebysig static ${TASK}\n  ${body}(${parameters}, class ${JSPROMISE} 'promise') cil managed async`, bodyLines);
+    for (const line of [
+      `.method public hidebysig static ${JSV}`, `  ${sanitizeName(name)}(${parameters}) cil managed`, "{", "  .maxstack 4", `  .locals init (class ${JSPROMISE} V_0)`,
+      `  newobj instance void ${JSPROMISE}::.ctor()`, "  stloc.0", "  ldarg.0", "  ldarg.1", "  ldloc.0",
+      `  call ${TASK} ${this.s.currentModuleClass}::${body}(${JSV}, ${JSV}[], class ${JSPROMISE})`, "  pop",
+      "  ldloc.0", `  call ${JSV} ${JSV}::FromObject(class [TsClr.Runtime]TsClr.Runtime.CilBinding.JSObject)`, "  ret", "}", "",
+    ]) this.s.w.emit(line);
+  }
+
+  /** The whole body of a runtime async method is in a try, opened before the parameters, whose defaults can throw too */
+  private openRuntimeAsyncBody(): void {
+    this.s.w.emit(".try");
+    this.s.w.emit("{");
+  }
+
+  /** After the body: settle the promise with what it returned or threw */
+  private closeRuntimeAsyncBody(returnLabel: string): void {
+    const failed = this.s.w.newLabel("ASYNC_FAILED");
+    this.s.addLocal("$failure", EXCEPTION);
+    this.s.emitLoadUndefined();
+    this.s.storeLocal("$retval");
+    this.s.w.emit(`leave ${returnLabel}`);
+    this.s.w.emit("}");
+    this.s.w.emit(`catch ${EXCEPTION}`);
+    this.s.w.emit("{");
+    this.s.storeLocal("$failure");
+    this.s.w.emit(`leave ${failed}`);
+    this.s.w.emit("}");
+    this.s.w.emit(`${returnLabel}:`);
+    this.s.w.emit("ldarg.2");
+    this.s.loadLocal("$retval");
+    this.s.w.emit(`callvirt instance void ${JSPROMISE}::Resolve(${JSV})`);
+    this.s.w.emit("ret");
+    this.s.w.emit(`${failed}:`);
+    this.s.w.emit("ldarg.2");
+    this.s.loadLocal("$failure");
+    this.s.w.emit(`call void ${ASYNC_FUNCTION}::Fail(class ${JSPROMISE}, ${EXCEPTION})`);
+    this.s.w.emit("ret");
   }
 
   // === Private helpers for emitModuleFunction ===
@@ -394,6 +461,12 @@ export class FunctionWriter implements FunctionHandler {
       // Reset try/return state for this function
       this.s.tryDepth = 0;
       this.s.returnLabel = null;
+      const asyncReturn = this.s.inRuntimeAsync ? this.s.w.newLabel("ASYNC_RETURN") : null;
+      if (asyncReturn) {
+        this.s.tryDepth = 1;
+        this.s.returnLabel = asyncReturn;
+        this.s.addLocal("$retval", JSV);
+      }
 
       // Hoist function declarations (JS semantics: function declarations are available at top of scope)
       // Deduplicate: only emit the last declaration for each name (redeclaration semantics)
@@ -418,6 +491,11 @@ export class FunctionWriter implements FunctionHandler {
       }
       for (const stmt of fn.body) {
         if (stmt.kind !== "FunctionDecl") this.s.statements.emit(stmt);
+      }
+
+      if (asyncReturn) {
+        this.closeRuntimeAsyncBody(asyncReturn);
+        return;
       }
 
       // If any return inside a try/catch used leave, emit the return label

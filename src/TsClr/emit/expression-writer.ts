@@ -6,7 +6,7 @@
 import type { IRExpression, IRParam, IRFunctionDecl, IRStatement } from "../ir/nodes";
 import { DYNAMIC } from "../ir/nodes";
 import { ILWriter, escapeILString, sanitizeName } from "./il-writer";
-import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, GENERATOR_HELPERS, MODULE_RESOLVER } from "./constants";
+import { JSV, JSOBJ, JSARR, JSSTR, JSRT, REALM, FUNC3, CLOSURE_ENV, INLINE_CACHE, SYS_MATH, SYS_STRING, JSBIGINT, JSFN, ASYNC_HELPERS, ASYNC_FUNCTION, JSPROMISE, GENERATOR_HELPERS, MODULE_RESOLVER } from "./constants";
 import { EmitState, type ExpressionHandler, expectedArgumentCount } from "./emit-state";
 import type { ExpressionEmitContext } from "./expression-emit-context";
 import { OperatorEmitter } from "./expressions/operator-emitter";
@@ -466,6 +466,15 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.s.w.emit(`call string ${JSV}::ToStr(${JSV})`);
         this.s.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSReferenceError::.ctor(string)`);
         this.s.w.emit(`throw`);
+      },
+      // await in a function whose body .NET suspends itself (compiler/lower-async.ts, emit/function-writer.ts)
+      "$runtime_await": () => {
+        if (!this.s.inRuntimeAsync) throw new Error(`await outside a runtime async function (in ${this.s.currentFunctionName})`);
+        this.emit(call.args[0]);
+        this.s.w.emit(`call class ${JSPROMISE} ${ASYNC_FUNCTION}::ToAwait(${JSV})`);
+        this.s.w.emit(`dup`);
+        this.s.w.emit(`call void [System.Runtime]System.Runtime.CompilerServices.AsyncHelpers::UnsafeAwaitAwaiter<class ${JSPROMISE}>(!!0)`);
+        this.s.w.emit(`call ${JSV} ${ASYNC_FUNCTION}::Result(class ${JSPROMISE})`);
       },
       "$runtime_awaitSync": () => {
         this.emit(call.args[0]);

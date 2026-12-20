@@ -44,6 +44,8 @@ export class EmitState {
   allowFloat64Promotion = false;
   /** Set to true for async/generator functions to disable float64 promotion */
   disableFloat64Promotion = false;
+  /** Whether the method being written is one that .NET suspends at an await */
+  inRuntimeAsync = false;
 
   // === Parameter / Arguments State ===
   /** Parameter name → index mapping for mapped arguments sync (non-strict only) */
