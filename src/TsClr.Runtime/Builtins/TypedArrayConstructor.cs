@@ -171,6 +171,7 @@ public partial class TypedArrayConstructor : ICreatePrototype
         bytes = default;
         if (GetData(value) is { } data) bytes = new(data.Buffer, data.ByteOffset, data.Length * data.BytesPerElement);
         else if (value.IsObject && ArrayBuffer.HasBuffer(value.AsObject())) bytes = new(ArrayBuffer.GetBuffer(value.AsObject()));
+        else if (value.IsObject && value.AsObject() is DataView view) bytes = new(view.Buffer, view.Offset, (int)view.ByteLength);
         else return false;
         return true;
     }

@@ -64,9 +64,8 @@ public static class Crypto
     public static JSValue Hash(JSValue[] args)
     {
         var algorithm = args.Length > 0 ? args[0].ToStringJS() : "sha256";
-        var data = args.Length > 1 ? args[1].ToStringJS() : "";
         var encoding = args.Length > 2 ? args[2].ToStringJS() : "hex";
-        return new CryptoHash(algorithm).Update(data).Digest(encoding);
+        return new CryptoHash(algorithm).Update(args.Length > 1 ? [args[1]] : []).Digest(encoding);
     }
 
     public static JSValue GetHashes()
@@ -163,23 +162,25 @@ public class CryptoHash : JSObject
 
     internal CryptoHash(string algorithm) => _algorithm = algorithm;
 
-    public CryptoHash Update(string input)
+    /// <summary>Text in an encoding (UTF-8 if none is given), or bytes: a Buffer or any other view of them</summary>
+    public CryptoHash Update(JSValue[] args)
     {
-        _data.AddRange(System.Text.Encoding.UTF8.GetBytes(input));
+        _data.AddRange(CryptoCipher.GetInputBytes(args));
         return this;
     }
 
     public JSValue Digest(string encoding = "hex")
     {
-        using var hasher = _algorithm.ToLowerInvariant() switch
+        // The one-shot functions: an object of the platform's hash for each digest costs more than a short hash
+        var data = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_data);
+        var hashBytes = _algorithm.ToLowerInvariant() switch
         {
-            "md5" => (HashAlgorithm)MD5.Create(),
-            "sha1" => SHA1.Create(),
-            "sha384" => SHA384.Create(),
-            "sha512" => SHA512.Create(),
-            _ => SHA256.Create()
+            "md5" => MD5.HashData(data),
+            "sha1" => SHA1.HashData(data),
+            "sha384" => SHA384.HashData(data),
+            "sha512" => SHA512.HashData(data),
+            _ => SHA256.HashData(data)
         };
-        var hashBytes = hasher.ComputeHash(_data.ToArray());
 
         return encoding switch
         {
@@ -199,9 +200,9 @@ public class CryptoHmac : JSObject
 
     internal CryptoHmac(string algorithm, byte[] key) { _algorithm = algorithm; _key = key; }
 
-    public CryptoHmac Update(string input)
+    public CryptoHmac Update(JSValue[] args)
     {
-        _data.AddRange(System.Text.Encoding.UTF8.GetBytes(input));
+        _data.AddRange(CryptoCipher.GetInputBytes(args));
         return this;
     }
 
@@ -279,7 +280,7 @@ public class CryptoCipher : JSObject
     }
 
     [JSIgnore]
-    private static byte[] GetInputBytes(JSValue[] args)
+    internal static byte[] GetInputBytes(JSValue[] args)
     {
         if (args.Length == 0) return [];
         var val = args[0];
