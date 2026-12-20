@@ -418,6 +418,11 @@ export class LocalClassEmitter {
 
     if (cls.staticProperties && cls.staticProperties.length > 0) {
       for (const sp of cls.staticProperties) {
+        if (sp.isBlock) {
+          this.s.expressions.emit(sp.init!);
+          this.s.w.emit(`pop`);
+          continue;
+        }
         this.s.loadLocal(cls.name);
         const precomputedKey = staticComputedKeyLocals?.get(sp);
         if (sp.isComputed && sp.computedKey) {

@@ -24,7 +24,7 @@ export const {
   isNamespaceImport, isNewExpression, isNoSubstitutionTemplateLiteral, isNonNullExpression, isNumericLiteral,
   isObjectBindingPattern, isObjectLiteralExpression, isOptionalChain, isParenthesizedExpression,
   isPostfixUnaryExpression, isPrefixUnaryExpression, isPrivateIdentifier, isPropertyAccessExpression,
-  isPropertyAssignment, isPropertyDeclaration, isRegularExpressionLiteral, isReturnStatement, isSatisfiesExpression,
+  isClassStaticBlockDeclaration, isPropertyAssignment, isPropertyDeclaration, isRegularExpressionLiteral, isReturnStatement, isSatisfiesExpression,
   isSetAccessorDeclaration, isShorthandPropertyAssignment, isSpreadAssignment, isSpreadElement, isStringLiteral,
   isSwitchStatement, isTaggedTemplateExpression, isTemplateExpression, isThrowStatement, isTryStatement,
   isTypeAliasDeclaration, isTypeOfExpression, isVariableDeclaration, isVariableDeclarationList, isVariableStatement,

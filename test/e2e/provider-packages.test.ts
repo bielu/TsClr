@@ -234,10 +234,65 @@ import { once } from "node:events";
   const same = server.listen(0, "127.0.0.1", () => console.log("callback", same === server));
   await once(server, "listening");
   console.log(await (await fetch("http://127.0.0.1:" + server.address().port + "/a")).text());
+  const hangs = createServer(() => {}).listen(0, "127.0.0.1");
+  await once(hangs, "listening");
+  const unanswered = fetch("http://127.0.0.1:" + hangs.address().port).then(() => "ended", () => "ended");
+  await new Promise(r => setTimeout(r, 200));
+  hangs.closeAllConnections();
+  console.log(await unanswered);
+  hangs.close();
+  await once(hangs, "close");
+  console.log("closed");
+  hangs.close((error: any) => console.log(error.message));
   server.close(() => process.exit(0));
 })();
 `, "test.ts", {}, { lowerAsync: true });
-    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["callback true", "late /a"]);
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["callback true", "late /a", "ended", "closed", "Server is not running."]);
+  });
+
+  it("for await over a readable stream and over a request", async () => {
+    const out = await compileAndRun(`
+import { Readable } from "node:stream";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { spawn } from "node:child_process";
+(async () => {
+  for await (const chunk of Readable.from(["a", "b"])) console.log(chunk);
+  let text = "";
+  for await (const chunk of spawn("echo", ["from a process"]).stdout) text += chunk;
+  console.log(text.trim());
+  const server = createServer(async (req: any, res: any) => { let body = ""; for await (const chunk of req) body += chunk; res.end(body + "!"); });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + server.address().port;
+  console.log(await (await fetch(url, { method: "POST", body: "sent" })).text(), await (await fetch(url)).text());
+  server.close(() => process.exit(0));
+})();
+`, "test.ts", {}, { lowerAsync: true });
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["a", "b", "from a process", "sent! !"]);
+  });
+
+  it("static blocks of classes run, in order with the static fields", async () => {
+    const out = await compileAndRun(`
+let write: any;
+const log: string[] = [];
+class Base { static tag = "base"; static hello() { return "hello " + this.tag; } }
+class P extends Base {
+  static #secret = 3;
+  static a = log.push("a");
+  static { this.tag = "p"; log.push("block " + P.a + super.hello()); write = (i: any, v: any) => { i.v = v + P.#secret; }; }
+  static b = log.push("b");
+  v = 0;
+}
+const p = new P(); write(p, 4);
+console.log(p.v, log.join("|"), Object.keys(P).join());
+function local(x: number) {
+  const C = class { static y = 1; static { const z = x + 1; for (const k of [1, 2]) this.y += k * z; } };
+  return C.y;
+}
+console.log(local(1), local(2));
+`);
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["7 a|block 1hello p|b a,tag,b", "7 10"]);
   });
 
   it("import() of a module that Node has", async () => {
@@ -267,9 +322,11 @@ console.log(event.type, event.data.a, event.lastEventId, event instanceof Event)
   console.log(request.url, request.method, request.headers.get("a"), request.signal.aborted, await request.clone().text(), (await request.arrayBuffer()).byteLength, request.bodyUsed);
   const copy = new Request(new Request("http://a.b/x", { headers: { q: "1" } }), { method: "PUT" });
   console.log(copy.url, copy.method, copy.headers.get("q"), copy.body);
+  const json = Response.json({ a: undefined, b: new Date(0) }, { status: 201, headers: { q: "1" } });
+  console.log(json.status, json.headers.get("content-type"), json.headers.get("q"), await json.text());
 })();
 `, "test.ts", {}, { lowerAsync: true });
-    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["http://a.b/c POST 1 false h\u00e9 3 true", "http://a.b/x PUT 1 null"]);
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["http://a.b/c POST 1 false h\u00e9 3 true", "http://a.b/x PUT 1 null", '201 application/json 1 {"b":"1970-01-01T00:00:00.000Z"}']);
   });
 
   it("a [ in a character class, and classes without characters", async () => {

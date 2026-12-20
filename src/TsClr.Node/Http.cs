@@ -224,6 +224,7 @@ public class HttpServer : EventEmitter
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
     private bool _listening;
+    private readonly HashSet<HttpListenerContext> _open = []; // requests that are not answered yet
 
     internal HttpServer(JSValue handler)
     {
@@ -299,15 +300,32 @@ public class HttpServer : EventEmitter
         return obj;
     }
 
+    /// <summary>Drops the requests that are still being answered</summary>
+    public void CloseAllConnections()
+    {
+        foreach (var request in _open.ToArray()) request.Response.Abort();
+        _open.Clear();
+    }
+
+    /// <summary>HttpListener closes connections without a request itself</summary>
+    public void CloseIdleConnections() { }
+
     public void Close(JSValue[] args)
     {
+        if (!_listening)
+        {
+            if (args.Length > 0 && args[0].IsCallable) args[0].Call(JSValue.Undefined, [Fs.CreateNodeError(new InvalidOperationException("Server is not running."))]);
+            return;
+        }
         _cts?.Cancel();
         _listener?.Stop();
         _listening = false;
         EventLoop.Current?.Unref();
         var callback = args.Length > 0 ? args[0] : JSValue.Undefined;
-        if (callback.IsCallable) callback.Call(JSValue.Undefined);
-        Emit([JSValue.FromString("close")]);
+        if (callback.IsCallable) Once("close", callback);
+        // After close() has returned, for once(server, "close")
+        if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(() => Emit([JSValue.FromString("close")]));
+        else Emit([JSValue.FromString("close")]);
     }
 
     private async Task ProcessRequestsAsync(CancellationToken ct)
@@ -332,6 +350,12 @@ public class HttpServer : EventEmitter
     {
         var req = new IncomingMessage(ctx.Request);
         var res = new ServerResponse(ctx.Response);
+        _open.Add(ctx);
+        res.On("close", JSValue.FromObject(new JSNativeFunction((_, _) =>
+        {
+            _open.Remove(ctx);
+            return JSValue.Undefined;
+        })));
 
         // Call the request handler
         if (_requestHandler.IsCallable)
@@ -577,6 +601,15 @@ public class ServerResponse : NodeWritable
         return null;
     }
 
+    /// <summary>Drops the connection instead of finishing the response</summary>
+    public new void Destroy(JSValue[] args)
+    {
+        if (_gone) return;
+        _gone = true;
+        _response.Abort();
+        Emit([JSValue.FromString("close")]);
+    }
+
     /// <summary>write(chunk[, encoding][, callback]) — streams directly to output</summary>
     public JSValue Write(JSValue[] args)
     {
@@ -618,6 +651,7 @@ public class ServerResponse : NodeWritable
             FlushHeaders();
         }
 
+        if (_gone) return JSValue.Undefined;
         try { _response.Close(); }
         catch (Exception e) when (e is IOException or HttpListenerException or ObjectDisposedException) { _gone = true; }
 

@@ -8,7 +8,7 @@ import type { IRStatement, IRClassMethod, IRClassProperty, IRFunctionDecl, IRExp
 import type { LoweringContext } from "./lowerer";
 import { DYNAMIC } from "./lowerer";
 import { manglePropertyName } from "./expressions/access";
-import { rewriteStaticInitializer } from "../emit/super-rewriter";
+import { rewriteStaticInitializer, rewriteSuperStaticAccess } from "../emit/super-rewriter";
 import { wrapFunctionBody } from "./async-helpers";
 
 export interface LowerClassMembersResult {
@@ -129,6 +129,12 @@ export function lowerClassMembers(
         computedKey: isComp ? ctx.lowerExpression((member.name as ts.ComputedPropertyName).expression) : null,
       };
       if (isStatic) staticProperties.push(prop); else properties.push(prop);
+    } else if (ts.isClassStaticBlockDeclaration(member)) {
+      const block: IRExpression = {
+        kind: "Function", name: null, params: [], body: ctx.lowerStatements(member.body.statements),
+        isArrow: true, isGenerator: false, isAsync: false, closureCaptures: [], strategy: DYNAMIC,
+      };
+      staticProperties.push({ name: "", isBlock: true, isComputed: false, init: { kind: "Call", callee: block, args: [], thisArg: null, strategy: DYNAMIC } });
     }
   }
 
@@ -137,7 +143,13 @@ export function lowerClassMembers(
 
 /** Static fields in terms of the class: `this` and `super` mean it and its parent there, as in a static method */
 export function withStaticThis(fields: IRClassProperty[], className: string): IRClassProperty[] {
-  return fields.map(field => field.init ? { ...field, init: rewriteStaticInitializer(field.init, className) } : field);
+  return fields.map(field => {
+    if (!field.init) return field;
+    let init = field.init;
+    if (field.isBlock && init.kind === "Call" && init.callee.kind === "Function")
+      init = { ...init, callee: { ...init.callee, body: rewriteSuperStaticAccess(init.callee.body, className) } };
+    return { ...field, init: rewriteStaticInitializer(init, className) };
+  });
 }
 
 /**

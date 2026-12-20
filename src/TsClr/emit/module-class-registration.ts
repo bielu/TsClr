@@ -193,6 +193,11 @@ export class ModuleClassRegistration {
   private emitStaticProperties(stmt: IRClassDecl, className: string): void {
     if (!stmt.staticProperties || stmt.staticProperties.length === 0) return;
     for (const sp of stmt.staticProperties) {
+      if (sp.isBlock) {
+        this.s.expressions.emit(sp.init!);
+        this.s.w.emit(`pop`);
+        continue;
+      }
       this.s.w.emit(`ldsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);
       if (sp.isComputed && sp.computedKey) {
         this.s.expressions.emit(sp.computedKey);

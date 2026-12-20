@@ -26,6 +26,8 @@ public class NodeReadable : EventEmitter
     private bool _destroyed;
     private string _encoding = "utf-8";
 
+    public NodeReadable() => DefineMethod(JSSymbol.AsyncIterator.PropertyKey, (_, _) => JSValue.FromObject(ReadableIterator.Of(this)), 0);
+
     public bool Readable => !_ended && !_destroyed;
     public bool ReadableEnded => _ended;
     public bool ReadableFlowing => _flowing;

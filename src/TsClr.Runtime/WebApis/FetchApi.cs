@@ -388,15 +388,12 @@ public class FetchResponse : FetchBody
     [JSExport("json")]
     public static FetchResponse JsonFactory(JSValue[] args)
     {
-        var data = args.Length > 0 ? args[0] : JSValue.Undefined;
-        var init = args.Length > 1 && args[1].Type == JSType.Object ? args[1].AsObject() : null;
-        var jsonStr = Stringify(data);
-        var bodyBytes = Encoding.UTF8.GetBytes(jsonStr);
-        var status = init != null ? (int)init.TsClrGet("status").ToNumber() : 200;
-        if (status == 0) status = 200;
-        var resp = new FetchResponse(bodyBytes, status, "", status is >= 200 and < 300, "");
-        resp.Headers.Set("content-type", "application/json");
-        return resp;
+        var text = Globals.Json.StringifyExport([args.Length > 0 ? args[0] : JSValue.Undefined]);
+        if (text.IsUndefined) throw new JSTypeError("Value is not JSON serializable");
+        var response = new FetchResponse([text, args.Length > 1 ? args[1] : JSValue.Undefined]);
+        var given = args.Length > 1 && args[1].IsObject ? new FetchHeaders([args[1].TsClrGet("headers")]) : null;
+        if (given?.Has("content-type") != true) response.Headers.Set("content-type", "application/json");
+        return response;
     }
 
     // Response.redirect(url, status?) — static factory
@@ -409,32 +406,4 @@ public class FetchResponse : FetchBody
         resp.Headers.Set("location", url);
         return resp;
     }
-
-    private static string Stringify(JSValue value)
-    {
-        if (value.IsNullOrUndefined) return "null";
-        if (value.Type == JSType.String) return $"\"{Escape(value.ToStringJS())}\"";
-        if (value.Type is JSType.Number or JSType.Boolean) return value.ToStringJS();
-        if (value.AsArray() is { } arr)
-        {
-            var items = new List<string>();
-            for (var i = 0; i < arr.ArrayLength; i++) items.Add(Stringify(arr.GetIndex(i)));
-            return "[" + string.Join(",", items) + "]";
-        }
-        if (value.Type == JSType.Object)
-        {
-            var obj = value.AsObject();
-            var entries = new List<string>();
-            foreach (var key in obj.OwnPropertyKeys())
-            {
-                var desc = obj.GetOwnPropertyDescriptor(key);
-                if (desc is { Enumerable: true }) entries.Add($"\"{Escape(key)}\":{Stringify(desc.Value ?? JSValue.Undefined)}");
-            }
-            return "{" + string.Join(",", entries) + "}";
-        }
-        return "null";
-    }
-
-    private static string Escape(string s) =>
-        s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t");
 }

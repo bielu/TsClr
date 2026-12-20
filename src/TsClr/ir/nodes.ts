@@ -155,6 +155,8 @@ export interface IRClassProperty {
   init: IRExpression | null;
   isComputed: boolean;
   computedKey?: IRExpression | null;
+  /** A `static { }` block among the static fields: init calls it, and its value is dropped */
+  isBlock?: boolean;
 }
 
 export interface IRExpressionStmt {
