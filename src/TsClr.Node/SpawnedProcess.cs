@@ -73,7 +73,9 @@ public class SpawnedProcess : EventEmitter
         var open = 1;
         void Ended()
         {
-            if (--open == 0) Emit([JSValue.FromString("close"), ExitCode, SignalCode]);
+            if (--open > 0) return;
+            Emit([JSValue.FromString("close"), ExitCode, SignalCode]);
+            Unref(); // not at the exit: the output may arrive after it
         }
         foreach (var stream in new[] { output, error })
         {
@@ -98,7 +100,6 @@ public class SpawnedProcess : EventEmitter
                 SignalCode = signal == null ? JSValue.Null : JSValue.FromString(signal);
                 Emit([JSValue.FromString("exit"), ExitCode, SignalCode]);
                 Ended();
-                Unref();
             });
         });
     }

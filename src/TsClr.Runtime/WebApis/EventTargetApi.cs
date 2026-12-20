@@ -172,7 +172,9 @@ public class EventTargetBinding : JSObject
                 Invoke(listener.Callback, self, evt);
             }
         }
-        // the handler property (onabort); a browser orders it by when it was set, here it comes last
+        // The handler property of a signal (onabort); a browser orders it by when it was set, here it comes last.
+        // Other classes that have such properties call them themselves.
+        if (this is not AbortSignal) return;
         var handler = TsClrGet("on" + type);
         if (handler.IsCallable && !stopped()) Invoke(handler, self, evt);
     }

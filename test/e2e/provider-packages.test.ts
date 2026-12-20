@@ -295,6 +295,30 @@ console.log(local(1), local(2));
     expect(out.trim().split("\n").map(l => l.trim())).toEqual(["7 a|block 1hello p|b a,tag,b", "7 10"]);
   });
 
+  it("URLs of other schemes, URL.canParse and URL.parse", async () => {
+    const out = await compileAndRun(`
+for (const u of ["test://item", "test://item?b#c", "http://a.b"]) { const x = new URL(u); console.log(x.href, x.pathname, x.origin); }
+console.log(URL.canParse("http://a"), URL.canParse("nope"), URL.canParse("/x", "http://a"), URL.parse("nope"), URL.parse("/x", "http://a").href);
+`);
+    expect(out.trim().split("\n").map(l => l.trim())).toEqual(["test://item  null", "test://item?b#c  null", "http://a.b/ / http://a.b", "true false true null http://a/x"]);
+  });
+
+  it("the functions of Buffer can be listed", async () => {
+    const out = await compileAndRun(`const keys: string[] = []; for (const key in Buffer) keys.push(key); console.log(["isBuffer", "from", "alloc"].every(k => keys.includes(k)), keys.includes("prototype"));`);
+    expect(out.trim()).toBe("true false");
+  });
+
+  it("an EventTarget leaves onerror to the class that has it", async () => {
+    const out = await compileAndRun(`
+class Source extends EventTarget { calls = 0; onerror: any = null; fail() { const e = new Event("error"); this.onerror?.(e); this.dispatchEvent(e); } }
+const source = new Source();
+source.onerror = () => { source.calls++; };
+source.fail();
+console.log(source.calls);
+`);
+    expect(out.trim()).toBe("1");
+  });
+
   it("import() of a module that Node has", async () => {
     const out = await compileAndRun(`
 (async () => { const { join } = await import("node:path"); console.log(join("a", "b")); })();

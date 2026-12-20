@@ -19,6 +19,11 @@ public class NodeInstaller : IModuleProvider
         // A Buffer is a Uint8Array
         realm.GlobalObject.TsClrGet("Buffer").TsClrGet("prototype").AsObject()
             .SetPrototype(realm.GlobalObject.TsClrGet("Uint8Array").TsClrGet("prototype"));
+        // Its functions are enumerable, unlike those of a class: safer-buffer copies them with for…in
+        var buffer = realm.GlobalObject.TsClrGet("Buffer").AsObject();
+        foreach (var name in buffer.OwnPropertyKeys().ToArray())
+            if (buffer.TsClrGet(name) is { IsCallable: true } function && name != "prototype")
+                buffer.DefineOwnProperty(name, PropertyDescriptor.Data(function, writable: true, enumerable: true, configurable: true));
         JSBindingRegistry.Install(realm, typeof(IncomingMessage));
         JSBindingRegistry.Install(realm, typeof(ServerResponse));
         // Auto-discover [JSExport(Module = "...")] classes and register as modules

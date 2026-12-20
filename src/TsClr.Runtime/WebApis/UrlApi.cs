@@ -27,9 +27,37 @@ public class UrlBinding : JSObject
         }
     }
 
+    public static bool CanParse(JSValue[] args) => !Parse(args).IsNull;
+
+    /// <summary>The URL, or null if it is not valid</summary>
+    public static JSValue Parse(JSValue[] args)
+    {
+        try { return JSValue.FromObject(new UrlBinding(args)); }
+        catch (JSTypeError) { return JSValue.Null; }
+    }
+
+    /// <summary>The schemes of the web: they always have a path, and an origin</summary>
+    private bool IsSpecial => _uri.Scheme is "http" or "https" or "ws" or "wss" or "ftp";
+
+    /// <summary>scheme://host of another scheme has no path, where .NET says "/"</summary>
+    private bool HasEmptyPath
+    {
+        get
+        {
+            if (IsSpecial || _uri.AbsolutePath != "/") return false;
+            var start = _uri.OriginalString.IndexOf("://", StringComparison.Ordinal);
+            return start >= 0 && !_uri.OriginalString[(start + 3)..].Split('?', '#')[0].Contains('/');
+        }
+    }
+
     public string Href
     {
-        get => _uri.AbsoluteUri;
+        get
+        {
+            if (!HasEmptyPath) return _uri.AbsoluteUri;
+            var user = _uri.UserInfo.Length > 0 ? _uri.UserInfo + "@" : "";
+            return $"{_uri.Scheme}://{user}{Host}{_uri.Query}{_uri.Fragment}";
+        }
         set
         {
             if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) throw new JSTypeError("Invalid URL");
@@ -51,7 +79,7 @@ public class UrlBinding : JSObject
     }
     public string Hostname { get => _uri.Host; set => Change(host: value); }
     public string Port { get => _uri.IsDefaultPort ? "" : _uri.Port.ToString(); set => Change(port: value); }
-    public string Pathname { get => _uri.AbsolutePath; set => Change(path: value.Replace("?", "%3F").Replace("#", "%23")); }
+    public string Pathname { get => HasEmptyPath ? "" : _uri.AbsolutePath; set => Change(path: value.Replace("?", "%3F").Replace("#", "%23")); }
     public string Search
     {
         get => _uri.Query.Length > 1 ? _uri.Query : "";
@@ -62,7 +90,7 @@ public class UrlBinding : JSObject
         }
     }
     public string Hash { get => _uri.Fragment.Length > 1 ? _uri.Fragment : ""; set => Change(hash: value); }
-    public string Origin => $"{_uri.Scheme}://{Host}";
+    public string Origin => IsSpecial ? $"{_uri.Scheme}://{Host}" : "null";
     // As they are in the URL, so percent-encoded
     public string Username { get => _uri.UserInfo.Split(':')[0]; set => Change(user: Uri.EscapeDataString(value)); }
     public string Password { get => _uri.UserInfo.Split(':', 2) is [_, var password] ? password : ""; set => Change(password: Uri.EscapeDataString(value)); }
@@ -83,7 +111,7 @@ public class UrlBinding : JSObject
         if (hash.StartsWith('#')) hash = hash[1..];
         var credentials = password.Length > 0 ? $"{user}:{password}@" : user.Length > 0 ? $"{user}@" : "";
         var text = $"{scheme ?? _uri.Scheme}://{credentials}{host ?? _uri.Host}{(port.Length > 0 ? ":" + port : "")}"
-            + $"{(path.StartsWith('/') ? path : "/" + path)}{(query.Length > 0 ? "?" + query : "")}{(hash.Length > 0 ? "#" + hash : "")}";
+            + $"{(path.StartsWith('/') || (path.Length == 0 && !IsSpecial) ? path : "/" + path)}{(query.Length > 0 ? "?" + query : "")}{(hash.Length > 0 ? "#" + hash : "")}";
         if (Uri.TryCreate(text, UriKind.Absolute, out var uri)) _uri = uri;
     }
 
