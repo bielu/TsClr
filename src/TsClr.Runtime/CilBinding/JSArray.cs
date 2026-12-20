@@ -68,15 +68,8 @@ public class JSArray : JSObject
             return _elements[(int)index];
         }
 
-        // Check own properties (methods installed by runtime)
-        var desc = GetOwnPropertyDescriptor(key);
-        if (desc != null)
-        {
-            return desc.Value ?? JSValue.Undefined;
-        }
-
-        // Prototype
-        return Prototype?.TsClrGet(key) ?? JSValue.Undefined;
+        // Its other properties, and those of its prototypes: a getter gets the array as this
+        return GetWithReceiver(key, JSValue.FromObject(this));
     }
 
     public override bool TsClrSet(JSValue propertyKey, JSValue value)

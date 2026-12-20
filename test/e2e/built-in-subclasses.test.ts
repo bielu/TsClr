@@ -97,4 +97,20 @@ promise ctor 6 1
 promise reject no`.split("\n").sort());
     }, 120000);
   }
+
+  it("are arrays, with getters that see the array", async () => {
+    const out = await compileAndRun(`
+class L extends Array { constructor(...a: any[]) { super(...a); } get last() { return this[this.length - 1]; } }
+class M extends Array { total = 5; }
+const l: any = new L(); l.push(4, 5); console.log(l.length, l[1], String(l[2]), l.last, Array.isArray(l), l instanceof L, JSON.stringify(l));
+const m: any = new M(); m.push(1); m[2] = 3; console.log(m.length, m.total, m.join("-"), [...m].length, m instanceof Array);
+for (const x of l) console.log(x); l.length = 1; console.log(l.length, l.last);
+export {};
+`);
+    expect(out.trim()).toBe(`2 5 undefined 5 true true [4,5]
+3 5 1--3 3 true
+4
+5
+1 4`);
+  }, 120000);
 });
