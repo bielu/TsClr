@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Builtins;
@@ -9,6 +10,12 @@ public partial class TypedArrayConstructor : ICreatePrototype
 {
     private const string SlotName = "[[TypedArrayData]]";
 
+    internal enum Kind : byte
+    {
+        Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float16Array, Float32Array, Float64Array,
+        BigInt64Array, BigUint64Array, // the last two, see IsBig
+    }
+
     internal class TypedArrayData(byte[] buffer, int byteOffset, int length, int bytesPerElement, string typeName)
     {
         public byte[] Buffer = buffer;
@@ -16,8 +23,10 @@ public partial class TypedArrayConstructor : ICreatePrototype
         public int Length = length;
         public int BytesPerElement = bytesPerElement;
         public string TypeName = typeName;
+        /// <summary>The type by a number: an element is read far more often than an array is made</summary>
+        public readonly Kind Type = Enum.Parse<Kind>(typeName);
         /// <summary>Elements of the 64-bit integer arrays are BigInts; a double cannot hold them</summary>
-        public bool IsBig => TypeName is "BigInt64Array" or "BigUint64Array";
+        public bool IsBig => Type >= Kind.BigInt64Array;
     }
 
     public static void Register(Environment.Realm realm)
@@ -571,75 +580,38 @@ public partial class TypedArrayConstructor : ICreatePrototype
 
     internal static double GetElement(TypedArrayData data, int index)
     {
-        var byteIdx = data.ByteOffset + index * data.BytesPerElement;
-        return data.TypeName switch
+        var at = data.Buffer.AsSpan(data.ByteOffset + index * data.BytesPerElement);
+        return data.Type switch
         {
-            "Int8Array" => (sbyte)data.Buffer[byteIdx],
-            "Uint8Array" or "Uint8ClampedArray" => data.Buffer[byteIdx],
-            "Float16Array" => (double)BitConverter.ToHalf(data.Buffer, byteIdx),
-            "Int16Array" => BitConverter.ToInt16(data.Buffer, byteIdx),
-            "Uint16Array" => BitConverter.ToUInt16(data.Buffer, byteIdx),
-            "Int32Array" => BitConverter.ToInt32(data.Buffer, byteIdx),
-            "Uint32Array" => BitConverter.ToUInt32(data.Buffer, byteIdx),
-            "Float32Array" => BitConverter.ToSingle(data.Buffer, byteIdx),
-            "Float64Array" => BitConverter.ToDouble(data.Buffer, byteIdx),
-            "BigInt64Array" => BitConverter.ToInt64(data.Buffer, byteIdx),
-            "BigUint64Array" => BitConverter.ToUInt64(data.Buffer, byteIdx),
+            Kind.Int8Array => (sbyte)at[0],
+            Kind.Uint8Array or Kind.Uint8ClampedArray => at[0],
+            Kind.Float16Array => (double)MemoryMarshal.Read<Half>(at),
+            Kind.Int16Array => MemoryMarshal.Read<short>(at),
+            Kind.Uint16Array => MemoryMarshal.Read<ushort>(at),
+            Kind.Int32Array => MemoryMarshal.Read<int>(at),
+            Kind.Uint32Array => MemoryMarshal.Read<uint>(at),
+            Kind.Float32Array => MemoryMarshal.Read<float>(at),
+            Kind.Float64Array => MemoryMarshal.Read<double>(at),
+            Kind.BigInt64Array => MemoryMarshal.Read<long>(at),
+            Kind.BigUint64Array => MemoryMarshal.Read<ulong>(at),
             _ => 0
         };
     }
 
     internal static void SetElement(TypedArrayData data, int index, double value)
     {
-        var byteIdx = data.ByteOffset + index * data.BytesPerElement;
-        byte[] bytes;
-        switch (data.TypeName)
+        var at = data.Buffer.AsSpan(data.ByteOffset + index * data.BytesPerElement);
+        switch (data.Type)
         {
-            case "Int8Array":
-                data.Buffer[byteIdx] = (byte)Operations.JSRuntime.ToInt32(value);
-                break;
-            case "Uint8Array":
-                data.Buffer[byteIdx] = (byte)Operations.JSRuntime.ToInt32(value);
-                break;
-            case "Uint8ClampedArray":
-                data.Buffer[byteIdx] = double.IsNaN(value) ? (byte)0 : (byte)Math.Round(Math.Clamp(value, 0, 255), MidpointRounding.ToEven);
-                break;
-            case "Float16Array":
-                bytes = BitConverter.GetBytes((Half)value);
-                Array.Copy(bytes, 0, data.Buffer, byteIdx, 2);
-                break;
-            case "Int16Array":
-                bytes = BitConverter.GetBytes((short)Operations.JSRuntime.ToInt32(value));
-                Array.Copy(bytes, 0, data.Buffer, byteIdx, 2);
-                break;
-            case "Uint16Array":
-                bytes = BitConverter.GetBytes((ushort)Operations.JSRuntime.ToInt32(value));
-                Array.Copy(bytes, 0, data.Buffer, byteIdx, 2);
-                break;
-            case "Int32Array":
-                bytes = BitConverter.GetBytes(Operations.JSRuntime.ToInt32(value));
-                Array.Copy(bytes, 0, data.Buffer, byteIdx, 4);
-                break;
-            case "Uint32Array":
-                bytes = BitConverter.GetBytes((uint)Operations.JSRuntime.ToInt32(value));
-                Array.Copy(bytes, 0, data.Buffer, byteIdx, 4);
-                break;
-            case "Float32Array":
-                bytes = BitConverter.GetBytes((float)value);
-                Array.Copy(bytes, 0, data.Buffer, byteIdx, 4);
-                break;
-            case "Float64Array":
-                bytes = BitConverter.GetBytes(value);
-                Array.Copy(bytes, 0, data.Buffer, byteIdx, 8);
-                break;
-            case "BigInt64Array":
-                bytes = BitConverter.GetBytes((long)value);
-                Array.Copy(bytes, 0, data.Buffer, byteIdx, 8);
-                break;
-            case "BigUint64Array":
-                bytes = BitConverter.GetBytes((ulong)value);
-                Array.Copy(bytes, 0, data.Buffer, byteIdx, 8);
-                break;
+            case Kind.Int8Array or Kind.Uint8Array: at[0] = (byte)Operations.JSRuntime.ToInt32(value); break;
+            case Kind.Uint8ClampedArray: at[0] = double.IsNaN(value) ? (byte)0 : (byte)Math.Round(Math.Clamp(value, 0, 255), MidpointRounding.ToEven); break;
+            case Kind.Float16Array: MemoryMarshal.Write(at, (Half)value); break;
+            case Kind.Int16Array or Kind.Uint16Array: MemoryMarshal.Write(at, (short)Operations.JSRuntime.ToInt32(value)); break;
+            case Kind.Int32Array or Kind.Uint32Array: MemoryMarshal.Write(at, Operations.JSRuntime.ToInt32(value)); break;
+            case Kind.Float32Array: MemoryMarshal.Write(at, (float)value); break;
+            case Kind.Float64Array: MemoryMarshal.Write(at, value); break;
+            case Kind.BigInt64Array: MemoryMarshal.Write(at, (long)value); break;
+            case Kind.BigUint64Array: MemoryMarshal.Write(at, (ulong)value); break;
         }
     }
 }

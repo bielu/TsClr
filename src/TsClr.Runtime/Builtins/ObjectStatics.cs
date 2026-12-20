@@ -91,6 +91,13 @@ public class ObjectStatics : ICreatePrototype
         var jsObj = obj.AsObject();
 
         var realm = Environment.Realm.Current;
+        if (jsObj.InOrderOrNull is { } properties)
+        {
+            var keys = new JSArray(properties.Count) { Prototype = realm.ArrayPrototype };
+            for (var i = 0; i < properties.Count; i++)
+                if (properties.IsEnumerable(i) && properties.GetKeyByIndex(i) is var name && !JSSymbol.IsSymbolKey(name)) keys.Push(JSValue.FromString(name));
+            return keys;
+        }
         var result = realm.CreateArray();
         foreach (var key in jsObj.OwnPropertyKeys())
         {
@@ -132,6 +139,21 @@ public class ObjectStatics : ICreatePrototype
         var jsObj = obj.AsObject();
 
         var realm = Environment.Realm.Current;
+        if (jsObj.InOrderOrNull is { } properties)
+        {
+            var pairs = new JSArray(properties.Count) { Prototype = realm.ArrayPrototype };
+            for (var i = 0; i < properties.Count; i++)
+            {
+                var name = properties.GetKeyByIndex(i);
+                if (!properties.IsEnumerable(i) || JSSymbol.IsSymbolKey(name)) continue;
+                var stored = properties.StoredAt(i);
+                var pair = new JSArray(2) { Prototype = realm.ArrayPrototype };
+                pair.Push(JSValue.FromString(name));
+                pair.Push(stored.IsDescriptor ? stored.AsDescriptor().Read(obj) : stored);
+                pairs.Push(pair);
+            }
+            return pairs;
+        }
         var result = realm.CreateArray();
         foreach (var entry in jsObj.OwnPropertyEntries())
         {
@@ -164,6 +186,16 @@ public class ObjectStatics : ICreatePrototype
 
             if (source.Type == JSType.Object && source.AsObject() is JSObject srcObj)
             {
+                if (srcObj.InOrderOrNull is { } properties)
+                {
+                    for (var at = 0; at < properties.Count; at++)
+                    {
+                        if (!properties.IsEnumerable(at)) continue;
+                        var stored = properties.StoredAt(at);
+                        targetObj.TsClrSet(properties.GetKeyByIndex(at), stored.IsDescriptor ? stored.AsDescriptor().Read(source) : stored);
+                    }
+                    continue;
+                }
                 foreach (var entry in srcObj.OwnPropertyEntries())
                 {
                     if (entry.Value.Enumerable)

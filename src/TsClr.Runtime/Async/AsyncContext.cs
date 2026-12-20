@@ -22,12 +22,15 @@ public static class AsyncContext
     public static Action Bind(Action callback)
     {
         var captured = Current;
-        return () =>
-        {
-            var previous = Current;
-            Current = captured;
-            try { callback(); }
-            finally { Current = previous; }
-        };
+        return () => Run(callback, captured);
+    }
+
+    /// <summary>Runs it with these values, and puts the present ones back</summary>
+    public static void Run(Action callback, ImmutableDictionary<object, object> context)
+    {
+        var previous = Current;
+        Current = context;
+        try { callback(); }
+        finally { Current = previous; }
     }
 }

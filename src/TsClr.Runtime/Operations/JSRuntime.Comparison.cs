@@ -189,7 +189,7 @@ public static partial class JSRuntime
     // === Strict Equality (ES §7.2.16) ===
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool StrictEquals(JSValue x, JSValue y)
-        => x.IsNumber && y.IsNumber ? x.AsNumber() == y.AsNumber() : OtherStrictEquals(x, y);
+        => x.IsNumber && y.IsNumber ? x.AsNumber() == y.AsNumber() : !x.IsNumber && x.IsSame(y) || OtherStrictEquals(x, y);
 
     private static bool OtherStrictEquals(JSValue x, JSValue y)
     {

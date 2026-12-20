@@ -161,17 +161,16 @@ public class JSObject
     /// </summary>
     private JSValue GetByStringKey(string key, JSObject receiver)
     {
-        var desc = GetOwnPropertyDescriptor(key);
-        if (desc != null)
+        for (var holder = this; holder != null; holder = holder.Prototype)
         {
-            return desc.Getter is { } getter
-                ? getter.Call(JSValue.FromObject(receiver), Array.Empty<JSValue>())
-                : desc.ValueOrUndefined;
+            if (holder.GetType() == typeof(JSObject))
+            {
+                if (holder._properties is not { } properties || properties.IndexOf(key) is var at && at < 0) continue;
+                var stored = properties.StoredAt(at);
+                return stored.IsDescriptor ? stored.AsDescriptor().Read(JSValue.FromObject(receiver)) : stored;
+            }
+            if (holder.GetOwnPropertyDescriptor(key) is { } desc) return desc.Read(JSValue.FromObject(receiver));
         }
-
-        if (Prototype != null)
-            return Prototype.GetByStringKey(key, receiver);
-
         return JSValue.Undefined;
     }
 
@@ -226,6 +225,31 @@ public class JSObject
 
     private bool SetByStringKey(string key, JSValue value)
     {
+        // An ordinary object, and prototypes that are: where nearly every write ends, without a descriptor
+        if (GetType() == typeof(JSObject))
+        {
+            if (_properties is { } properties && properties.IndexOf(key) is >= 0 and var at)
+            {
+                ref var stored = ref properties.StoredAt(at);
+                if (!stored.IsDescriptor)
+                {
+                    stored = value;
+                    return true;
+                }
+            }
+            else
+            {
+                var holder = Prototype;
+                while (holder != null && holder.GetType() == typeof(JSObject) && !(holder._properties?.IndexOf(key) >= 0)) holder = holder.Prototype;
+                if (holder == null)
+                {
+                    if (!Extensible) return false;
+                    Properties.Add(key, value);
+                    return true;
+                }
+            }
+        }
+
         var ownDesc = GetOwnPropertyDescriptor(key);
 
         if (ownDesc != null)
@@ -268,7 +292,7 @@ public class JSObject
         }
 
         if (!Extensible) return false;
-        Properties.Add(key, PropertyDescriptor.Data(value));
+        Properties.Add(key, value);
         return true;
     }
 
@@ -415,6 +439,22 @@ public class JSObject
         return result;
     }
 
+    /// <summary>
+    /// The own properties, when they are all there is and stand in the order the language asks for: an ordinary object without a
+    /// property that is named like an index. What goes through them may change the object, so ask the count again each time.
+    /// </summary>
+    internal PropertyMap? InOrderOrNull
+    {
+        get
+        {
+            if (GetType() != typeof(JSObject)) return null;
+            var properties = Properties;
+            for (var i = 0; i < properties.Count; i++)
+                if (properties.GetKeyByIndex(i) is { Length: > 0 } key && char.IsAsciiDigit(key[0])) return null;
+            return properties;
+        }
+    }
+
     public virtual IEnumerable<KeyValuePair<string, PropertyDescriptor>> OwnPropertyEntries()
         => Properties.Entries;
 
@@ -424,7 +464,7 @@ public class JSObject
     /// </summary>
     public void CreateDataProperty(string key, JSValue value)
     {
-        if (Extensible) Properties[key] = PropertyDescriptor.Data(value);
+        if (Extensible) Properties.Put(key, value);
     }
 
     // === Helper for defining native methods ===

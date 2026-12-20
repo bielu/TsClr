@@ -74,6 +74,9 @@ public sealed class PropertyDescriptor
         get => Has(Bits.Lazy) ? Make() : _value;
     }
 
+    /// <summary>What reading the property of this object gives; a getter is called</summary>
+    internal JSValue Read(JSValue receiver) => Getter is { } getter ? getter.Call(receiver, []) : ValueOrUndefined;
+
     /// <summary>A data property whose value is made when it is first read; most functions are never asked for their prototype</summary>
     public static PropertyDescriptor Lazy(object state, Func<object, JSValue> create, bool writable, bool enumerable, bool configurable)
     {
@@ -103,6 +106,9 @@ public sealed class PropertyDescriptor
     public bool HasEnumerable { get => Has(Bits.HasEnumerable); set => Set(Bits.HasEnumerable, value); }
     public bool HasConfigurable { get => Has(Bits.HasConfigurable); set => Set(Bits.HasConfigurable, value); }
     public bool IsPartial => (_bits & (Bits.HasWritable | Bits.HasEnumerable | Bits.HasConfigurable)) != (Bits.HasWritable | Bits.HasEnumerable | Bits.HasConfigurable);
+
+    /// <summary>Whether it says no more than its value does: writable, enumerable and configurable, with a value that is there</summary>
+    internal bool IsPlain => _bits == (Bits.Default | Bits.HasValue) && _first is null && _second is null;
 
     public bool IsDataDescriptor => (_bits & (Bits.HasValue | Bits.Lazy)) != 0 || !IsAccessorDescriptor;
     public bool IsAccessorDescriptor => (_first ?? _second) != null && !Has(Bits.Lazy);

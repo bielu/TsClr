@@ -346,6 +346,7 @@ public static partial class JSRuntime
 
     public static JSValue GetIterator(JSValue iterable)
     {
+        if (iterable.IsObject && Builtins.ArrayPrototype.IteratorOfPlain(iterable.AsObject()) is { } elements) return JSValue.FromObject(elements);
         // Check for Symbol.iterator method first
         var symbolIteratorMethod = iterable.TsClrGet(JSValue.FromSymbol(JSSymbol.Iterator));
         if (symbolIteratorMethod.Type != JSType.Undefined && !symbolIteratorMethod.IsCallable)
@@ -509,15 +510,20 @@ public static partial class JSRuntime
         for (var i = 0; i < count; i++)
         {
             var key = from.GetKeyByIndex(i);
-            if (from.GetByIndex(i).IsAccessorDescriptor || (key.Length > 0 && char.IsAsciiDigit(key[0]))) return false;
+            var stored = from.StoredAt(i);
+            if ((stored.IsDescriptor && stored.AsDescriptor().IsAccessorDescriptor) || (key.Length > 0 && char.IsAsciiDigit(key[0]))) return false;
         }
         for (var i = 0; i < to.Count; i++)
-            if (to.GetByIndex(i) is { Configurable: false } or { IsAccessorDescriptor: true }) return false;
-        if (to.Count == 0) to.EnsureCapacity(count);
+            if (to.StoredAt(i) is { IsDescriptor: true } stored && stored.AsDescriptor() is { Configurable: false } or { IsAccessorDescriptor: true }) return false;
+        var empty = to.Count == 0;
+        if (empty) to.EnsureCapacity(count);
         for (var i = 0; i < count; i++)
         {
-            var property = from.GetByIndex(i);
-            if (property.Enumerable) to[from.GetKeyByIndex(i)] = PropertyDescriptor.Data(property.ValueOrUndefined);
+            if (!from.IsEnumerable(i)) continue;
+            var value = from.StoredAt(i);
+            if (value.IsDescriptor) value = value.AsDescriptor().ValueOrUndefined;
+            if (empty) to.Add(from.GetKeyByIndex(i), value); // nothing there it could replace
+            else to.Put(from.GetKeyByIndex(i), value);
         }
         return true;
     }

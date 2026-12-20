@@ -46,27 +46,27 @@ public static partial class JSRuntime
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue BitwiseAnd(JSValue lhs, JSValue rhs)
-        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) & ToInt32(rhs.AsNumber())) : OtherBitwiseAnd(lhs, rhs);
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromInt32(ToInt32(lhs.AsNumber()) & ToInt32(rhs.AsNumber())) : OtherBitwiseAnd(lhs, rhs);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue BitwiseOr(JSValue lhs, JSValue rhs)
-        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) | ToInt32(rhs.AsNumber())) : OtherBitwiseOr(lhs, rhs);
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromInt32(ToInt32(lhs.AsNumber()) | ToInt32(rhs.AsNumber())) : OtherBitwiseOr(lhs, rhs);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue BitwiseXor(JSValue lhs, JSValue rhs)
-        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) ^ ToInt32(rhs.AsNumber())) : OtherBitwiseXor(lhs, rhs);
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromInt32(ToInt32(lhs.AsNumber()) ^ ToInt32(rhs.AsNumber())) : OtherBitwiseXor(lhs, rhs);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue LeftShift(JSValue lhs, JSValue rhs)
-        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) << ToInt32(rhs.AsNumber())) : OtherLeftShift(lhs, rhs);
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromInt32(ToInt32(lhs.AsNumber()) << ToInt32(rhs.AsNumber())) : OtherLeftShift(lhs, rhs);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue SignedRightShift(JSValue lhs, JSValue rhs)
-        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) >> ToInt32(rhs.AsNumber())) : OtherSignedRightShift(lhs, rhs);
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromInt32(ToInt32(lhs.AsNumber()) >> ToInt32(rhs.AsNumber())) : OtherSignedRightShift(lhs, rhs);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue UnsignedRightShift(JSValue lhs, JSValue rhs)
-        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble((uint)ToInt32(lhs.AsNumber()) >> ToInt32(rhs.AsNumber())) : OtherUnsignedRightShift(lhs, rhs);
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromUInt32((uint)ToInt32(lhs.AsNumber()) >> ToInt32(rhs.AsNumber())) : OtherUnsignedRightShift(lhs, rhs);
 
     // === Addition (ES §13.15.3 — the most complex operator) ===
     private static JSValue OtherAdd(JSValue lhs, JSValue rhs)

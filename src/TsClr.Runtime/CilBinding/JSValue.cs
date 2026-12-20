@@ -60,7 +60,11 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     // === Factory methods ===
     /// <summary>For the integers that are written in the code</summary>
-    public static JSValue FromInt32(int i) => FromDouble(i);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue FromInt32(int i) => new(~BitConverter.DoubleToUInt64Bits(i)); // never NaN
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static JSValue FromUInt32(uint i) => new(~BitConverter.DoubleToUInt64Bits(i));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue FromDouble(double d)
@@ -80,17 +84,16 @@ public readonly struct JSValue : IEquatable<JSValue>
     {
         // Auto-install prototype for [JSExport] JSObject subclasses
         // so that C# methods are accessible from JS without manual DefineMethod
-        if (obj is { Prototype: null })
-        {
-            var type = obj.GetType();
-            if (type != typeof(JSObject) && type != typeof(JSArray)
-                && type != typeof(JSFunction) && type != typeof(JSNativeFunction))
-            {
-                JSBindingRegistry.TryInstallPrototype(obj);
-            }
-        }
-        
+        if (obj is { Prototype: null }) InstallPrototype(obj);
         return new(JSType.Object, obj);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void InstallPrototype(JSObject obj)
+    {
+        if (obj.GetType() != typeof(JSObject) && obj.GetType() != typeof(JSArray)
+            && obj.GetType() != typeof(JSFunction) && obj.GetType() != typeof(JSNativeFunction))
+            JSBindingRegistry.TryInstallPrototype(obj);
     }
 
     public static JSValue FromSymbol(JSSymbol sym) => new(JSType.Symbol, sym);
@@ -104,10 +107,10 @@ public readonly struct JSValue : IEquatable<JSValue>
     public double AsNumber() => BitConverter.UInt64BitsToDouble(~_bits);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public string AsString() => (string)_ref!;
+    public string AsString() => IsString ? Unsafe.As<string>(_ref!) : (string)_ref!;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public JSObject AsObject() => (JSObject)_ref!;
+    public JSObject AsObject() => IsObject ? Unsafe.As<JSObject>(_ref!) : (JSObject)_ref!; // the cast is a call
 
     public JSSymbol AsSymbol() => (JSSymbol)_ref!;
     public JSBigInt AsBigInt() => (JSBigInt)_ref!;
@@ -126,6 +129,24 @@ public readonly struct JSValue : IEquatable<JSValue>
     /// <summary>The same for a missing argument</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool get_IsUndefined(JSValue self) => self._bits == 0;
+
+    /// <summary>
+    /// Not a value of the language: what <see cref="PropertyMap"/> has in the place of the value of a property that is more than a
+    /// value (a getter, or not writable, enumerable and configurable). It never leaves the map.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static JSValue ForDescriptor(PropertyDescriptor descriptor) => new((JSType)DescriptorBits, descriptor);
+
+    private const ulong DescriptorBits = 8; // after the last JSType
+
+    internal bool IsDescriptor { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _bits == DescriptorBits; }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal PropertyDescriptor AsDescriptor() => Unsafe.As<PropertyDescriptor>(_ref!);
+
+    /// <summary>Whether both are the same bits and the same object: then they are strictly equal, unless both are NaN</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool IsSame(JSValue other) => _bits == other._bits && ReferenceEquals(_ref, other._ref);
 
     public bool IsCallable
     {
@@ -206,7 +227,11 @@ public readonly struct JSValue : IEquatable<JSValue>
     // JSValue is passed by value as the first parameter.
     // ====================================================================
 
-    public static bool ToBool(JSValue self) => self.Type switch
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool ToBool(JSValue self) =>
+        self._bits <= TrueBits ? self._bits == TrueBits || (self._bits >= (ulong)JSType.String && OtherToBool(self)) : OtherToBool(self);
+
+    private static bool OtherToBool(JSValue self) => self.Type switch
     {
         JSType.Undefined => false,
         JSType.Null => false,
@@ -283,7 +308,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     {
         if (self.IsObject)
         {
-            var obj = (JSObject)self._ref!;
+            var obj = Unsafe.As<JSObject>(self._ref!);
             if (InlineCache.TryGet(obj, key, ref slot, out var value))
                 return value;
             // Cache miss on own properties — fall through to full lookup (includes prototype chain)
@@ -302,7 +327,9 @@ public readonly struct JSValue : IEquatable<JSValue>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static JSValue GetOtherPropJSV(JSValue self, JSValue key) => self.Type switch
     {
-        JSType.Object => ((JSObject)self._ref!).TsClrGet(key),
+        JSType.Object => self._ref is TypedArrayObject typed && key.IsNumber && (int)key.AsNumber() is var index && index == key.AsNumber()
+            ? typed.GetIndex(index)
+            : ((JSObject)self._ref!).TsClrGet(key),
         JSType.String => GetStringProp((string)self._ref!,
                 key.IsSymbol ? ((JSSymbol)key._ref!).PropertyKey : key.ToStringJS()),
         JSType.Number => GetNumberProp(self.AsNumber(), key.ToStringJS()),

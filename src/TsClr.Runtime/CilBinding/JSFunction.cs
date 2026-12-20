@@ -106,7 +106,10 @@ public class JSFunction : JSObject
     private static CallState EnterCall()
     {
         var state = CallState.Current;
-        if (++state.Depth > MaxCallDepth || !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        // The check of the stack goes into the .NET runtime and costs as much as the rest of this method. It leaves room for far more than
+        // the eight calls until the next one.
+        var depth = ++state.Depth;
+        if (depth > MaxCallDepth || ((depth & 7) == 0 && !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack()))
             ThrowStackOverflow(state);
         return state;
     }
@@ -126,13 +129,34 @@ public class JSFunction : JSObject
     {
         var state = EnterCall();
         var effectiveThis = _isArrow && BoundThisValue.HasValue ? BoundThisValue.Value : thisArg;
+        // new.target is nearly always undefined, and a function often has the variables of its caller: a write that changes nothing
+        // still costs a write barrier
+        if (!state.NewTarget.IsUndefined && !_isArrow) return CallWithoutNewTarget(state, effectiveThis, args);
+        var prevCallee = state.Callee;
+        var prevEnv = state.Env;
+        var env = ClosureEnv ?? prevEnv;
+        state.Callee = this;
+        if (!ReferenceEquals(env, prevEnv)) state.Env = env;
+        try { return _callTarget(effectiveThis, args); }
+        finally
+        {
+            state.Depth--;
+            state.Callee = prevCallee;
+            if (!ReferenceEquals(env, prevEnv)) state.Env = prevEnv;
+        }
+    }
+
+    /// <summary>The rest of <see cref="Call(JSValue, JSValue[])"/> inside a constructor: what it calls was not called with new</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private JSValue CallWithoutNewTarget(CallState state, JSValue thisArg, JSValue[] args)
+    {
         var prevCallee = state.Callee;
         var prevNewTarget = state.NewTarget;
         var prevEnv = state.Env;
         state.Callee = this;
-        if (!_isArrow) state.NewTarget = JSValue.Undefined;
+        state.NewTarget = JSValue.Undefined;
         if (ClosureEnv != null) state.Env = ClosureEnv;
-        try { return _callTarget(effectiveThis, args); }
+        try { return _callTarget(thisArg, args); }
         finally { state.Depth--; state.Env = prevEnv; state.Callee = prevCallee; state.NewTarget = prevNewTarget; }
     }
 

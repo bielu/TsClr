@@ -16,7 +16,10 @@ namespace TsClr.Runtime.Async;
 /// </summary>
 public class EventLoop
 {
-    private readonly ConcurrentQueue<Action> _microtasks = new();
+    /// <summary>A callback and the values of AsyncLocalStorage it runs with</summary>
+    private readonly record struct Microtask(Action Callback, System.Collections.Immutable.ImmutableDictionary<object, object> Context);
+
+    private readonly ConcurrentQueue<Microtask> _microtasks = new();
     private readonly PriorityQueue<TimerEntry, (long FireAt, long Order)> _macrotasks = new(); // timers due at the same time fire in the order they were set
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly HashSet<int> _activeTimers = new();
@@ -67,8 +70,11 @@ public class EventLoop
     /// </summary>
     public void EnqueueMicrotask(Action task)
     {
-        _microtasks.Enqueue(AsyncContext.Bind(task));
+        _microtasks.Enqueue(new(task, AsyncContext.Current));
     }
+
+    /// <summary>The same for a callback that was registered earlier, with the values of that moment</summary>
+    internal void EnqueueMicrotask(Action task, System.Collections.Immutable.ImmutableDictionary<object, object> context) => _microtasks.Enqueue(new(task, context));
 
     /// <summary>
     /// Schedule a macrotask after a delay (setTimeout).
@@ -260,9 +266,18 @@ public class EventLoop
 
     private void DrainMicrotasks()
     {
+        if (_microtasks.IsEmpty) return;
+        var outside = AsyncContext.Current;
+        try { RunMicrotasks(); }
+        finally { AsyncContext.Current = outside; }
+    }
+
+    private void RunMicrotasks()
+    {
         while (_microtasks.TryDequeue(out var task))
         {
-            try { task(); }
+            AsyncContext.Current = task.Context;
+            try { task.Callback(); }
             catch (Exception ex)
             {
                 // Unhandled rejection — log to stderr

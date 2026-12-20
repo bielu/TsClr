@@ -190,6 +190,14 @@ public class JSArray : JSObject
     public void ClearElements() { _elements.Clear(); _holes = null; }
     public void Push(JSValue value) => _elements.Add(value);
 
+    /// <summary>Removes the first element; false, with nothing done, when there are indices without one, which would move too</summary>
+    internal bool TryRemoveFirst()
+    {
+        if (_holes is { Count: > 0 }) return false;
+        _elements.RemoveAt(0);
+        return true;
+    }
+
     public JSValue Pop()
     {
         if (_elements.Count == 0)

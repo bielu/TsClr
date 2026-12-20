@@ -13,8 +13,28 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
 
     public JSPromise() => Prototype = CachedPrototype ?? Environment.Realm.Current?.ObjectPrototype;
 
-    internal TaskCompletionSource<JSValue> Tcs { get; } = new();
-    internal Task<JSValue> Task => Tcs.Task;
+    /// <summary>The promise as a task, made when it is asked for: hardly any is</summary>
+    internal Task<JSValue> Task
+    {
+        get
+        {
+            if (_tcs == null)
+            {
+                _tcs = new();
+                Complete();
+            }
+            return _tcs.Task;
+        }
+    }
+
+    private TaskCompletionSource<JSValue>? _tcs;
+
+    private void Complete()
+    {
+        if (_tcs == null) return;
+        if (State == PromiseState.Fulfilled) _tcs.TrySetResult(ResultValue ?? JSValue.Undefined);
+        else if (State == PromiseState.Rejected) _tcs.TrySetException(new JSException(ResultValue ?? JSValue.Undefined));
+    }
 
     public enum PromiseState { Pending, Fulfilled, Rejected }
     public PromiseState State { get; internal set; } = PromiseState.Pending;
@@ -156,7 +176,7 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
         State = PromiseState.Fulfilled;
         ResultValue = value;
         FlushReactions();
-        Tcs.TrySetResult(value);
+        Complete();
     }
 
     /// <summary>A thenable that is not a promise, as a promise that follows it; anything else unchanged</summary>
@@ -178,7 +198,7 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
         ResultValue = reason;
         if (!IsHandled && UnhandledRejections.Listener != null) UnhandledRejections.Rejected(this);
         FlushReactions();
-        Tcs.TrySetException(new JSException(reason));
+        Complete();
     }
 
     public bool IsSettled => State != PromiseState.Pending;
@@ -198,9 +218,14 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     public void OnSettled(Action continuation)
     {
         MarkHandled();
-        var resume = AsyncContext.Bind(continuation);
-        void Queue() { if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(resume); else resume(); }
-        if (State == PromiseState.Pending) (_reactions ??= new()).Add(Queue);
+        var context = AsyncContext.Current;
+        if (State != PromiseState.Pending && EventLoop.Current is { } now)
+        {
+            now.EnqueueMicrotask(continuation, context);
+            return;
+        }
+        void Queue() { if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(continuation, context); else AsyncContext.Run(continuation, context); }
+        if (State == PromiseState.Pending) (_reactions ??= new(1)).Add(Queue);
         else Queue();
     }
 
@@ -257,16 +282,8 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
                 }
             };
 
-            var settling = AsyncContext.Current;
-            AsyncContext.Current = context;
-            try
-            {
-                if (loop != null)
-                    loop.EnqueueMicrotask(handler); // takes the current context with it
-                else
-                    handler(); // No event loop — run synchronously (fallback)
-            }
-            finally { AsyncContext.Current = settling; }
+            if (loop != null) loop.EnqueueMicrotask(handler, context);
+            else AsyncContext.Run(handler, context); // No event loop — run synchronously (fallback)
         }
 
         if (State != PromiseState.Pending)
@@ -277,7 +294,7 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
         else
         {
             // Pending: queued as a microtask by whatever settles this promise
-            (_reactions ??= new()).Add(ScheduleCallback);
+            (_reactions ??= new(1)).Add(ScheduleCallback);
         }
 
         return next;

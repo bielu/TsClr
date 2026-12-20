@@ -13,7 +13,7 @@ public class JSSymbol
     /// <summary>What every key made from a symbol starts with</summary>
     public const string KeyPrefix = "@@sym:";
 
-    public static bool IsSymbolKey(string key) => key.StartsWith(KeyPrefix, StringComparison.Ordinal);
+    public static bool IsSymbolKey(string key) => key.Length > 0 && key[0] == KeyPrefix[0] && key.StartsWith(KeyPrefix, StringComparison.Ordinal);
 
     /// <summary>The key under which an object keeps the property of this symbol</summary>
     public string PropertyKey { get; }
