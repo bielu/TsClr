@@ -22,32 +22,54 @@ public static partial class JSRuntime
         return thisArg;
     }
 
-    // === Fast-path numeric operations: both operands known numeric at compile time ===
-    // These skip ToPrimitive/BigInt checks for a significant speedup.
-
-    /// <summary>Fast path: both operands known numeric at compile time.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue AddNumeric(JSValue lhs, JSValue rhs)
-        => JSNumber.Create(lhs.AsNumber() + rhs.AsNumber());
+    // === Operators on two numbers. Anything else is slower to tell apart, and goes to the method after the question mark. ===
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue SubtractNumeric(JSValue lhs, JSValue rhs)
-        => JSNumber.Create(lhs.AsNumber() - rhs.AsNumber());
+    public static JSValue Add(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(lhs.AsNumber() + rhs.AsNumber()) : OtherAdd(lhs, rhs);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue MultiplyNumeric(JSValue lhs, JSValue rhs)
-        => JSNumber.Create(lhs.AsNumber() * rhs.AsNumber());
+    public static JSValue Subtract(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(lhs.AsNumber() - rhs.AsNumber()) : OtherSubtract(lhs, rhs);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue DivideNumeric(JSValue lhs, JSValue rhs)
-        => JSNumber.Create(lhs.AsNumber() / rhs.AsNumber());
+    public static JSValue Multiply(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(lhs.AsNumber() * rhs.AsNumber()) : OtherMultiply(lhs, rhs);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static JSValue RemainderNumeric(JSValue lhs, JSValue rhs)
-        => JSNumber.Create(lhs.AsNumber() % rhs.AsNumber());
+    public static JSValue Divide(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(lhs.AsNumber() / rhs.AsNumber()) : OtherDivide(lhs, rhs);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue Remainder(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(lhs.AsNumber() % rhs.AsNumber()) : OtherRemainder(lhs, rhs);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue BitwiseAnd(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) & ToInt32(rhs.AsNumber())) : OtherBitwiseAnd(lhs, rhs);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue BitwiseOr(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) | ToInt32(rhs.AsNumber())) : OtherBitwiseOr(lhs, rhs);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue BitwiseXor(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) ^ ToInt32(rhs.AsNumber())) : OtherBitwiseXor(lhs, rhs);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue LeftShift(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) << ToInt32(rhs.AsNumber())) : OtherLeftShift(lhs, rhs);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue SignedRightShift(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble(ToInt32(lhs.AsNumber()) >> ToInt32(rhs.AsNumber())) : OtherSignedRightShift(lhs, rhs);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue UnsignedRightShift(JSValue lhs, JSValue rhs)
+        => lhs.IsNumber && rhs.IsNumber ? JSValue.FromDouble((uint)ToInt32(lhs.AsNumber()) >> ToInt32(rhs.AsNumber())) : OtherUnsignedRightShift(lhs, rhs);
 
     // === Addition (ES §13.15.3 — the most complex operator) ===
-    public static JSValue Add(JSValue lhs, JSValue rhs)
+    private static JSValue OtherAdd(JSValue lhs, JSValue rhs)
     {
         // Fast path: both already strings → direct concat
         if (lhs.Type == JSType.String && rhs.Type == JSType.String)
@@ -74,7 +96,7 @@ public static partial class JSRuntime
         return JSNumber.Create(lprim.ToNumber() + rprim.ToNumber());
     }
 
-    public static JSValue Subtract(JSValue lhs, JSValue rhs)
+    private static JSValue OtherSubtract(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Subtract(lhs.AsBigInt(), rhs.AsBigInt()));
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
@@ -83,7 +105,7 @@ public static partial class JSRuntime
         return JSNumber.Create(ln.ToNumber() - rn.ToNumber());
     }
 
-    public static JSValue Multiply(JSValue lhs, JSValue rhs)
+    private static JSValue OtherMultiply(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Multiply(lhs.AsBigInt(), rhs.AsBigInt()));
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
@@ -92,7 +114,7 @@ public static partial class JSRuntime
         return JSNumber.Create(ln.ToNumber() * rn.ToNumber());
     }
 
-    public static JSValue Divide(JSValue lhs, JSValue rhs)
+    private static JSValue OtherDivide(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Divide(lhs.AsBigInt(), rhs.AsBigInt()));
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
@@ -101,7 +123,7 @@ public static partial class JSRuntime
         return JSNumber.Create(ln.ToNumber() / rn.ToNumber());
     }
 
-    public static JSValue Remainder(JSValue lhs, JSValue rhs)
+    private static JSValue OtherRemainder(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Remainder(lhs.AsBigInt(), rhs.AsBigInt()));
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
@@ -122,6 +144,7 @@ public static partial class JSRuntime
     // === Unary ===
     public static JSValue UnaryMinus(JSValue operand)
     {
+        if (operand.IsNumber) return JSValue.FromDouble(-operand.AsNumber());
         if (operand.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Negate(operand.AsBigInt()));
         var prim = operand.ToPrimitive("number");
         if (prim.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.Negate(prim.AsBigInt()));
@@ -136,6 +159,7 @@ public static partial class JSRuntime
 
     public static JSValue BitwiseNot(JSValue operand)
     {
+        if (operand.IsNumber) return JSValue.FromDouble(~ToInt32(operand.AsNumber()));
         if (operand.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseNot(operand.AsBigInt()));
         var n = ToNumeric(operand);
         if (n.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseNot(n.AsBigInt()));
@@ -186,7 +210,7 @@ public static partial class JSRuntime
     }
 
     // === Bitwise operations ===
-    public static JSValue BitwiseAnd(JSValue lhs, JSValue rhs)
+    private static JSValue OtherBitwiseAnd(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseAnd(lhs.AsBigInt(), rhs.AsBigInt()));
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
@@ -195,7 +219,7 @@ public static partial class JSRuntime
         return JSNumber.Create(ToInt32(ln) & ToInt32(rn));
     }
 
-    public static JSValue BitwiseOr(JSValue lhs, JSValue rhs)
+    private static JSValue OtherBitwiseOr(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseOr(lhs.AsBigInt(), rhs.AsBigInt()));
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
@@ -204,7 +228,7 @@ public static partial class JSRuntime
         return JSNumber.Create(ToInt32(ln) | ToInt32(rn));
     }
 
-    public static JSValue BitwiseXor(JSValue lhs, JSValue rhs)
+    private static JSValue OtherBitwiseXor(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.BitwiseXor(lhs.AsBigInt(), rhs.AsBigInt()));
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
@@ -213,7 +237,7 @@ public static partial class JSRuntime
         return JSNumber.Create(ToInt32(ln) ^ ToInt32(rn));
     }
 
-    public static JSValue LeftShift(JSValue lhs, JSValue rhs)
+    private static JSValue OtherLeftShift(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.LeftShift(lhs.AsBigInt(), rhs.AsBigInt()));
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
@@ -222,7 +246,7 @@ public static partial class JSRuntime
         return JSNumber.Create(ToInt32(ln) << (ToInt32(rn) & 0x1F));
     }
 
-    public static JSValue SignedRightShift(JSValue lhs, JSValue rhs)
+    private static JSValue OtherSignedRightShift(JSValue lhs, JSValue rhs)
     {
         if (lhs.Type == JSType.BigInt && rhs.Type == JSType.BigInt) return JSValue.FromBigInt(JSBigInt.RightShift(lhs.AsBigInt(), rhs.AsBigInt()));
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
@@ -231,7 +255,7 @@ public static partial class JSRuntime
         return JSNumber.Create(ToInt32(ln) >> (ToInt32(rn) & 0x1F));
     }
 
-    public static JSValue UnsignedRightShift(JSValue lhs, JSValue rhs)
+    private static JSValue OtherUnsignedRightShift(JSValue lhs, JSValue rhs)
     {
         var ln = ToNumeric(lhs); var rn = ToNumeric(rhs);
         if (ln.Type == JSType.BigInt || rn.Type == JSType.BigInt) throw new JSTypeError("Cannot mix BigInt and other types, use explicit conversions");

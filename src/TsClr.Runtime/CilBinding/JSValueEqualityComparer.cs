@@ -21,6 +21,7 @@ public sealed class JSValueEqualityComparer : IEqualityComparer<JSValue>
             JSType.Undefined or JSType.Null => true,
             JSType.Object => ReferenceEquals(x.AsObject(), y.AsObject()),
             JSType.Symbol => x.AsSymbol() == y.AsSymbol(),
+            JSType.BigInt => JSBigInt.Equal(x.AsBigInt(), y.AsBigInt()),
             _ => false
         };
     }
@@ -35,6 +36,7 @@ public sealed class JSValueEqualityComparer : IEqualityComparer<JSValue>
             JSType.Undefined or JSType.Null => 0,
             JSType.Object => RuntimeHelpers.GetHashCode(val.AsObject()),
             JSType.Symbol => val.AsSymbol().GetHashCode(),
+            JSType.BigInt => val.AsBigInt().ToStringJS().GetHashCode(),
             _ => 0
         };
     }

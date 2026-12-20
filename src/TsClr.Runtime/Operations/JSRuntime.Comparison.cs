@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using TsClr.Runtime.CilBinding;
 
 namespace TsClr.Runtime.Operations;
@@ -62,34 +63,31 @@ public static partial class JSRuntime
         return JSValue.FromBool(nx2 < ny2);
     }
 
-    public static JSValue LessThan(JSValue x, JSValue y)
-    {
-        var r = AbstractRelational(x, y);
-        return r.Type == JSType.Undefined ? JSValue.False : r;
-    }
+    // Undefined, for NaN, is false in all four. The right side goes first in AbstractRelational for > and <= (ES §13.10.1).
 
-    public static JSValue GreaterThan(JSValue x, JSValue y)
-    {
-        // ES §13.10.1: x > y is AbstractRelational(y, x, LeftFirst=false)
-        var r = AbstractRelational(y, x, leftFirst: false);
-        return r.Type == JSType.Undefined ? JSValue.False : r;
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool LessThan(JSValue x, JSValue y)
+        => x.IsNumber && y.IsNumber ? x.AsNumber() < y.AsNumber() : OtherLessThan(x, y);
 
-    public static JSValue LessThanOrEqual(JSValue x, JSValue y)
-    {
-        // ES §13.10.1: x <= y is !(AbstractRelational(y, x, LeftFirst=false)), undefined → false
-        var r = AbstractRelational(y, x, leftFirst: false);
-        if (r.Type == JSType.Undefined) return JSValue.False;
-        return JSValue.FromBool(!r.ToBoolean());
-    }
+    private static bool OtherLessThan(JSValue x, JSValue y) => AbstractRelational(x, y).ToBoolean();
 
-    public static JSValue GreaterThanOrEqual(JSValue x, JSValue y)
-    {
-        // ES §13.10.1: x >= y is !(x < y), but undefined → false
-        var r = AbstractRelational(x, y);
-        if (r.Type == JSType.Undefined) return JSValue.False;
-        return JSValue.FromBool(!r.ToBoolean());
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool GreaterThan(JSValue x, JSValue y)
+        => x.IsNumber && y.IsNumber ? x.AsNumber() > y.AsNumber() : OtherGreaterThan(x, y);
+
+    private static bool OtherGreaterThan(JSValue x, JSValue y) => AbstractRelational(y, x, leftFirst: false).ToBoolean();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool LessThanOrEqual(JSValue x, JSValue y)
+        => x.IsNumber && y.IsNumber ? x.AsNumber() <= y.AsNumber() : OtherLessThanOrEqual(x, y);
+
+    private static bool OtherLessThanOrEqual(JSValue x, JSValue y) => AbstractRelational(y, x, leftFirst: false) is { IsUndefined: false } less && !less.ToBoolean();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool GreaterThanOrEqual(JSValue x, JSValue y)
+        => x.IsNumber && y.IsNumber ? x.AsNumber() >= y.AsNumber() : OtherGreaterThanOrEqual(x, y);
+
+    private static bool OtherGreaterThanOrEqual(JSValue x, JSValue y) => AbstractRelational(x, y) is { IsUndefined: false } less && !less.ToBoolean();
 
     // === Equality (ES §7.2.15 — Abstract Equality) ===
     public static bool AbstractEquals(JSValue x, JSValue y)
@@ -189,7 +187,11 @@ public static partial class JSRuntime
     }
 
     // === Strict Equality (ES §7.2.16) ===
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool StrictEquals(JSValue x, JSValue y)
+        => x.IsNumber && y.IsNumber ? x.AsNumber() == y.AsNumber() : OtherStrictEquals(x, y);
+
+    private static bool OtherStrictEquals(JSValue x, JSValue y)
     {
         if (x.Type != y.Type) return false;
 

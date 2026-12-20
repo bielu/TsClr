@@ -457,10 +457,9 @@ export class EmitState {
     this.w.emit(`ldelem ${JSV}`);
     if (defaultValue) {
       this.w.emit(`dup`);
-      this.w.emit(`ldfld valuetype [TsClr.Runtime]TsClr.Runtime.CilBinding.JSType ${JSV}::Type`);
-      this.w.emit(`ldc.i4.0`);
+      this.w.emit(`call bool ${JSV}::get_IsUndefined(${JSV})`);
       const notUndef = this.w.newLabel("NOT_UNDEF");
-      this.w.emit(`bne.un ${notUndef}`);
+      this.w.emit(`brfalse ${notUndef}`);
       this.w.emit(`pop`);
       expressions.emit(defaultValue);
       this.w.emit(`${notUndef}:`);

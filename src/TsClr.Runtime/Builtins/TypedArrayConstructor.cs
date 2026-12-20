@@ -291,7 +291,7 @@ public class TypedArrayConstructor : ICreatePrototype
         var data = GetDataOrThrow(thisArg);
         var search = args.Length > 0 ? args[0] : JSValue.Undefined;
         for (var i = 0; i < data.Length; i++)
-            if (Operations.JSRuntime.StrictEquals(GetValue(data, i), search)) return JSValue.True;
+            if (JSValueEqualityComparer.Instance.Equals(GetValue(data, i), search)) return JSValue.True;
         return JSValue.False;
     }
 

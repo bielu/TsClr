@@ -169,6 +169,21 @@ public class JSArray : JSObject
         else { _elements[index] = value; _holes?.Remove(index); }
     }
 
+    /// <summary>The element at an index that the array has</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal bool TryGetElement(double key, out JSValue element)
+    {
+        var index = (int)key;
+        var elements = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_elements);
+        if (index == key && (uint)index < (uint)elements.Length)
+        {
+            element = elements[index];
+            return true;
+        }
+        element = default;
+        return false;
+    }
+
     public JSValue GetIndex(int index)
     {
         if (index >= 0 && index < _elements.Count)

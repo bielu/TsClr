@@ -15,26 +15,35 @@ namespace TsClr.Runtime.CilBinding;
 /// </summary>
 public readonly struct JSValue : IEquatable<JSValue>
 {
-    // === Layout: 16 bytes (8 + 8) — JIT-friendly size ===
-    // Numbers are boxed as Double objects in _ref to keep the struct at 16 bytes.
-    // This trades a small boxing cost for correct JIT codegen with the .NET runtime.
-    public readonly JSType Type;
-    private readonly object? _ref;    // JSObject, string, JSSymbol, JSBigInt, or boxed Double for numbers
+    // === Layout: 16 bytes, an object reference and 64 bits ===
+    // A number is in _bits, as the complement of its bits. The complement of a NaN that arithmetic does not make is a small
+    // number, and those say what the other values are. Every NaN is stored as the same one, so a number is never below NumberStart.
+    private readonly object? _ref;    // JSObject, string, JSSymbol or JSBigInt
+    private readonly ulong _bits;
 
-    public static readonly JSValue Undefined = default; // Type=0 (Undefined)
+    private const ulong TrueBits = 0x100 | (ulong)JSType.Boolean;
+    private const ulong NumberStart = 0x200;
+
+    public JSType Type
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _bits < NumberStart ? (JSType)(byte)_bits : JSType.Number;
+    }
+
+    public static readonly JSValue Undefined = default; // no bits set
     public static readonly JSValue Null = new(JSType.Null);
-    public static readonly JSValue True = new(JSType.Boolean, (object)(double)1.0);
-    public static readonly JSValue False = new(JSType.Boolean, (object)(double)0.0);
+    public static readonly JSValue True = new(TrueBits);
+    public static readonly JSValue False = new(JSType.Boolean);
 
     /// <summary>Sentinel for temporal dead zone (let/const before initialization)</summary>
     private static readonly object TDZ_SENTINEL = new object();
     public static readonly JSValue TDZ = new(JSType.Undefined, TDZ_SENTINEL);
-    public bool IsTDZ => Type == JSType.Undefined && _ref == TDZ_SENTINEL;
+    public bool IsTDZ => _ref == TDZ_SENTINEL;
 
     /// <summary>Check if value is in TDZ; if so, throw ReferenceError</summary>
     public static JSValue CheckTDZ(JSValue value, string name)
     {
-        if (value.Type == JSType.Undefined && value._ref == TDZ_SENTINEL)
+        if (value._ref == TDZ_SENTINEL)
             throw new JSReferenceError($"Cannot access '{name}' before initialization");
         return value;
     }
@@ -42,41 +51,22 @@ public readonly struct JSValue : IEquatable<JSValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private JSValue(JSType type, object? @ref = null)
     {
-        Type = type;
+        _bits = (ulong)type;
         _ref = @ref;
     }
 
-    // === Factory methods ===
-    // Number caching: small integers avoid boxing
-    private const int CacheMin = -128;
-    private const int CacheMax = 1000;
-    private static readonly object[] NumCache;
-    
-    static JSValue()
-    {
-        NumCache = new object[CacheMax - CacheMin + 1];
-        for (var i = CacheMin; i <= CacheMax; i++)
-        {
-            NumCache[i - CacheMin] = (double)i;
-        }
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private JSValue(ulong bits) => _bits = bits;
 
+    // === Factory methods ===
     /// <summary>For the integers that are written in the code</summary>
     public static JSValue FromInt32(int i) => FromDouble(i);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue FromDouble(double d)
     {
-        // Skip cache for -0 to preserve sign
-        if (d is >= CacheMin and <= CacheMax && !(d == 0 && double.IsNegative(d)))
-        {
-            var i = (int)d;
-            if (i == d)
-            {
-                return new(JSType.Number, NumCache[i - CacheMin]);
-            }
-        }
-        return new(JSType.Number, (object)d);
+        var bits = ~BitConverter.DoubleToUInt64Bits(d);
+        return new(bits >= NumberStart ? bits : ~BitConverter.DoubleToUInt64Bits(double.NaN));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -111,7 +101,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     public static implicit operator JSValue(string s) => FromString(s);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public double AsNumber() => (double)_ref!;
+    public double AsNumber() => BitConverter.UInt64BitsToDouble(~_bits);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string AsString() => (string)_ref!;
@@ -125,31 +115,35 @@ public readonly struct JSValue : IEquatable<JSValue>
     public bool IsNullOrUndefined
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => Type is JSType.Undefined or JSType.Null;
+        get => _bits <= (ulong)JSType.Null;
     }
 
     /// <summary>Static helper for CIL emitter — avoids ldloca for struct instance property.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
-    public static bool get_IsNullOrUndefined(JSValue self) => self.Type is JSType.Undefined or JSType.Null;
+    public static bool get_IsNullOrUndefined(JSValue self) => self.IsNullOrUndefined;
+
+    /// <summary>The same for a missing argument</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool get_IsUndefined(JSValue self) => self._bits == 0;
 
     public bool IsCallable
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => Type == JSType.Object && _ref is JSFunction;
+        get => _ref is JSFunction;
     }
 
-    public bool IsNumber { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Number; }
-    public bool IsString { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.String; }
-    public bool IsBoolean { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Boolean; }
-    public bool IsObject { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Object; }
-    public bool IsSymbol { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Symbol; }
-    public bool IsUndefined { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Undefined; }
-    public bool IsNull { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Type == JSType.Null; }
+    public bool IsNumber { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _bits >= NumberStart; }
+    public bool IsString { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _bits == (ulong)JSType.String; }
+    public bool IsBoolean { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _bits is TrueBits or (ulong)JSType.Boolean; }
+    public bool IsObject { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _bits == (ulong)JSType.Object; }
+    public bool IsSymbol { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _bits == (ulong)JSType.Symbol; }
+    public bool IsUndefined { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _bits == (ulong)JSType.Undefined; }
+    public bool IsNull { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _bits == (ulong)JSType.Null; }
 
     // Object subtype check + cast — generic over any JSObject subclass
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Is<T>() where T : JSObject => Type == JSType.Object && _ref is T;
+    public bool Is<T>() where T : JSObject => _ref is T;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T? As<T>() where T : JSObject => _ref as T;
@@ -216,8 +210,8 @@ public readonly struct JSValue : IEquatable<JSValue>
     {
         JSType.Undefined => false,
         JSType.Null => false,
-        JSType.Boolean => (double)self._ref! != 0,
-        JSType.Number => (double)self._ref! != 0 && !double.IsNaN((double)self._ref!),
+        JSType.Boolean => self._bits == TrueBits,
+        JSType.Number => self.AsNumber() != 0 && !double.IsNaN(self.AsNumber()),
         JSType.String => ((string)self._ref!).Length > 0,
         JSType.Symbol => true,
         JSType.BigInt => ((JSBigInt)self._ref!).ToBoolean(),
@@ -225,12 +219,15 @@ public readonly struct JSValue : IEquatable<JSValue>
         _ => false
     };
 
-    public static double ToNum(JSValue self) => self.Type switch
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double ToNum(JSValue self) => self.IsNumber ? self.AsNumber() : OtherToNum(self);
+
+    private static double OtherToNum(JSValue self) => self.Type switch
     {
         JSType.Undefined => double.NaN,
         JSType.Null => 0,
-        JSType.Boolean => (double)self._ref!,
-        JSType.Number => (double)self._ref!,
+        JSType.Boolean => self._bits == TrueBits ? 1 : 0,
+        JSType.Number => self.AsNumber(),
         JSType.String => ParseNumber((string)self._ref!),
         JSType.Symbol => throw new JSTypeError("Cannot convert a Symbol value to a number"),
         JSType.BigInt => throw new JSTypeError("Cannot convert a BigInt value to a number"),
@@ -242,8 +239,8 @@ public readonly struct JSValue : IEquatable<JSValue>
     {
         JSType.Undefined => "undefined",
         JSType.Null => "null",
-        JSType.Boolean => (double)self._ref! != 0 ? "true" : "false",
-        JSType.Number => FormatNumber((double)self._ref!),
+        JSType.Boolean => self._bits == TrueBits ? "true" : "false",
+        JSType.Number => FormatNumber(self.AsNumber()),
         JSType.String => (string)self._ref!,
         JSType.Symbol => ((JSSymbol)self._ref!).ToStringJS(),
         JSType.BigInt => ((JSBigInt)self._ref!).ToStringJS(),
@@ -253,7 +250,7 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public static JSValue ToPrim(JSValue self, string hint = "default")
     {
-        if (self.Type != JSType.Object) return self;
+        if (!self.IsObject) return self;
         return ((JSObject)self._ref!).ToPrimitive(hint);
     }
 
@@ -263,14 +260,19 @@ public readonly struct JSValue : IEquatable<JSValue>
     {
         JSType.Object => ((JSObject)self._ref!).TsClrGet(key),
         JSType.String => GetStringProp((string)self._ref!, key),
-        JSType.Number => GetNumberProp((double)self._ref!, key),
-        JSType.Boolean => GetBooleanProp((double)self._ref!, key),
+        JSType.Number => GetNumberProp(self.AsNumber(), key),
+        JSType.Boolean => GetBooleanProp(self._bits == TrueBits ? 1 : 0, key),
         JSType.Symbol => GetSymbolProp((JSSymbol)self._ref!, key),
         JSType.BigInt => Environment.Realm.Current.BigIntPrototype.TsClrGet(key),
         JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{key}'){CallerNote()}"),
         JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{key}'){CallerNote()}"),
         _ => Undefined
     };
+
+    /// <summary>`self.length`, which an array does not have as a property</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue GetLength(JSValue self, string key, ref int slot)
+        => self._ref?.GetType() == typeof(JSArray) ? FromDouble(Unsafe.As<JSArray>(self._ref).ArrayLength) : GetPropCached(self, key, ref slot);
 
     /// <summary>
     /// Inline-cached property access. The CIL emitter generates a static int field, see InlineCache,
@@ -279,7 +281,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JSValue GetPropCached(JSValue self, string key, ref int slot)
     {
-        if (self.Type == JSType.Object)
+        if (self.IsObject)
         {
             var obj = (JSObject)self._ref!;
             if (InlineCache.TryGet(obj, key, ref slot, out var value))
@@ -290,14 +292,21 @@ public readonly struct JSValue : IEquatable<JSValue>
         return GetProp(self, key);
     }
 
+    /// <summary>`self[key]`. An element of an array is found here; everything else is a property</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static JSValue GetPropJSV(JSValue self, JSValue key)
+        => key.IsNumber && self._ref?.GetType() == typeof(JSArray) && Unsafe.As<JSArray>(self._ref).TryGetElement(key.AsNumber(), out var element)
+            ? element
+            : GetOtherPropJSV(self, key);
+
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static JSValue GetPropJSV(JSValue self, JSValue key) => self.Type switch
+    private static JSValue GetOtherPropJSV(JSValue self, JSValue key) => self.Type switch
     {
         JSType.Object => ((JSObject)self._ref!).TsClrGet(key),
         JSType.String => GetStringProp((string)self._ref!,
-                key.Type == JSType.Symbol ? ((JSSymbol)key._ref!).PropertyKey : key.ToStringJS()),
-        JSType.Number => GetNumberProp((double)self._ref!, key.ToStringJS()),
-        JSType.Boolean => GetBooleanProp((double)self._ref!, key.ToStringJS()),
+                key.IsSymbol ? ((JSSymbol)key._ref!).PropertyKey : key.ToStringJS()),
+        JSType.Number => GetNumberProp(self.AsNumber(), key.ToStringJS()),
+        JSType.Boolean => GetBooleanProp(self._bits == TrueBits ? 1 : 0, key.ToStringJS()),
         JSType.BigInt => Environment.Realm.Current.BigIntPrototype.TsClrGet(key),
         JSType.Undefined => throw new JSTypeError($"Cannot read properties of undefined (reading '{SafeKeyString(key)}'){CallerNote()}"),
         JSType.Null => throw new JSTypeError($"Cannot read properties of null (reading '{SafeKeyString(key)}'){CallerNote()}"),
@@ -306,17 +315,17 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public static bool SetProp(JSValue self, string key, JSValue value)
     {
-        if (self.Type == JSType.Object) return ((JSObject)self._ref!).TsClrSet(key, value);
+        if (self.IsObject) return ((JSObject)self._ref!).TsClrSet(key, value);
         // Setting property on null/undefined always throws TypeError (ES §6.2.4.5 PutValue step 5a)
-        if (self.Type == JSType.Null || self.Type == JSType.Undefined)
-            throw new JSTypeError($"Cannot set properties of {(self.Type == JSType.Null ? "null" : "undefined")} (setting '{key}')");
+        if (self.IsNull || self.IsUndefined)
+            throw new JSTypeError($"Cannot set properties of {(self.IsNull ? "null" : "undefined")} (setting '{key}')");
         return false; // Silently fail for primitives (string, number, etc.)
     }
 
     /// <summary>Strict mode SetProp — throws TypeError if assignment fails</summary>
     public static bool SetPropStrict(JSValue self, string key, JSValue value)
     {
-        if (self.Type == JSType.Object)
+        if (self.IsObject)
         {
             var result = ((JSObject)self._ref!).TsClrSet(key, value);
             if (!result) throw new JSTypeError($"Cannot assign to read only property '{key}' of object");
@@ -328,16 +337,16 @@ public readonly struct JSValue : IEquatable<JSValue>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool SetPropJSV(JSValue self, JSValue key, JSValue value)
     {
-        if (self is { Type: JSType.Object, _ref: JSObject obj }) return obj.TsClrSet(key, value);
-        if (self.Type == JSType.Null || self.Type == JSType.Undefined)
-            throw new JSTypeError($"Cannot set properties of {(self.Type == JSType.Null ? "null" : "undefined")}");
+        if (self is { _ref: JSObject obj }) return obj.TsClrSet(key, value);
+        if (self.IsNull || self.IsUndefined)
+            throw new JSTypeError($"Cannot set properties of {(self.IsNull ? "null" : "undefined")}");
         return false;
     }
 
     /// <summary>Strict mode SetPropJSV — throws TypeError on failure.</summary>
     public static bool SetPropJSVStrict(JSValue self, JSValue key, JSValue value)
     {
-        if (self is { Type: JSType.Object, _ref: JSObject obj })
+        if (self is { _ref: JSObject obj })
         {
             var result = obj.TsClrSet(key, value);
             if (!result) throw new JSTypeError($"Cannot assign to read only property '{key.ToStringJS()}' of object");
@@ -350,7 +359,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
     public static void SetPropNonEnum(JSValue self, string key, JSValue value)
     {
-        if (self is { Type: JSType.Object, _ref: JSObject obj })
+        if (self is { _ref: JSObject obj })
         {
             obj.DefineOwnProperty(key,
                 PropertyDescriptor.Data(value, writable: true, enumerable: false, configurable: true));
@@ -364,11 +373,11 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public static bool HasPropStr(JSValue self, string key)
     {
-        if (self.Type == JSType.Object)
+        if (self.IsObject)
         {
             return ((JSObject)self._ref!).TsClrHas(key);
         }
-        if (self.Type == JSType.String)
+        if (self.IsString)
         {
             var str = (string)self._ref!;
             if (key == "length") return true;
@@ -379,7 +388,7 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public static bool HasPropJSV(JSValue self, JSValue key)
     {
-        if (self is { Type: JSType.Object, _ref: JSObject obj })
+        if (self is { _ref: JSObject obj })
         {
             return obj.TsClrHas(key);
         }
@@ -388,9 +397,9 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public static bool DeleteProp(JSValue self, JSValue key)
     {
-        if (self.Type == JSType.Undefined || self.Type == JSType.Null)
+        if (self.IsUndefined || self.IsNull)
             throw new JSTypeError($"Cannot convert undefined or null to object");
-        if (self.Type == JSType.Object)
+        if (self.IsObject)
         {
             return ((JSObject)self._ref!).TsClrDelete(key);
         }
@@ -400,9 +409,9 @@ public readonly struct JSValue : IEquatable<JSValue>
     /// <summary>Strict mode delete — throws TypeError if property is non-configurable.</summary>
     public static bool DeletePropStrict(JSValue self, JSValue key)
     {
-        if (self.Type == JSType.Undefined || self.Type == JSType.Null)
+        if (self.IsUndefined || self.IsNull)
             throw new JSTypeError($"Cannot convert undefined or null to object");
-        if (self.Type == JSType.Object)
+        if (self.IsObject)
         {
             var result = ((JSObject)self._ref!).TsClrDelete(key);
             if (!result)
@@ -420,7 +429,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
     public static JSValue GetElement(JSValue arr, int index)
     {
-        if (arr.Type == JSType.Object)
+        if (arr.IsObject)
         {
             if (arr._ref is JSArray jsArr)
                 return jsArr.GetIndex(index);
@@ -434,7 +443,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Used by CIL emitter")]
     public static void SetElement(JSValue arr, int index, JSValue value)
     {
-        if (arr.Type == JSType.Object)
+        if (arr.IsObject)
         {
             if (arr._ref is JSArray jsArr)
                 jsArr.SetIndex(index, value);
@@ -480,63 +489,63 @@ public readonly struct JSValue : IEquatable<JSValue>
 
     public static JSValue CallFunc(JSValue func, JSValue thisArg, JSValue[] args)
     {
-        if (func is { Type: JSType.Object, _ref: JSFunction fn })
+        if (func is { _ref: JSFunction fn })
             return fn.Call(thisArg, args);
         throw NotAFunction(func);
     }
 
     public static JSValue CallFunc0(JSValue func, JSValue thisArg)
     {
-        if (func is { Type: JSType.Object, _ref: JSFunction fn })
+        if (func is { _ref: JSFunction fn })
             return fn.Call(thisArg);
         throw NotAFunction(func);
     }
 
     public static JSValue CallFunc1(JSValue func, JSValue thisArg, JSValue arg0)
     {
-        if (func is { Type: JSType.Object, _ref: JSFunction fn })
+        if (func is { _ref: JSFunction fn })
             return fn.Call(thisArg, arg0);
         throw NotAFunction(func);
     }
 
     public static JSValue CallFunc2(JSValue func, JSValue thisArg, JSValue arg0, JSValue arg1)
     {
-        if (func is { Type: JSType.Object, _ref: JSFunction fn })
+        if (func is { _ref: JSFunction fn })
             return fn.Call(thisArg, arg0, arg1);
         throw NotAFunction(func);
     }
 
     public static JSValue CallFunc3(JSValue func, JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2)
     {
-        if (func is { Type: JSType.Object, _ref: JSFunction fn })
+        if (func is { _ref: JSFunction fn })
             return fn.Call(thisArg, arg0, arg1, arg2);
         throw NotAFunction(func);
     }
 
     public static JSValue CallFunc4(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3)
     {
-        if (func is { Type: JSType.Object, _ref: JSFunction fn })
+        if (func is { _ref: JSFunction fn })
             return fn.Call(thisArg, a0, a1, a2, a3);
         throw NotAFunction(func);
     }
 
     public static JSValue CallFunc5(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3, JSValue a4)
     {
-        if (func is { Type: JSType.Object, _ref: JSFunction fn })
+        if (func is { _ref: JSFunction fn })
             return fn.Call(thisArg, a0, a1, a2, a3, a4);
         throw NotAFunction(func);
     }
 
     public static JSValue CallFunc6(JSValue func, JSValue thisArg, JSValue a0, JSValue a1, JSValue a2, JSValue a3, JSValue a4, JSValue a5)
     {
-        if (func is { Type: JSType.Object, _ref: JSFunction fn })
+        if (func is { _ref: JSFunction fn })
             return fn.Call(thisArg, a0, a1, a2, a3, a4, a5);
         throw NotAFunction(func);
     }
 
     public static JSValue ConstructFunc(JSValue func, JSValue[] args, JSValue newTarget)
     {
-        if (func is { Type: JSType.Object, _ref: JSFunction fn })
+        if (func is { _ref: JSFunction fn })
             return fn.Construct(args, newTarget.IsNullOrUndefined ? func : newTarget);
         throw new JSTypeError($"{ToStr(func)} is not a constructor");
     }
@@ -711,7 +720,7 @@ public readonly struct JSValue : IEquatable<JSValue>
         {
             var thisStr = FromString(str);
             return FromObject(new JSFunction((_, args) => protoMethod.Call(thisStr, args),
-                key, protoMethod is { Type: JSType.Object, _ref: JSFunction fn } ? fn.Length : 0));
+                key, protoMethod is { _ref: JSFunction fn } ? fn.Length : 0));
         }
         return Undefined;
     }
@@ -725,7 +734,7 @@ public readonly struct JSValue : IEquatable<JSValue>
         {
             var thisNum = FromDouble(num);
             return FromObject(new JSFunction((_, args) => protoMethod.Call(thisNum, args),
-                key, protoMethod is { Type: JSType.Object, _ref: JSFunction fn } ? fn.Length : 0));
+                key, protoMethod is { _ref: JSFunction fn } ? fn.Length : 0));
         }
         return Undefined;
     }
@@ -790,11 +799,12 @@ public readonly struct JSValue : IEquatable<JSValue>
         {
             JSType.Undefined => true,
             JSType.Null => true,
-            JSType.Boolean or JSType.Number => (double)_ref! == (double)other._ref!,
+            JSType.Boolean => _bits == other._bits,
+            JSType.Number => AsNumber() == other.AsNumber(),
             JSType.String => (string)_ref! == (string)other._ref!,
             _ => ReferenceEquals(_ref, other._ref)
         };
     }
 
-    public override int GetHashCode() => HashCode.Combine(Type, _ref);
+    public override int GetHashCode() => IsNumber ? AsNumber().GetHashCode() : HashCode.Combine(_bits, _ref);
 }

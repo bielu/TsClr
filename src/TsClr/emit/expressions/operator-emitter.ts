@@ -9,7 +9,11 @@ import { JSV, JSRT } from "../constants";
 const SYS_MATH = "[System.Runtime]System.Math";
 const SYS_STRING = "[System.Runtime]System.String";
 
-const EQUALITY: Record<string, string> = { "===": "StrictEquals", "!==": "StrictEquals", "==": "AbstractEquals", "!=": "AbstractEquals" };
+/** The runtime's methods that compare two values and give a bool */
+const COMPARISON: Record<string, string> = {
+  "===": "StrictEquals", "!==": "StrictEquals", "==": "AbstractEquals", "!=": "AbstractEquals",
+  "<": "LessThan", ">": "GreaterThan", "<=": "LessThanOrEqual", ">=": "GreaterThanOrEqual",
+};
 
 export class OperatorEmitter {
   constructor(private ctx: ExpressionEmitContext) {}
@@ -31,19 +35,6 @@ export class OperatorEmitter {
       this.ctx.emitAsString(expr.right);
       this.ctx.s.w.emit(`call string ${SYS_STRING}::Concat(string, string)`);
       return;
-    }
-
-    if (this.ctx.s.isKnownNumeric(expr.left) && this.ctx.s.isKnownNumeric(expr.right)) {
-      const numericOps: Record<string, string> = {
-        "+": "AddNumeric", "-": "SubtractNumeric", "*": "MultiplyNumeric",
-        "/": "DivideNumeric", "%": "RemainderNumeric",
-      };
-      if (numericOps[expr.op]) {
-        this.ctx.emitAsJSValue(expr.left);
-        this.ctx.emitAsJSValue(expr.right);
-        this.ctx.s.w.emit(`call ${JSV} ${JSRT}::${numericOps[expr.op]}(${JSV}, ${JSV})`);
-        return;
-      }
     }
 
     this.ctx.emitAsJSValue(expr.left);
@@ -205,8 +196,8 @@ export class OperatorEmitter {
   }
 
   /** Compares the two JSValues on the stack; leaves 0 or 1 */
-  private emitEquality(op: string): void {
-    this.ctx.s.w.emit(`call bool ${JSRT}::${EQUALITY[op]}(${JSV}, ${JSV})`);
+  private emitRuntimeComparison(op: string): void {
+    this.ctx.s.w.emit(`call bool ${JSRT}::${COMPARISON[op]}(${JSV}, ${JSV})`);
     if (op.startsWith("!")) {
       this.ctx.s.w.emit(`ldc.i4.0`);
       this.ctx.s.w.emit(`ceq`);
@@ -217,11 +208,11 @@ export class OperatorEmitter {
   emitComparison(expr: { op: string; left: IRExpression; right: IRExpression; strategy: any }): boolean {
     const isNumeric = this.ctx.s.currentFastVariant
       || (this.ctx.s.isEffectivelyFloat64(expr.left) && this.ctx.s.isEffectivelyFloat64(expr.right));
-    if (isNumeric && (EQUALITY[expr.op] || ["<", ">", "<=", ">="].includes(expr.op))) return this.emitStaticNumericBinaryOp(expr);
-    if (!EQUALITY[expr.op]) return false;
+    if (isNumeric && COMPARISON[expr.op]) return this.emitStaticNumericBinaryOp(expr);
+    if (!COMPARISON[expr.op]) return false;
     this.ctx.emitAsJSValue(expr.left);
     this.ctx.emitAsJSValue(expr.right);
-    this.emitEquality(expr.op);
+    this.emitRuntimeComparison(expr.op);
     return true;
   }
 
@@ -229,16 +220,14 @@ export class OperatorEmitter {
     const runtimeOps: Record<string, string> = {
       "+": "Add", "-": "Subtract", "*": "Multiply", "/": "Divide",
       "%": "Remainder", "**": "Exponentiate",
-      "<": "LessThan", ">": "GreaterThan",
-      "<=": "LessThanOrEqual", ">=": "GreaterThanOrEqual",
       "&": "BitwiseAnd", "|": "BitwiseOr", "^": "BitwiseXor",
       "<<": "LeftShift", ">>": "SignedRightShift", ">>>": "UnsignedRightShift",
     };
 
     if (runtimeOps[op]) {
       this.ctx.s.w.emit(`call ${JSV} ${JSRT}::${runtimeOps[op]}(${JSV}, ${JSV})`);
-    } else if (EQUALITY[op]) {
-      this.emitEquality(op);
+    } else if (COMPARISON[op]) {
+      this.emitRuntimeComparison(op);
       this.ctx.s.emitBoxBool();
     } else if (op === ",") {
       const tmpR = "$comma_r_" + this.ctx.s.w.newLabel("");

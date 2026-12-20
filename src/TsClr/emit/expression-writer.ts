@@ -855,7 +855,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.emitPropertyNameLoad(expr.property);
 
     this.emitNewCachedSlot();
-    this.s.w.emit(`call ${JSV} ${JSV}::GetPropCached(${JSV}, string, int32&)`);
+    this.s.w.emit(`call ${JSV} ${JSV}::${expr.property === "length" ? "GetLength" : "GetPropCached"}(${JSV}, string, int32&)`);
   }
 
   private emitAssignment(expr: { op: string; target: IRExpression; value: IRExpression }): void {
