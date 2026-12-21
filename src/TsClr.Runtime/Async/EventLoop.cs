@@ -71,10 +71,28 @@ public class EventLoop
     public void EnqueueMicrotask(Action task)
     {
         _microtasks.Enqueue(new(task, AsyncContext.Current));
+        if (_current != this) Wake?.Invoke();
     }
 
     /// <summary>The same for a callback that was registered earlier, with the values of that moment</summary>
-    internal void EnqueueMicrotask(Action task, System.Collections.Immutable.ImmutableDictionary<object, object> context) => _microtasks.Enqueue(new(task, context));
+    internal void EnqueueMicrotask(Action task, System.Collections.Immutable.ImmutableDictionary<object, object> context)
+    {
+        _microtasks.Enqueue(new(task, context));
+        if (_current != this) Wake?.Invoke();
+    }
+
+    /// <summary>
+    /// Called when another thread queues a microtask, such as a network reply or a .NET continuation. A host that runs the loop
+    /// with <see cref="PumpOnce"/> and waits for work of its own in between sets it, so that it can stop waiting.
+    /// </summary>
+    public Action? Wake { get; set; }
+
+    /// <summary>Whether microtasks are queued.</summary>
+    public bool HasMicrotasks => !_microtasks.IsEmpty;
+
+    /// <summary>How long until the next timer is due: 0 if one is, null if there is none. A cleared timer may still count.</summary>
+    public int? MillisecondsToNextTimer =>
+        _macrotasks.TryPeek(out _, out var due) ? (int)Math.Clamp(due.FireAt - _clock.ElapsedMilliseconds, 0, int.MaxValue) : null;
 
     /// <summary>
     /// Schedule a macrotask after a delay (setTimeout).
