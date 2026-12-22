@@ -10,7 +10,8 @@ public static partial class JSRuntime
     public static JSValue GetGlobal(string name, ref int slot)
     {
         var global = Realm.Current.GlobalObject;
-        if (InlineCache.TryGet(global, name, ref slot, out var value)) return value;
+        // undefined may also say that there is no such global, which is a ReferenceError
+        if (InlineCache.TryGet(global, name, ref slot, out var value) && !value.IsUndefined) return value;
         return global.TsClrHas(name) ? global.TsClrGet(name) : throw new JSReferenceError($"{name} is not defined");
     }
 

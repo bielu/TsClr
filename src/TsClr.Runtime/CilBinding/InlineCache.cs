@@ -9,8 +9,9 @@ namespace TsClr.Runtime.CilBinding;
 public static class InlineCache
 {
     /// <summary>
-    /// Reads a property of the object or of its prototypes. False when there is none of that name, or when one of the objects
-    /// on the way is of a kind that answers reads in its own way: the caller then reads it as usual.
+    /// Reads a property of the object or of its prototypes; undefined when there is none of that name and all of them are
+    /// ordinary objects. False when one of the objects on the way is of a kind that answers reads in its own way: the caller then
+    /// reads it as usual.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryGet(JSObject obj, string key, ref int slot, out JSValue value)
@@ -22,10 +23,11 @@ public static class InlineCache
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryGetOther(JSObject obj, string key, ref int slot, out JSValue value)
     {
-        if (!Find(obj, key, ref slot, out value))
+        if (!Find(obj, key, ref slot, out value, out var absent))
         {
+            // No object on the way has it and none answers reads in its own way: the read as usual would only look again
             value = JSValue.Undefined;
-            return false;
+            return absent;
         }
         if (value.IsDescriptor) value = value.AsDescriptor().Read(JSValue.FromObject(obj));
         return true;
@@ -46,10 +48,14 @@ public static class InlineCache
         else if (self.Type == JSType.String && !IsElementOrLength(key)) holder = Environment.Realm.Current.StringPrototype;
         else if (self.Type == JSType.Number) holder = Environment.Realm.Current.NumberPrototype;
 
-        if (holder != null && Find(holder, key, ref slot, out var stored))
+        if (holder != null)
         {
-            if (!stored.IsDescriptor) return stored;
-            if (!stored.AsDescriptor().IsAccessorDescriptor) return stored.AsDescriptor().ValueOrUndefined;
+            if (Find(holder, key, ref slot, out var stored, out var absent))
+            {
+                if (!stored.IsDescriptor) return stored;
+                if (!stored.AsDescriptor().IsAccessorDescriptor) return stored.AsDescriptor().ValueOrUndefined;
+            }
+            else if (absent) return JSValue.Undefined;
         }
         return JSValue.GetProp(self, key);
     }
@@ -57,8 +63,10 @@ public static class InlineCache
     private static bool IsElementOrLength(string key) => key.Length == 0 || char.IsAsciiDigit(key[0]) || key == "length";
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool Find(JSObject obj, string key, ref int slot, out JSValue stored)
+    /// <summary>Whether the object or one of its prototypes has the property; when not, absent says that all of them were ordinary, so there is none</summary>
+    private static bool Find(JSObject obj, string key, ref int slot, out JSValue stored, out bool absent)
     {
+        absent = false;
         for (var holder = obj; holder != null; holder = holder.Prototype)
         {
             if (holder.PropertiesOrNull is { } props)
@@ -71,8 +79,13 @@ public static class InlineCache
                     return true;
                 }
             }
-            if (!IsOrdinary(holder, key)) break;
+            if (!IsOrdinary(holder, key))
+            {
+                stored = default;
+                return false;
+            }
         }
+        absent = true;
         stored = default;
         return false;
     }
