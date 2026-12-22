@@ -276,6 +276,7 @@ export class AssemblyWriter {
         this.s.w.emit(`ldstr "${escapeILString(stmt.name)}"`);
         this.s.w.emit(`ldc.i4 ${expectedArgumentCount(stmt.params)}`);
         this.s.emitNewJSFunctionFromStack();
+        this.s.emitCalleeFlag(stmt);
         if (stmt.isGenerator) this.s.emitMarkGenerator(!!stmt.isAsync);
         this.s.emitWrapObject();
         this.s.w.emit(`stsfld ${JSV} ${sanitizeName(className)}::${sanitizeName(stmt.name)}`);

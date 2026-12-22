@@ -24,6 +24,13 @@ public class JSFunction : JSObject
             if (value) PropertiesOrNull?.Remove("prototype");
         }
     }
+    /// <summary>
+    /// Whether the function reads <see cref="CurrentCallee"/>: the arguments object outside strict mode has a callee, and a generator
+    /// object looks at the prototype of its function. Compiled code says so for the first; a generator function is one of the second.
+    /// Other calls do not keep track of the function that runs, which costs two writes with a GC barrier each.
+    /// </summary>
+    public bool NeedsCallee { get; set; }
+
     /// <summary>True if this is a generator function (cannot be used as constructor)</summary>
     public bool IsGenerator
     {
@@ -31,6 +38,7 @@ public class JSFunction : JSObject
         set
         {
             field = value;
+            if (value) NeedsCallee = true;
             if (value && Realm.Current.GeneratorFunctionPrototype is { } proto) Prototype = proto;
         }
     }
@@ -132,12 +140,28 @@ public class JSFunction : JSObject
         // new.target is nearly always undefined, and a function often has the variables of its caller: a write that changes nothing
         // still costs a write barrier
         if (!state.NewTarget.IsUndefined && !_isArrow) return CallWithoutNewTarget(state, effectiveThis, args);
+        if (NeedsCallee) return CallWithCallee(state, effectiveThis, args);
+        var prevEnv = state.Env;
+        var env = ClosureEnv ?? prevEnv;
+        if (!ReferenceEquals(env, prevEnv)) state.Env = env;
+        try { return _callTarget(effectiveThis, args); }
+        finally
+        {
+            state.Depth--;
+            if (!ReferenceEquals(env, prevEnv)) state.Env = prevEnv;
+        }
+    }
+
+    /// <summary>The rest of <see cref="Call(JSValue, JSValue[])"/> for a function that reads <see cref="CurrentCallee"/></summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private JSValue CallWithCallee(CallState state, JSValue thisArg, JSValue[] args)
+    {
         var prevCallee = state.Callee;
         var prevEnv = state.Env;
         var env = ClosureEnv ?? prevEnv;
         state.Callee = this;
         if (!ReferenceEquals(env, prevEnv)) state.Env = env;
-        try { return _callTarget(effectiveThis, args); }
+        try { return _callTarget(thisArg, args); }
         finally
         {
             state.Depth--;

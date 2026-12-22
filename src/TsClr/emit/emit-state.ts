@@ -295,6 +295,23 @@ export class EmitState {
     this.w.emit(`newobj instance void [TsClr.Runtime]TsClr.Runtime.CilBinding.JSFunction::.ctor(${FUNC3}, string, int32)`);
   }
 
+  /**
+   * After the JSFunction of a compiled function is made, with it on the stack: marks it as one that reads JSFunction.CurrentCallee,
+   * when its arguments object has a callee (see readsCallee). Generator functions are marked when they become generators.
+   */
+  emitCalleeFlag(fn: IRFunctionDecl | undefined): void {
+    if (!fn || !readsCallee(fn)) return;
+    this.w.emit(`dup`);
+    this.w.emit(`ldc.i4.1`);
+    this.w.emit(`callvirt instance void ${JSFN}::set_NeedsCallee(bool)`);
+  }
+
+  /** The function a lambda that was just queued is written from */
+  pendingDecl(name: string): IRFunctionDecl | undefined {
+    for (let i = this.pendingFunctions.length - 1; i >= 0; i--) if (this.pendingFunctions[i].name === name) return this.pendingFunctions[i].decl;
+    return undefined;
+  }
+
   /** Mark the JSFunction on top of stack as a generator function (non-constructable, with the prototype of its kind) */
   emitMarkGenerator(isAsync: boolean): void {
     this.w.emit(`dup`);
@@ -554,6 +571,14 @@ export function expectedArgumentCount(params: { defaultValue: any; isRest: boole
     count++;
   }
   return count;
+}
+
+/**
+ * Whether a function reads JSFunction.CurrentCallee: one that makes an arguments object outside strict mode, whose callee is the
+ * function. This is the test of FunctionWriter, which makes such an object for a function that is no arrow and mentions arguments.
+ */
+export function readsCallee(fn: IRFunctionDecl): boolean {
+  return !fn.isArrow && !fn.isStrict && (mentionsArguments(fn.params) || mentionsArguments(fn.body) || referencesArguments(fn.body));
 }
 
 export function referencesArguments(stmts: IRStatement[]): boolean {

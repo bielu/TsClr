@@ -103,6 +103,7 @@ export class ModuleClassRegistration {
       this.s.w.emit(`ldstr "${escapeILString(sm.name)}"`);
       this.s.w.emit(`ldc.i4 ${expectedArgumentCount(sm.params)}`);
       this.s.emitNewJSFunctionFromStack();
+      this.s.emitCalleeFlag(this.s.pendingDecl(smLambda));
       this.s.emitWrapObject();
       if (sm.isComputed && sm.computedKey) {
         this.s.emitSetPropNonEnumJSV();
@@ -141,6 +142,7 @@ export class ModuleClassRegistration {
           this.s.w.emit(`ldstr "${type === "getter" ? "get" : "set"} ${escapeILString(name)}"`);
           this.s.w.emit(`ldc.i4.${type === "getter" ? "0" : "1"}`);
           this.s.emitNewJSFunctionFromStack();
+          this.s.emitCalleeFlag(this.s.pendingDecl(lambdaName));
           this.s.emitWrapObject();
         } else {
           this.s.emitLoadUndefined();
@@ -266,6 +268,7 @@ export class ModuleClassRegistration {
       this.s.w.emit(`ldstr "${escapeILString(method.name)}"`);
       this.s.w.emit(`ldc.i4 ${expectedArgumentCount(method.params)}`);
       this.s.emitNewJSFunctionFromStack();
+      this.s.emitCalleeFlag(this.s.pendingDecl(protoLambda));
       this.s.emitWrapObject();
       if (method.isComputed && method.computedKey) {
         this.s.emitSetPropNonEnumJSV();
@@ -307,6 +310,7 @@ export class ModuleClassRegistration {
           this.s.w.emit(`ldstr "${type === "getter" ? "get" : "set"} ${escapeILString(name)}"`);
           this.s.w.emit(`ldc.i4.${type === "getter" ? "0" : "1"}`);
           this.s.emitNewJSFunctionFromStack();
+          this.s.emitCalleeFlag(this.s.pendingDecl(lambdaName));
           this.s.emitWrapObject();
         } else {
           this.s.emitLoadUndefined();

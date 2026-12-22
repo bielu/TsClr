@@ -1314,6 +1314,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     this.s.w.emit(`ldstr "${escapeILString(expr.name ?? "")}"`);
     this.s.w.emit(`ldc.i4 ${expectedArgumentCount(expr.params)}`);
     this.s.emitNewJSFunctionFromStack();
+    this.s.emitCalleeFlag(this.s.pendingDecl(lambdaName));
 
     // Mark arrow functions as non-constructable
     if (expr.isArrow) {
