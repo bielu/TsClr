@@ -40,10 +40,12 @@ public static class InlineCache
         if (self.Type == JSType.Object)
         {
             var obj = self.AsObject();
-            if (TryGet(obj, key, ref slot, out var own)) return own;
+            // A method is nearly always on the prototype: when the object surely has no property of the name, look there at once
+            if (obj.GetType() == typeof(JSObject) && obj.PropertiesOrNull is { } props && !props.MayHave(key)) holder = obj.Prototype;
+            else if (TryGet(obj, key, ref slot, out var own)) return own;
             // An array keeps its elements and length outside its properties, and TryGet has seen that it has no property of this name
-            if (obj.GetType() != typeof(JSArray) || IsElementOrLength(key)) return obj.TsClrGet(key);
-            holder = obj.Prototype;
+            else if (obj.GetType() != typeof(JSArray) || IsElementOrLength(key)) return obj.TsClrGet(key);
+            else holder = obj.Prototype;
         }
         else if (self.Type == JSType.String && !IsElementOrLength(key)) holder = Environment.Realm.Current.StringPrototype;
         else if (self.Type == JSType.Number) holder = Environment.Realm.Current.NumberPrototype;
