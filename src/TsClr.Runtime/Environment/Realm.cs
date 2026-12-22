@@ -13,6 +13,9 @@ public class Realm
 
     /// <summary>The Symbol.iterator that arrays have as long as nobody replaces it</summary>
     internal JSObject ArrayIterate { get; private set; } = null!;
+
+    /// <summary>The Error constructor of this realm, whose stackTraceLimit says how much stack a new error keeps</summary>
+    internal JSObject? ErrorConstructor { get; set; }
     public JSObject ObjectPrototype { get; private set; } = null!;
     public JSObject StringPrototype { get; private set; } = null!;
     public JSObject NumberPrototype { get; private set; } = null!;

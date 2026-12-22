@@ -23,6 +23,14 @@ internal static class MethodInvokeExtensions
 /// </summary>
 public static class JSBindingRegistry
 {
+    /// <summary>The Error constructor keeps stackTraceLimit, which V8 has and code sets to 0 to make errors cheap; see Builtins.Error</summary>
+    private static void RememberError(Environment.Realm realm, Type type, JSFunction ctor)
+    {
+        if (type != typeof(Builtins.Error) || realm.ErrorConstructor != null) return;
+        ctor.TsClrSet("stackTraceLimit", Builtins.Error.DefaultStackTraceLimit);
+        realm.ErrorConstructor = ctor;
+    }
+
     private static readonly Dictionary<Type, JSObject> PrototypeCache = new();
     
     /// <summary>
@@ -165,6 +173,7 @@ public static class JSBindingRegistry
                     }
 
                     ctor.TsClrSet("prototype", JSValue.FromObject(proto));
+                    RememberError(realm, type, ctor);
 
                     // Static methods → constructor statics
                     foreach (var sm in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
@@ -402,6 +411,7 @@ public static class JSBindingRegistry
         }
 
         ctor.TsClrSet("prototype", JSValue.FromObject(proto));
+        RememberError(realm, type, ctor);
 
         // Static methods → constructor statics
         foreach (var sm in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))

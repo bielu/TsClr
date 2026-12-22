@@ -25,11 +25,13 @@ public class Error : JSObject
     private readonly bool _hasCause;
 
     // Most errors are caught without a look at their stack, so it is put into words when something reads it
-    private readonly System.Diagnostics.StackTrace _trace = new(fNeedFileInfo: false);
+    private readonly int _frameLimit = FrameLimit();
+    private readonly System.Diagnostics.StackTrace? _trace;
     private string? _stack;
 
     public Error(JSValue[] args)
     {
+        if (_frameLimit > 0) _trace = new(fNeedFileInfo: false);
         Name = "Error";
         Message = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
 
@@ -45,6 +47,7 @@ public class Error : JSObject
 
     protected Error(string name, JSValue[] args)
     {
+        if (_frameLimit > 0) _trace = new(fNeedFileInfo: false);
         Name = name;
         Message = args.Length > 0 && !args[0].IsNullOrUndefined ? args[0].ToStringJS() : "";
 
@@ -98,14 +101,33 @@ public class Error : JSObject
         return backing is Error;
     }
 
+    /// <summary>The frames given as Error.stackTraceLimit is when the error is made, as in V8</summary>
+    internal const int DefaultStackTraceLimit = 10;
+
+    /// <summary>
+    /// How many frames the stack of a new error shows, from Error.stackTraceLimit as in V8: none when it is not a number above 0. Code
+    /// that makes errors for control flow sets it to 0 around the construction (LangGraph's EmptyChannelError), as walking the stack
+    /// of .NET is the most of what an error costs. Without the property, as before.
+    /// </summary>
+    private static int FrameLimit()
+    {
+        if (Environment.Realm.CurrentOrNull?.ErrorConstructor?.GetOwnPropertyDescriptor("stackTraceLimit") is not { IsAccessorDescriptor: false } limit)
+            return int.MaxValue;
+        var value = limit.ValueOrUndefined;
+        if (value.Type != JSType.Number || !(value.AsNumber() > 0)) return 0;
+        return value.AsNumber() >= int.MaxValue ? int.MaxValue : (int)Math.Ceiling(value.AsNumber());
+    }
+
     [JSIgnore]
     private string DescribeStack()
     {
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"{Name}: {Message}");
 
-        foreach (var frame in _trace.GetFrames())
+        var shown = 0;
+        foreach (var frame in _trace?.GetFrames() ?? [])
         {
+            if (shown == _frameLimit) break;
             var method = frame.GetMethod();
             if (method == null) continue;
             var declaringType = method.DeclaringType?.FullName ?? "";
@@ -122,6 +144,7 @@ public class Error : JSObject
                 sb.AppendLine($"    at {displayName} ({sourceLoc})");
             else
                 sb.AppendLine($"    at {displayName} ({declaringType})");
+            shown++;
         }
 
         return sb.ToString().TrimEnd();
