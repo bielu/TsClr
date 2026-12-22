@@ -64,7 +64,8 @@ public static class InlineCache
             if (holder.PropertiesOrNull is { } props)
             {
                 if (props.TryGetAt(slot, key, out stored)) return true;
-                if (props.TryGet(key, out var found, out stored))
+                // A method is nearly always on a prototype: the object itself is passed over by the bits of the names it has had
+                if (props.MayHave(key) && props.TryGet(key, out var found, out stored))
                 {
                     slot = found;
                     return true;

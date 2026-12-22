@@ -17,9 +17,36 @@ namespace TsClr.Runtime.Async;
 public class EventLoop
 {
     /// <summary>A callback and the values of AsyncLocalStorage it runs with</summary>
-    private readonly record struct Microtask(Action Callback, System.Collections.Immutable.ImmutableDictionary<object, object> Context);
+    /// <summary>A callback, or in its stead a job that is an object of its own and needs no delegate (a reaction of a promise)</summary>
+    private readonly record struct Microtask(Action? Callback, MicrotaskJob? Job, System.Collections.Immutable.ImmutableDictionary<object, object> Context);
 
+    /// <summary>Microtasks queued on the thread of the loop, nearly all of them: a plain queue, without the atomic operations of the other</summary>
+    private readonly Queue<Microtask> _localMicrotasks = new();
+    /// <summary>Microtasks queued from other threads</summary>
     private readonly ConcurrentQueue<Microtask> _microtasks = new();
+
+    private void Enqueue(Microtask task)
+    {
+        if (_current == this)
+        {
+            _localMicrotasks.Enqueue(task);
+            return;
+        }
+        _microtasks.Enqueue(task);
+        Wake?.Invoke();
+    }
+
+    /// <summary>
+    /// The next microtask in the order they were queued: what came from outside the thread of the loop (before it ran, from a
+    /// nested loop, from another thread) is moved behind the local ones queued so far, so that nothing queued later overtakes it
+    /// </summary>
+    private bool TryDequeueMicrotask(out Microtask task)
+    {
+        while (!_microtasks.IsEmpty && _microtasks.TryDequeue(out var outside)) _localMicrotasks.Enqueue(outside);
+        return _localMicrotasks.TryDequeue(out task);
+    }
+
+    private bool NoMicrotasks => _localMicrotasks.Count == 0 && _microtasks.IsEmpty;
     private readonly PriorityQueue<TimerEntry, (long FireAt, long Order)> _macrotasks = new(); // timers due at the same time fire in the order they were set
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly HashSet<int> _activeTimers = new();
@@ -70,15 +97,19 @@ public class EventLoop
     /// </summary>
     public void EnqueueMicrotask(Action task)
     {
-        _microtasks.Enqueue(new(task, AsyncContext.Current));
-        if (_current != this) Wake?.Invoke();
+        Enqueue(new(task, null, AsyncContext.Current));
     }
 
     /// <summary>The same for a callback that was registered earlier, with the values of that moment</summary>
     internal void EnqueueMicrotask(Action task, System.Collections.Immutable.ImmutableDictionary<object, object> context)
     {
-        _microtasks.Enqueue(new(task, context));
-        if (_current != this) Wake?.Invoke();
+        Enqueue(new(task, null, context));
+    }
+
+    /// <summary>The same for a job that is an object of its own</summary>
+    internal void EnqueueMicrotask(MicrotaskJob job, System.Collections.Immutable.ImmutableDictionary<object, object> context)
+    {
+        Enqueue(new(null, job, context));
     }
 
     /// <summary>
@@ -88,7 +119,7 @@ public class EventLoop
     public Action? Wake { get; set; }
 
     /// <summary>Whether microtasks are queued.</summary>
-    public bool HasMicrotasks => !_microtasks.IsEmpty;
+    public bool HasMicrotasks => !NoMicrotasks;
 
     /// <summary>How long until the next timer is due: 0 if one is, null if there is none. A cleared timer may still count.</summary>
     public int? MillisecondsToNextTimer =>
@@ -144,7 +175,7 @@ public class EventLoop
     private void Schedule(TimerEntry entry, long fireAt) => _macrotasks.Enqueue(entry, (fireAt, _nextOrder++));
 
     /// <summary>Whether something is left to wait for: cleared timers and those that do not keep the loop alive do not count</summary>
-    private bool HasPendingWork => _activeHandles > 0 || _activeIntervals.Count + _activeTimers.Count > _unrefTimers.Count || !_microtasks.IsEmpty;
+    private bool HasPendingWork => _activeHandles > 0 || _activeIntervals.Count + _activeTimers.Count > _unrefTimers.Count || !NoMicrotasks;
 
     /// <summary>
     /// Cancel a setInterval.
@@ -279,12 +310,12 @@ public class EventLoop
             }
             return true; // macrotasks pending but not yet ready
         }
-        return _microtasks.Count > 0; // return true if there's still work
+        return !NoMicrotasks; // return true if there's still work
     }
 
     private void DrainMicrotasks()
     {
-        if (_microtasks.IsEmpty) return;
+        if (NoMicrotasks) return;
         var outside = AsyncContext.Current;
         try { RunMicrotasks(); }
         finally { AsyncContext.Current = outside; }
@@ -292,10 +323,14 @@ public class EventLoop
 
     private void RunMicrotasks()
     {
-        while (_microtasks.TryDequeue(out var task))
+        while (TryDequeueMicrotask(out var task))
         {
             AsyncContext.Current = task.Context;
-            try { task.Callback(); }
+            try
+            {
+                if (task.Job != null) task.Job.Run();
+                else task.Callback!();
+            }
             catch (Exception ex)
             {
                 // Unhandled rejection — log to stderr

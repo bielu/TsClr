@@ -41,7 +41,21 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
 
     // Reactions wait here while the promise is pending and are queued as microtasks the moment it settles (§27.2.1.4),
     // so a reaction runs one tick after the settling, as in Node
-    private List<Action>? _reactions;
+    /// <summary>What runs when it settles, in the order it was added: nothing, one reaction, or a List&lt;object&gt; of them; a reaction is a <see cref="PromiseReaction"/> or an Action</summary>
+    private object? _reactions;
+
+    private void AddReaction(object reaction)
+    {
+        if (_reactions == null) _reactions = reaction;
+        else if (_reactions is List<object> list) list.Add(reaction);
+        else _reactions = new List<object>(2) { _reactions, reaction };
+    }
+
+    private static void RunReaction(object reaction)
+    {
+        if (reaction is PromiseReaction promiseReaction) promiseReaction.Schedule();
+        else ((Action)reaction)();
+    }
 
     /// <summary>
     /// Whether this is a promise of Promise itself. One of a subclass is asked through its then, which the subclass may have
@@ -71,8 +85,9 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     {
         var reactions = _reactions;
         _reactions = null;
-        if (reactions == null) return;
-        foreach (var reaction in reactions) reaction();
+        if (reactions is List<object> list)
+            foreach (var reaction in list) RunReaction(reaction);
+        else if (reactions != null) RunReaction(reactions);
     }
     public JSValue? ResultValue { get; internal set; }
 
@@ -207,7 +222,7 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
     internal void OnSettledAtOnce(Action continuation)
     {
         MarkHandled();
-        (_reactions ??= new()).Add(AsyncContext.Bind(continuation));
+        AddReaction(AsyncContext.Bind(continuation));
     }
 
     /// <summary>How .NET waits for this promise when a compiled async function awaits it</summary>
@@ -224,9 +239,9 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
             now.EnqueueMicrotask(continuation, context);
             return;
         }
-        void Queue() { if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(continuation, context); else AsyncContext.Run(continuation, context); }
-        if (State == PromiseState.Pending) (_reactions ??= new(1)).Add(Queue);
-        else Queue();
+        var reaction = new AwaitReaction(continuation, context);
+        if (State == PromiseState.Pending) AddReaction(reaction);
+        else reaction.Schedule();
     }
 
     /// <summary>
@@ -242,60 +257,10 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
         };
 
         // A reaction runs in the context that registered it, not the one that settles the promise
-        var context = AsyncContext.Current;
-
-        void ScheduleCallback()
-        {
-            var loop = EventLoop.Current;
-            var handler = () =>
-            {
-                try
-                {
-                    if (State == PromiseState.Fulfilled)
-                    {
-                        if (onFulfilled is { IsCallable: true })
-                        {
-                            var result = onFulfilled.Value.Call(JSValue.Undefined, [ResultValue ?? JSValue.Undefined]);
-                            next.Resolve(result);
-                        }
-                        else
-                        {
-                            next.Resolve(ResultValue ?? JSValue.Undefined);
-                        }
-                    }
-                    else if (State == PromiseState.Rejected)
-                    {
-                        if (onRejected is { IsCallable: true })
-                        {
-                            var result = onRejected.Value.Call(JSValue.Undefined, [ResultValue ?? JSValue.Undefined]);
-                            next.Resolve(result);
-                        }
-                        else
-                        {
-                            next.Reject(ResultValue ?? JSValue.Undefined);
-                        }
-                    }
-                }
-                catch (JSException ex)
-                {
-                    next.Reject(ex.ErrorValue);
-                }
-            };
-
-            if (loop != null) loop.EnqueueMicrotask(handler, context);
-            else AsyncContext.Run(handler, context); // No event loop — run synchronously (fallback)
-        }
-
-        if (State != PromiseState.Pending)
-        {
-            // Already settled — schedule microtask immediately
-            ScheduleCallback();
-        }
-        else
-        {
-            // Pending: queued as a microtask by whatever settles this promise
-            (_reactions ??= new(1)).Add(ScheduleCallback);
-        }
+        var reaction = new ThenReaction(this, onFulfilled, onRejected, next, AsyncContext.Current);
+        // Already settled: a microtask now; pending: queued as a microtask by whatever settles this promise
+        if (State != PromiseState.Pending) reaction.Schedule();
+        else AddReaction(reaction);
 
         return next;
     }

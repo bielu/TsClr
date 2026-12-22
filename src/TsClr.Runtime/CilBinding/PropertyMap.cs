@@ -113,6 +113,10 @@ public sealed class PropertyMap
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong NameBit(string key) => 1UL << ((key.Length + (key.Length > 0 ? key[0] * 7 : 0)) & 63);
 
+    /// <summary>False when no property of this name was ever added, so that it is surely not there; true says nothing</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool MayHave(string key) => (_names & NameBit(key)) != 0;
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private int FindEqual(string key)
     {
