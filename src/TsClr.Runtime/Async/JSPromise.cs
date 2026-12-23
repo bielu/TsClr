@@ -140,12 +140,8 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
             }
             // NewPromiseResolveThenableJob (§27.2.2.2): the then of the other promise is called from a microtask, so
             // following a promise takes two ticks after it settles, not one
-            var loop = EventLoop.Current;
-            void Follow() => otherPromise.Then(
-                new JSNativeFunction((_, args) => { Resolve(args.Length > 0 ? args[0] : JSValue.Undefined); return JSValue.Undefined; }),
-                new JSNativeFunction((_, args) => { Reject(args.Length > 0 ? args[0] : JSValue.Undefined); return JSValue.Undefined; })
-            );
-            if (loop != null) loop.EnqueueMicrotask(Follow); else Follow();
+            if (EventLoop.Current is { } loop) loop.EnqueueMicrotask(new FollowJob(otherPromise, this), AsyncContext.Current);
+            else otherPromise.AddFollower(this);
             return;
         }
 
@@ -242,6 +238,15 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
         var reaction = new AwaitReaction(continuation, context);
         if (State == PromiseState.Pending) AddReaction(reaction);
         else reaction.Schedule();
+    }
+
+    /// <summary>What then() with functions that settle the follower would do, without them and without the promise then() returns</summary>
+    internal void AddFollower(JSPromise follower)
+    {
+        MarkHandled();
+        var reaction = new FollowReaction(this, follower, AsyncContext.Current);
+        if (State != PromiseState.Pending) reaction.Schedule();
+        else AddReaction(reaction);
     }
 
     /// <summary>

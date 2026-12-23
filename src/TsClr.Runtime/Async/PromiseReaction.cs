@@ -53,6 +53,27 @@ internal sealed class ThenReaction(JSPromise source, JSValue? onFulfilled, JSVal
     }
 }
 
+/// <summary>
+/// A promise resolved with another promise of Promise itself follows it (§27.2.2.2): one tick later it registers a reaction on
+/// the other, which settles the first the way the other settled. What the spec does with resolving functions and a then() whose
+/// promise nobody sees, without either.
+/// </summary>
+internal sealed class FollowJob(JSPromise followed, JSPromise follower) : MicrotaskJob
+{
+    public override void Run() => followed.AddFollower(follower);
+}
+
+/// <summary>Settles the follower the way the followed promise settled</summary>
+internal sealed class FollowReaction(JSPromise followed, JSPromise follower, ImmutableDictionary<object, object> context) : PromiseReaction(context)
+{
+    public override void Run()
+    {
+        var value = followed.ResultValue ?? JSValue.Undefined;
+        if (followed.State == JSPromise.PromiseState.Fulfilled) follower.Resolve(value);
+        else if (followed.State == JSPromise.PromiseState.Rejected) follower.Reject(value);
+    }
+}
+
 /// <summary>await of a compiled async function: resumes it</summary>
 internal sealed class AwaitReaction(Action continuation, ImmutableDictionary<object, object> context) : PromiseReaction(context)
 {

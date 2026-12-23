@@ -23,4 +23,22 @@ describe("microtask order", () => {
     `, "main.ts", {}, { lowerAsync: true });
     expect(out.replace(/\r/g, "").trim()).toBe("f0,sync,a1,q1,f1,c1,thenable,later1 L,later2 L,f2,fin,t t,a2 x,timeout");
   }, 120000);
+
+  it("is the order of Node for a promise resolved with another promise (lowered async)", async () => {
+    const out = await compileAndRun(String.raw`
+      var out = [];
+      var resolveP, rejectQ;
+      var p = new Promise(function (r) { resolveP = r; });
+      var q = new Promise(function (_, j) { rejectQ = j; });
+      new Promise(function (r) { r(p); }).then(function (v) { out.push("follow p " + v); });
+      new Promise(function (r) { r(q); }).then(null, function (e) { out.push("follow q " + e); });
+      new Promise(function (r) { r(Promise.resolve("now")); }).then(function (v) { out.push("follow settled " + v); });
+      class Sub extends Promise { then(a, b) { out.push("sub then"); return super.then(a, b); } }
+      new Promise(function (r) { r(Sub.resolve("s")); }).then(function (v) { out.push("follow sub " + v); });
+      (async function () { return p; })().then(function (v) { out.push("async returns p " + v); });
+      Promise.resolve().then(function () { out.push("m1"); resolveP("P"); rejectQ("Q"); }).then(function () { out.push("m2"); }).then(function () { out.push("m3"); }).then(function () { out.push("m4"); }).then(function () { out.push("m5"); });
+      setTimeout(function () { console.log(out.join(",")); }, 0);
+    `, "main.ts", {}, { lowerAsync: true });
+    expect(out.replace(/\r/g, "").trim()).toBe("sub then,m1,m2,follow settled now,follow sub s,follow p P,async returns p P,follow q Q,m3,m4,m5");
+  }, 120000);
 });
