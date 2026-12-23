@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { compileAndRun } from "../helpers/compile-and-run";
 
 // A cached read of a property that no object on the way has gives undefined at once when all of them are ordinary objects;
-// a getter added to a prototype later and a global that does not exist still behave as in Node. (A proxy as a prototype is
+// a getter added to a prototype later, a global getter that gives undefined (it runs once) and a global that does not exist still behave as in Node. (A proxy as a prototype is
 // not asked for an inherited property: seen, not fixed.)
 describe("a property that is not there", () => {
   it("reads as undefined, and as the getter when there is one", async () => {
@@ -27,7 +27,11 @@ describe("a property that is not there", () => {
       var arr = [1];
       out.push(read(arr), typeof arr.nothere, read(function () {}), read("str"));
       console.log(out.join(","));
+      var reads = 0;
+      Object.defineProperty(globalThis, "undefinedByGetter", { get: function () { reads++; return undefined; }, configurable: true });
+      var seen = undefinedByGetter;
+      console.log("getter", reads, String(seen));
     `, "absent.js");
-    expect(out.replace(/\r/g, "").trim()).toBe(",,TypeError,,,from getter,,from getter,,undefined,ReferenceError,undefined,,undefined,,");
+    expect(out.replace(/\r/g, "").trim()).toBe(",,TypeError,,,from getter,,from getter,,undefined,ReferenceError,undefined,,undefined,,\ngetter 1 undefined");
   }, 120000);
 });
