@@ -15,6 +15,22 @@ public class JSRegExp : JSObject
     private readonly bool _global;
     private readonly bool _sticky;
 
+    /// <summary>
+    /// The .NET regex of a pattern and its flags, made once: a regex literal makes a new RegExp each time it is evaluated, and
+    /// parsing the pattern again each time cost more than all the rest. A .NET Regex is immutable and can be shared.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Pattern, string Flags), Regex> TranslatedCache = new();
+
+    private const int TranslatedCacheLimit = 1024;
+
+    private static Regex Translated(string pattern, string flags, bool unicode, RegexOptions options)
+    {
+        if (TranslatedCache.TryGetValue((pattern, flags), out var cached)) return cached;
+        var regex = new Regex(TranslatePattern(unicode ? TranslateCodePoints(pattern) : pattern), options);
+        if (TranslatedCache.Count < TranslatedCacheLimit) TranslatedCache.TryAdd((pattern, flags), regex);
+        return regex;
+    }
+
     public JSRegExp(string pattern, string flags = "")
     {
         Pattern = pattern;
@@ -40,7 +56,7 @@ public class JSRegExp : JSObject
         if (flags.Contains('s')) options |= RegexOptions.Singleline;
 
         var unicode = flags.Contains('u') || flags.Contains('v');
-        DotNetRegex = new Regex(TranslatePattern(unicode ? TranslateCodePoints(pattern) : pattern), options);
+        DotNetRegex = Translated(pattern, flags, unicode, options);
 
         // lastIndex as getter/setter
         DefineOwnProperty("lastIndex", new PropertyDescriptor
