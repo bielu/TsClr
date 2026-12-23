@@ -31,8 +31,23 @@ internal static class BoundMethod
     }
 
     /// <summary>A constructor as a function of the script's arguments, each converted to the type of its parameter</summary>
+    /// <summary>Constructors that scripts call often, called directly: reflection boxes, copies the arguments and costs a lot more</summary>
+    private static readonly Dictionary<Type, Func<JSValue[], object>> Direct = new()
+    {
+        [typeof(Builtins.Set)] = args => new Builtins.Set(args),
+        [typeof(Builtins.Map)] = args => new Builtins.Map(args),
+        [typeof(Builtins.Date)] = args => new Builtins.Date(args),
+        [typeof(Builtins.Error)] = args => new Builtins.Error(args),
+        [typeof(Builtins.TypeError)] = args => new Builtins.TypeError(args),
+        [typeof(Builtins.RangeError)] = args => new Builtins.RangeError(args),
+        [typeof(Builtins.ReferenceError)] = args => new Builtins.ReferenceError(args),
+        [typeof(Builtins.SyntaxError)] = args => new Builtins.SyntaxError(args),
+    };
+
     public static Func<JSValue[], object> Constructor(ConstructorInfo constructor)
     {
+        if (constructor.GetParameters() is [{ ParameterType: var only }] && only == typeof(JSValue[])
+            && Direct.TryGetValue(constructor.DeclaringType!, out var direct)) return direct;
         var parameters = Array.ConvertAll(constructor.GetParameters(), p => p.ParameterType);
         ConstructorInvoker? invoker = null;
         return args =>

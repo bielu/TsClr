@@ -743,13 +743,7 @@ public readonly struct JSValue : IEquatable<JSValue>
         var realm = Environment.Realm.Current;
         var protoMethod = realm.StringPrototype.TsClrGet(key);
         if (key == "constructor") return protoMethod;
-        if (protoMethod is { IsNullOrUndefined: false, IsCallable: true })
-        {
-            var thisStr = FromString(str);
-            return FromObject(new JSFunction((_, args) => protoMethod.Call(thisStr, args),
-                key, protoMethod is { _ref: JSFunction fn } ? fn.Length : 0));
-        }
-        return Undefined;
+        return protoMethod is { IsNullOrUndefined: false, IsCallable: true } ? BoundToPrimitive(protoMethod, FromString(str), key) : Undefined;
     }
 
     private static JSValue GetNumberProp(double num, string key)
@@ -757,14 +751,12 @@ public readonly struct JSValue : IEquatable<JSValue>
         var realm = Environment.Realm.Current;
         var protoMethod = realm.NumberPrototype.TsClrGet(key);
         if (key == "constructor") return protoMethod;
-        if (protoMethod is { IsNullOrUndefined: false, IsCallable: true })
-        {
-            var thisNum = FromDouble(num);
-            return FromObject(new JSFunction((_, args) => protoMethod.Call(thisNum, args),
-                key, protoMethod is { _ref: JSFunction fn } ? fn.Length : 0));
-        }
-        return Undefined;
+        return protoMethod is { IsNullOrUndefined: false, IsCallable: true } ? BoundToPrimitive(protoMethod, FromDouble(num), key) : Undefined;
     }
+
+    /// <summary>A method of a prototype that a string or number read as a value; a method of its own, so that its closure is made only here and not on every read</summary>
+    private static JSValue BoundToPrimitive(JSValue method, JSValue primitive, string key)
+        => FromObject(new JSFunction((_, args) => method.Call(primitive, args), key, method is { _ref: JSFunction fn } ? fn.Length : 0));
 
     private static JSValue GetBooleanProp(double numVal, string key)
     {

@@ -193,6 +193,8 @@ public static partial class JSRuntime
 
     private static bool OtherStrictEquals(JSValue x, JSValue y)
     {
+        // Two strings, the commonest case here: key === "name"
+        if (x.IsString && y.IsString) return string.Equals(x.AsString(), y.AsString());
         if (x.Type != y.Type) return false;
 
         return x.Type switch

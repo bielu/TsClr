@@ -159,7 +159,23 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
             catch (JSException ex) { Reject(ex.ErrorValue); return; }
             if (then.IsCallable)
             {
-                var thenable = value;
+                FollowThenable(value, then);
+                return;
+            }
+        }
+
+        State = PromiseState.Fulfilled;
+        ResultValue = value;
+        FlushReactions();
+        Complete();
+    }
+
+    /// <summary>
+    /// NewPromiseResolveThenableJob for a thenable that is not a promise of Promise. A method of its own: its closure would
+    /// otherwise be made at the start of every Resolve of an object.
+    /// </summary>
+    private void FollowThenable(JSValue thenable, JSValue then)
+    {
                 EventLoop.Current!.EnqueueMicrotask(() =>
                 {
                     var called = false;
@@ -180,14 +196,6 @@ public class JSPromise : JSObject, System.Runtime.CompilerServices.ICriticalNoti
                     try { then.Call(thenable, [resolveFn, rejectFn]); }
                     catch (JSException ex) { if (!called) { called = true; Reject(ex.ErrorValue); } }
                 });
-                return;
-            }
-        }
-
-        State = PromiseState.Fulfilled;
-        ResultValue = value;
-        FlushReactions();
-        Complete();
     }
 
     /// <summary>A thenable that is not a promise, as a promise that follows it; anything else unchanged</summary>
