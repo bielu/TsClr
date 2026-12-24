@@ -200,22 +200,7 @@ public static partial class JSRuntime
 
     /// <summary>Strict mode arguments object — callee/caller throw TypeError on access</summary>
     public static JSValue CreateStrictArgumentsObject(JSValue[] args)
-    {
-        var realm = Environment.Realm.Current;
-        var obj = realm.CreateObject(args.Length + 3);
-        for (var i = 0; i < args.Length; i++)
-            obj.DefineOwnProperty(i.ToString(), PropertyDescriptor.Data(args[i], writable: true, enumerable: true, configurable: true));
-        obj.DefineOwnProperty("length", PropertyDescriptor.Data(JSNumber.Create(args.Length), writable: true, enumerable: false, configurable: true));
-        // Strict mode: callee/caller are throwing accessors
-        var thrower = realm.ThrowTypeError;
-        obj.DefineOwnProperty("callee", new CilBinding.PropertyDescriptor { Getter = thrower, Setter = thrower, Enumerable = false, Configurable = false });
-        // Symbol.iterator — use Array.prototype[Symbol.iterator] per spec
-        var iterKey = CilBinding.JSSymbol.Iterator.PropertyKey;
-        var arrayIterator = realm.ArrayPrototype.GetOwnPropertyDescriptor(iterKey);
-        if (arrayIterator?.Value != null)
-            obj.DefineOwnProperty(iterKey, PropertyDescriptor.Data(arrayIterator.Value.Value, writable: true, enumerable: false, configurable: true));
-        return JSValue.FromObject(obj);
-    }
+        => JSValue.FromObject(new CilBinding.StrictArguments(args, Environment.Realm.Current));
 
     // === Rest parameters ===
     public static JSValue CreateRestArray(JSValue[] args, int startIndex)
