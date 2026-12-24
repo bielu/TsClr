@@ -89,6 +89,7 @@ export class EmitState {
   // === Inline Cache / Property Constants ===
   cachedSlotCount = 0;
   deferredStaticFields: string[] = [];
+  sharedDelegateCount = 0;
 
   /** Resolve an import specifier relative to the importing module's file path */
   resolveModuleClass(specifier: string, parentFileName: string | undefined): string | undefined {
@@ -387,12 +388,30 @@ export class EmitState {
    * Leaves JSFunction (as JSObject) on stack.
    */
   emitCreateJSFunction(moduleClass: string, methodName: string, jsName: string, paramCount: number): void {
-    this.w.emit(`ldnull`);
-    this.w.emit(`ldftn ${JSV} ${moduleClass}::${sanitizeName(methodName)}(${JSV}, ${JSV}[])`);
-    this.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+    this.emitSharedDelegate(`${moduleClass}::${sanitizeName(methodName)}`);
     this.w.emit(`ldstr "${escapeILString(jsName)}"`);
     this.w.emit(`ldc.i4 ${paramCount}`);
     this.emitNewJSFunctionFromStack();
+  }
+
+  /**
+   * The delegate of a static method, made once and kept in a static field: every function object made from that method
+   * shares it, instead of a new delegate each time a closure is made. A delegate cannot be changed, so sharing it is safe.
+   */
+  emitSharedDelegate(method: string): void {
+    const field = `'$fn_${this.sharedDelegateCount++}'`;
+    this.deferredStaticFields.push(`.field private static ${FUNC3} ${field}`);
+    const made = this.w.newLabel("FN_MADE");
+    this.w.emit(`ldsfld ${FUNC3} ${this.currentModuleClass}::${field}`);
+    this.w.emit(`dup`);
+    this.w.emit(`brtrue ${made}`);
+    this.w.emit(`pop`);
+    this.w.emit(`ldnull`);
+    this.w.emit(`ldftn ${JSV} ${method}(${JSV}, ${JSV}[])`);
+    this.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+    this.w.emit(`dup`);
+    this.w.emit(`stsfld ${FUNC3} ${this.currentModuleClass}::${field}`);
+    this.w.emit(`${made}:`);
   }
 
   /**

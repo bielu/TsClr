@@ -13,6 +13,8 @@ public class FunctionPrototypeSetup : ICreatePrototype
     public static void Register(Realm realm)
     {
         realm.FunctionPrototype.DefineMethod("call", Call, 1);
+        if (realm.FunctionPrototype.GetOwnPropertyDescriptor("call")?.Value is { IsObject: true } call && call.AsObject() is JSFunction callFunction)
+            callFunction.IsFunctionPrototypeCall = true;
         realm.FunctionPrototype.DefineMethod("apply", Apply, 2);
         realm.FunctionPrototype.DefineMethod("bind", Bind, 1);
 

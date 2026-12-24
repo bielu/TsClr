@@ -873,6 +873,13 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
       for (const arg of call.args) {
         this.emit(arg);
       }
+      // f.call(thisArg, ...): when the method found is Function.prototype.call, the runtime calls f at once
+      if (callee.kind === "PropertyAccess" && callee.property === "call" && !member
+          && (!call.thisArg || call.thisArg === callee.object) && call.args.length >= 1 && call.args.length <= 5) {
+        const types = Array(call.args.length + 2).fill(JSV).join(", ");
+        this.s.w.emit(`call ${JSV} ${JSRT}::CallViaCall${call.args.length}(${types})`);
+        return;
+      }
       this.emitCallFuncN(call.args.length);
       return;
     }
@@ -1308,9 +1315,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
 
     const hasClosure = expr.closureCaptures && expr.closureCaptures.length > 0 && this.s.capturedVars.size > 0;
 
-    this.s.w.emit(`ldnull`);
-    this.s.w.emit(`ldftn ${JSV} ${this.s.currentModuleClass}::${sanitizeName(lambdaName)}(${JSV}, ${JSV}[])`);
-    this.s.w.emit(`newobj instance void ${FUNC3}::.ctor(object, native int)`);
+    this.s.emitSharedDelegate(`${this.s.currentModuleClass}::${sanitizeName(lambdaName)}`);
     this.s.w.emit(`ldstr "${escapeILString(expr.name ?? "")}"`);
     this.s.w.emit(`ldc.i4 ${expectedArgumentCount(expr.params)}`);
     this.s.emitNewJSFunctionFromStack();

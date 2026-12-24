@@ -194,6 +194,9 @@ public class JSFunction : JSObject
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3, JSValue arg4) => Call(thisArg, [arg0, arg1, arg2, arg3, arg4]);
     public JSValue Call(JSValue thisArg, JSValue arg0, JSValue arg1, JSValue arg2, JSValue arg3, JSValue arg4, JSValue arg5) => Call(thisArg, [arg0, arg1, arg2, arg3, arg4, arg5]);
 
+    /// <summary>Set on Function.prototype.call, so that compiled f.call(...) can call f without it</summary>
+    internal bool IsFunctionPrototypeCall { get; set; }
+
     /// <summary>Set on constructors compiled from a class declaration.</summary>
     public bool IsCompiledClass { get; set; }
 

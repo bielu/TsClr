@@ -214,6 +214,7 @@ export class AssemblyWriter {
     this.s.sourceMap.clear();
     this.s.cachedSlotCount = 0;
     this.s.deferredStaticFields = [];
+    this.s.sharedDelegateCount = 0;
 
     this.s.w.dedent();
     this.s.w.emit(`}`);
