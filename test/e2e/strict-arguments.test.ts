@@ -28,4 +28,24 @@ describe("strict arguments object", () => {
     `, "main.ts", {}, { lowerAsync: true });
     expect(out.replace(/\r/g, "").trim()).toBe("3,x,y,,y,,,0|1|2,{\"0\":\"x\",\"1\":\"y\",\"2\":\"z\"},x|y|z,y|z,changed,2,new,0|1|7,TypeError,2,false,true,true,false,true,10,object false true");
   }, 120000);
+
+  it("is not changed by later writes to the parameters or the array it came from", async () => {
+    const out = await compileAndRun(String.raw`
+      "use strict";
+      var out = [];
+      function p(a) { a = 9; return arguments[0]; }
+      out.push(p(1));
+      function q(a) { var g = function () { a = 8; }; g(); return [a, arguments[0]].join("/"); }
+      out.push(q(1));
+      var arr = [1, 2];
+      function r() { arr[0] = 7; return arguments[0]; }
+      out.push(r.apply(null, arr));
+      function s() { var x = arguments; return function () { return x[0] + x.length; }; }
+      out.push(s("k", 2)());
+      function t() { var x = arguments; x[0] = "w"; return x[0] + arguments[0]; }
+      out.push(t("v"));
+      console.log(out.join(","));
+    `, "main.ts", {}, { lowerAsync: true });
+    expect(out.replace(/\r/g, "").trim()).toBe("1,8/1,1,k2,ww");
+  }, 120000);
 });
