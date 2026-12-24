@@ -295,7 +295,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     };
 
     /// <summary>`self.length`, which an array does not have as a property</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JSValue GetLength(JSValue self, string key, ref int slot)
         => self._ref?.GetType() == typeof(JSArray) ? FromDouble(Unsafe.As<JSArray>(self._ref).ArrayLength) : GetPropCached(self, key, ref slot);
 
@@ -303,7 +303,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     /// Inline-cached property access. The CIL emitter generates a static int field, see InlineCache,
     /// per access site and calls this instead of GetProp for hot paths.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JSValue GetPropCached(JSValue self, string key, ref int slot)
     {
         if (self.IsObject)
@@ -318,7 +318,7 @@ public readonly struct JSValue : IEquatable<JSValue>
     }
 
     /// <summary>`self[key]`. An element of an array is found here; everything else is a property</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JSValue GetPropJSV(JSValue self, JSValue key)
         => key.IsNumber && self._ref?.GetType() == typeof(JSArray) && Unsafe.As<JSArray>(self._ref).TryGetElement(key.AsNumber(), out var element)
             ? element
