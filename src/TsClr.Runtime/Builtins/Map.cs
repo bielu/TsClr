@@ -83,10 +83,7 @@ public class Map : JSObject
         var entries = _store.ToList();
         return IteratorHelpers.CreateIterator(realm, entries, kv =>
         {
-            var pair = realm.CreateArray();
-            pair.Push(kv.Key);
-            pair.Push(kv.Value);
-            return pair;
+            return realm.CreateArrayOwning([kv.Key, kv.Value]);
         });
     }
 

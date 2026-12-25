@@ -212,9 +212,9 @@ export class EmitState {
     this.w.emit(`callvirt instance ${JSARR} ${REALM}::CreateArray()`);
   }
 
-  /** Realm.Current.CreateArray(JSValue[]) — leaves JSArray on stack, expects JSValue[] on stack */
+  /** Realm.Current.CreateArrayOwning(JSValue[]) — leaves JSArray on stack, expects a new JSValue[] on stack, which it keeps */
   emitCreateArrayFromElements(): void {
-    this.w.emit(`callvirt instance ${JSARR} ${REALM}::CreateArray(${JSV}[])`);
+    this.w.emit(`callvirt instance ${JSARR} ${REALM}::CreateArrayOwning(${JSV}[])`);
   }
 
   /** Box a float64 on stack to JSValue via FromDouble */

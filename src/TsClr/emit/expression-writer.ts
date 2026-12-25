@@ -534,6 +534,19 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${JSRT}::Destructure(${JSV})`);
       },
+      "$runtime_destructureNames": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::DestructureNames(${JSV})`);
+      },
+      "$runtime_destructureName": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`ldc.i4 ${Number((call.args[1] as { value?: unknown }).value)}`);
+        this.s.w.emit(`call ${JSV} ${JSRT}::DestructureName(${JSV}, int32)`);
+      },
+      "$runtime_destructureNamesClose": () => {
+        this.emit(call.args[0]);
+        this.s.w.emit(`call ${JSV} ${JSRT}::DestructureNamesClose(${JSV})`);
+      },
       "$runtime_destructureNext": () => {
         this.emit(call.args[0]);
         this.s.w.emit(`call ${JSV} ${JSRT}::DestructureNext(${JSV})`);
@@ -1242,7 +1255,7 @@ export class ExpressionWriter implements ExpressionHandler, ExpressionEmitContex
     const hasGap = expr.elements.some(e => !e);
 
     if (!hasSpread && !hasGap) {
-      // Optimized path: build a JSValue[] then call Realm.CreateArray(JSValue[])
+      // Optimized path: build a JSValue[] that Realm.CreateArrayOwning keeps
       const arrTmp = "$arr_" + this.s.w.newLabel("");
       this.s.addLocal(arrTmp, `${JSV}[]`);
 

@@ -2,12 +2,12 @@ namespace TsClr.Runtime.CilBinding;
 
 /// <summary>
 /// JavaScript Array object.
-/// Backed by a .NET List for dense storage.
+/// Its elements are dense, in an array of .NET.
 /// Spec reference: 08-standard-library.md §3.2
 /// </summary>
 public class JSArray : JSObject
 {
-    private readonly List<JSValue> _elements;
+    private ElementList _elements; // not readonly: that would work on a copy
 
     // Indices with no element (after delete, or past the end when a longer index is written): they read as undefined,
     // but are not own properties, so they are not listed by Object.keys or for-in, and `in` is false
@@ -30,13 +30,18 @@ public class JSArray : JSObject
 
     public JSArray(int capacity)
     {
-        _elements = new List<JSValue>(capacity);
+        _elements = new ElementList(capacity);
     }
 
     public JSArray(IEnumerable<JSValue> elements)
     {
-        _elements = new List<JSValue>(elements);
+        _elements = new ElementList(elements.ToArray());
     }
+
+    private JSArray(JSValue[] own) => _elements = new ElementList(own);
+
+    /// <summary>An array that keeps these elements without a copy: they are made for it, and nobody writes to them afterwards</summary>
+    internal static JSArray Owning(JSValue[] elements, JSObject prototype) => new(elements) { Prototype = prototype };
 
     public int ArrayLength => _elements.Count;
 
@@ -167,7 +172,7 @@ public class JSArray : JSObject
     internal bool TryGetElement(double key, out JSValue element)
     {
         var index = (int)key;
-        var elements = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_elements);
+        var elements = _elements.Span;
         if (index == key && (uint)index < (uint)elements.Length)
         {
             element = elements[index];
@@ -205,7 +210,7 @@ public class JSArray : JSObject
             return JSValue.Undefined;
         }
         
-        var val = _elements[^1];
+        var val = _elements[_elements.Count - 1];
         _elements.RemoveAt(_elements.Count - 1);
         _holes?.Remove(_elements.Count);
         return val;
@@ -251,9 +256,9 @@ public class JSArray : JSObject
     {
         _joining ??= new HashSet<JSArray>(ReferenceEqualityComparer.Instance);
         if (!_joining.Add(this)) return "";
-        try { return string.Join(separator, _elements.ToArray().Select(e => e.IsNullOrUndefined ? "" : e.ToStringJS())); }
+        try { return string.Join(separator, _elements.Span.ToArray().Select(e => e.IsNullOrUndefined ? "" : e.ToStringJS())); }
         finally { _joining.Remove(this); }
     }
 
-    public IReadOnlyList<JSValue> Elements => _elements;
+    public IReadOnlyList<JSValue> Elements => _elements.Segment;
 }

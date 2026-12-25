@@ -73,10 +73,7 @@ public class Set : JSObject
         var items = _store.ToList();
         return IteratorHelpers.CreateIterator(realm, items, v =>
         {
-            var pair = realm.CreateArray();
-            pair.Push(v);
-            pair.Push(v);
-            return pair;
+            return realm.CreateArrayOwning([v, v]);
         });
     }
 

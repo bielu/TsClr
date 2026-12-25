@@ -221,9 +221,12 @@ public class Realm
         return arr;
     }
 
+    /// <summary>The array of an array literal: it keeps the elements, which are made for it</summary>
+    public JSArray CreateArrayOwning(JSValue[] elements) => JSArray.Owning(elements, ArrayPrototype);
+
     public JSArray CreateArray(JSValue[] elements)
     {
-        var arr = new JSArray(elements)
+        var arr = new JSArray((IEnumerable<JSValue>)elements)
         {
             Prototype = ArrayPrototype
         };

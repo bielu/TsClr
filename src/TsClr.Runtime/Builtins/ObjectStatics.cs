@@ -147,10 +147,7 @@ public class ObjectStatics : ICreatePrototype
                 var name = properties.GetKeyByIndex(i);
                 if (!properties.IsEnumerable(i) || JSSymbol.IsSymbolKey(name)) continue;
                 var stored = properties.StoredAt(i);
-                var pair = new JSArray(2) { Prototype = realm.ArrayPrototype };
-                pair.Push(JSValue.FromString(name));
-                pair.Push(stored.IsDescriptor ? stored.AsDescriptor().Read(obj) : stored);
-                pairs.Push(pair);
+                pairs.Push(JSArray.Owning([JSValue.FromString(name), stored.IsDescriptor ? stored.AsDescriptor().Read(obj) : stored], realm.ArrayPrototype));
             }
             return pairs;
         }

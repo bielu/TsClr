@@ -47,6 +47,23 @@ public static partial class JSRuntime
         return value;
     }
 
+    /// <summary>
+    /// The source of a pattern of plain names, as <c>[key, value]</c>, where no code runs between the reads: an array whose iterator
+    /// nobody has replaced is its own source, and anything else gets a cursor.
+    /// </summary>
+    public static JSValue DestructureNames(JSValue source)
+        => source.AsArray() is { } array && Builtins.ArrayPrototype.IteratesAsUsual(array) ? source : Destructure(source);
+
+    /// <summary>The value for the name at an index of such a pattern</summary>
+    public static JSValue DestructureName(JSValue source, int index)
+        => source.AsObject() is var from && from.GetType() == typeof(JSArray)
+            ? System.Runtime.CompilerServices.Unsafe.As<JSArray>(from).GetIndex(index)
+            : DestructureNext(source);
+
+    /// <summary>The end of such a pattern</summary>
+    public static JSValue DestructureNamesClose(JSValue source)
+        => source.AsObject().GetType() == typeof(JSArray) ? JSValue.Undefined : DestructureClose(source);
+
     /// <summary>The values that are left, as an array, for <c>...rest</c></summary>
     public static JSValue DestructureRest(JSValue cursor)
     {

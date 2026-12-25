@@ -204,18 +204,21 @@ export function lowerArrayDestructuringFromIdent(
   const iterName = ctx.tmpName("dstr_iter");
   const sourceIdent: IRExpression = { kind: "Identifier", name: sourceName, binding: "local", strategy: DYNAMIC };
   const cursor: IRExpression = { kind: "Identifier", name: iterName, binding: "local", strategy: DYNAMIC };
-  const helper = (name: string): IRExpression => ({
+  const helper = (name: string, ...more: IRExpression[]): IRExpression => ({
     kind: "Call", strategy: DYNAMIC, thisArg: null,
     callee: { kind: "Identifier", name, binding: "global", strategy: DYNAMIC },
-    args: [cursor],
+    args: [cursor, ...more],
   });
+  // Only names, without defaults, nested patterns or a rest: no code of the program runs between the reads, so that a plain array
+  // is read as it is, without a cursor
+  const onlyNames = pattern.elements.every(el => !ts.bindsName(el) || (ts.isIdentifier(el.name) && !el.initializer && !el.dotDotDotToken));
 
   // const $iter = $runtime_destructure(source)
   stmts.push({
     kind: "VarDecl", name: iterName, declKind: "const", strategy: DYNAMIC,
     init: {
       kind: "Call", strategy: DYNAMIC, thisArg: null,
-      callee: { kind: "Identifier", name: "$runtime_destructure", binding: "global", strategy: DYNAMIC },
+      callee: { kind: "Identifier", name: onlyNames ? "$runtime_destructureNames" : "$runtime_destructure", binding: "global", strategy: DYNAMIC },
       args: [sourceIdent],
     },
   });
@@ -245,14 +248,16 @@ export function lowerArrayDestructuringFromIdent(
       continue;
     }
 
+    // The value, or undefined once the source has no more
+    const valueExpr = onlyNames
+      ? helper("$runtime_destructureName", { kind: "Literal", value: i, strategy: DYNAMIC })
+      : helper("$runtime_destructureNext");
+
     // An elision only takes a step
     if (!bindEl) {
-      stmts.push({ kind: "ExpressionStmt", expression: helper("$runtime_destructureNext") });
+      stmts.push({ kind: "ExpressionStmt", expression: valueExpr });
       continue;
     }
-
-    // The value, or undefined once the source has no more
-    const valueExpr = helper("$runtime_destructureNext");
 
     // Handle default value
     let initExpr = valueExpr;
@@ -295,7 +300,7 @@ export function lowerArrayDestructuringFromIdent(
   }
 
   // IteratorClose of an iterator that still has values; after a rest element it has none
-  if (!hasRest) stmts.push({ kind: "ExpressionStmt", expression: helper("$runtime_destructureClose") });
+  if (!hasRest) stmts.push({ kind: "ExpressionStmt", expression: helper(onlyNames ? "$runtime_destructureNamesClose" : "$runtime_destructureClose") });
 }
 
 /** Lower array destructuring pattern using iterator protocol */
