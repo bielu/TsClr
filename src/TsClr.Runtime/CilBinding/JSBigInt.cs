@@ -18,10 +18,27 @@ public class JSBigInt(BigInteger value)
     public string ToString(int radix)
     {
         if (radix == 10 || Value.IsZero) return Value.ToString();
+        var magnitude = BigInteger.Abs(Value);
+        if (magnitude <= ulong.MaxValue) return Digits((ulong)magnitude, radix, Value.Sign < 0);
         var digits = new System.Text.StringBuilder();
         for (var rest = BigInteger.Abs(Value); !rest.IsZero; rest /= radix) digits.Insert(0, "0123456789abcdefghijklmnopqrstuvwxyz"[(int)(rest % radix)]);
         if (Value.Sign < 0) digits.Insert(0, '-');
         return digits.ToString();
+    }
+
+    /// <summary>The digits of a whole number of up to 64 bits, without a BigInteger for each of them</summary>
+    internal static string Digits(ulong value, int radix, bool negative = false)
+    {
+        Span<char> text = stackalloc char[65];
+        var start = text.Length;
+        do
+        {
+            var (rest, digit) = Math.DivRem(value, (ulong)radix);
+            text[--start] = "0123456789abcdefghijklmnopqrstuvwxyz"[(int)digit];
+            value = rest;
+        } while (value != 0);
+        if (negative) text[--start] = '-';
+        return new string(text[start..]);
     }
 
     public string ToLocaleString() => Value.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US"));

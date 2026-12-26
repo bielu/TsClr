@@ -53,7 +53,9 @@ public class NumberPrototype : ICreatePrototype
         var magnitude = Math.Abs(value);
         var whole = Math.Floor(magnitude);
         var fraction = magnitude - whole;
-        var text = new System.Text.StringBuilder(new JSBigInt(new System.Numerics.BigInteger(whole)).ToString(radix));
+        var small = whole < 18446744073709551616.0;
+        if (small && fraction == 0) return JSBigInt.Digits((ulong)whole, radix, value < 0);
+        var text = new System.Text.StringBuilder(small ? JSBigInt.Digits((ulong)whole, radix) : new JSBigInt(new System.Numerics.BigInteger(whole)).ToString(radix));
         // the half gap to the next double: digits past it say nothing about the value
         var delta = Math.Max(0.5 * (Math.BitIncrement(magnitude) - magnitude), double.Epsilon);
         if (fraction >= delta)
